@@ -1395,6 +1395,11 @@ impl Vector {
         Array::from_flat(data, vec![n])
     }
 
+    /// Internal: copy data to Vec (for benchmarking).
+    pub fn copy_to_vec(&self) -> Vec<f64> {
+        self.with_slice(|s| s.to_vec())
+    }
+
     // -----------------------------------------------------------------------
     // Equality
     // -----------------------------------------------------------------------

@@ -42,6 +42,13 @@ impl ArrayStorage {
             ArrayStorage::Heap(std::sync::Arc::new(v))
         }
     }
+
+    pub fn is_writeable(&self) -> bool {
+        match self {
+            ArrayStorage::Inline(_, _) => true,
+            ArrayStorage::Heap(_) => true,
+        }
+    }
 }
 
 // ─── Array ──────────────────────────────────────────────────────────────────
@@ -206,7 +213,7 @@ impl Array {
             }
         }
     }
-
+    
     /// In-place addition: self += other (handles broadcasting)
     pub fn add_assign_array(&mut self, other: &Array) -> PyResult<()> {
         if self.shape == other.shape {
