@@ -1361,6 +1361,40 @@ impl Vector {
         }
     }
 
+    /// Consume this Vector into an Array without copying data (zero-copy for Heap sole owner).
+    ///
+    /// If the Vector's storage is Heap with sole ownership (`Arc::strong_count == 1`),
+    /// the buffer is moved directly into the new Array. Otherwise, data is copied.
+    ///
+    /// After this call, the Vector becomes empty (shape [0]).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector.range(1_000_000)
+    ///     >>> a = v.into_array()
+    ///     >>> a.shape
+    ///     [1000000]
+    pub fn into_array(&mut self) -> Array {
+        let data = match std::mem::replace(
+            &mut self.storage,
+            VectorStorage::Inline([0.0; INLINE_MAX], 0),
+        ) {
+            VectorStorage::Heap(arc) => match Arc::try_unwrap(arc) {
+                Ok(vec) => vec,
+                Err(arc) => arc.to_vec(),
+            },
+            VectorStorage::Inline(arr, n) => arr[..n].to_vec(),
+            VectorStorage::VirtualRange { start, step, count } => {
+                (0..count).map(|i| start + i as f64 * step).collect()
+            }
+            VectorStorage::Projected { mapping, count } => {
+                (0..count).map(|i| mapping(i)).collect()
+            }
+        };
+        let n = data.len();
+        Array::from_flat(data, vec![n])
+    }
+
     // -----------------------------------------------------------------------
     // Equality
     // -----------------------------------------------------------------------
@@ -1599,14 +1633,10 @@ impl Vector {
         py.allow_threads(move || this.map_internal(move |x| x.abs()))
     }
 
-    /// Zero-copy conversion to Array
-    pub fn into_array(&self) -> Array {
-        Array::from_flat(self.to_list(), vec![self.len_internal()])
-    }
-
-    /// Export to numpy ndarray
+    /// Export to numpy ndarray (always copies — Vector doesn't own a NumPy-compatible buffer)
     pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        self.into_array().to_numpy(py)
+        let arr = Array::from_flat(self.to_list(), vec![self.len_internal()]);
+        arr.to_numpy(py)
     }
 
     /// __array__ protocol — lets np.array(vec) work directly
@@ -1617,7 +1647,8 @@ impl Vector {
         dtype: Option<Bound<'py, PyAny>>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.into_array().__array__(py, dtype, copy)
+        let arr = Array::from_flat(self.to_list(), vec![self.len_internal()]);
+        arr.__array__(py, dtype, copy)
     }
 
     pub fn add(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {

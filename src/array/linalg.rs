@@ -153,7 +153,7 @@ impl Array {
     pub fn covariance(&self, py: Python<'_>) -> PyResult<Self> {
         let r = self.nrows();
         if r < 2 { return Err(pyo3::exceptions::PyValueError::new_err("Need at least 2 rows")); }
-        let mu = self.mean_axis0()?;
+        let mut mu = self.mean_axis0()?;
         let centered = self.sub_array(&mu.into_array())?;
         let gram = centered.gram_matrix();
         let scale = 1.0 / (r - 1) as f64;
