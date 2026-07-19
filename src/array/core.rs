@@ -1444,14 +1444,39 @@ impl Array {
         Self::from_flat(data, self.shape.clone())
     }
 
-    /// Conversion to Vector (always copies).
-    pub fn into_vector(&self) -> PyResult<Vector> {
+    /// Zero-copy conversion to Vector.
+    ///
+    /// If the array is the sole owner of its Heap storage, the data buffer
+    /// is moved directly without copying. The array becomes empty after the call.
+    /// Falls back to a copy when the buffer is shared or storage is Inline.
+    pub fn into_vector(&mut self) -> PyResult<Vector> {
         if self.ndim() > 2 {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "Cannot convert N-D array to Vector",
             ));
         }
-        Ok(Vector::new(self.to_contiguous().data().to_vec()))
+        // Ensure contiguous layout
+        if !self.is_contiguous() {
+            let contig = self.to_contiguous();
+            *self = contig;
+        }
+        // Zero-copy path: Heap with sole ownership
+        if matches!(self.storage, ArrayStorage::Heap(_)) {
+            let empty = Self::from_flat(vec![], vec![0, 0]);
+            let taken = std::mem::replace(self, empty);
+            let n = taken.len();
+            if let ArrayStorage::Heap(arc) = taken.storage {
+                match std::sync::Arc::try_unwrap(arc) {
+                    Ok(v) => return Ok(Vector::new(v)),
+                    Err(shared) => {
+                        // Shared buffer — one copy, then return
+                        return Ok(Vector::new(shared[..n].to_vec()));
+                    }
+                }
+            }
+        }
+        // Inline or non-Heap fallback
+        Ok(Vector::new(self.data().to_vec()))
     }
 
     // ── Display ───────────────────────────────────────────────────────────

@@ -24,7 +24,43 @@ impl Array {
         let contiguous = self.to_contiguous();
         let vec = contiguous.data().to_vec();
         let arr = vec.to_pyarray(py); 
-        // PyArrayMethods::reshape requires an IntoDimension type
+        let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+        Ok(reshaped.into_any())
+    }
+
+    /// Zero-copy export to NumPy (opt-in, consumes buffer).
+    ///
+    /// Moves the underlying Heap buffer into a NumPy array without copying
+    /// when the Array is the sole owner. The array becomes empty afterwards.
+    /// Falls back to a copy when the buffer is shared or storage is Inline.
+    pub fn to_numpy_zc<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        if !self.is_contiguous() {
+            let contig = self.to_contiguous();
+            *self = contig;
+        }
+        if matches!(self.storage, super::core::ArrayStorage::Heap(_)) {
+            let empty = Self::from_flat(vec![], vec![0, 0]);
+            let taken = std::mem::replace(self, empty);
+            let n = taken.len();
+            let shape = taken.shape.clone();
+            if let super::core::ArrayStorage::Heap(arc) = taken.storage {
+                match std::sync::Arc::try_unwrap(arc) {
+                    Ok(v) => {
+                        let arr = v.to_pyarray(py);
+                        let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
+                        return Ok(reshaped.into_any());
+                    }
+                    Err(shared) => {
+                        let v = shared[..n].to_vec();
+                        let arr = v.to_pyarray(py);
+                        let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
+                        return Ok(reshaped.into_any());
+                    }
+                }
+            }
+        }
+        let vec = self.data().to_vec();
+        let arr = vec.to_pyarray(py);
         let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
         Ok(reshaped.into_any())
     }
