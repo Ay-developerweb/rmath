@@ -364,6 +364,20 @@ impl Array {
         }
         Ok(self)
     }
+
+    /// Internal helper: select rows by index array, returning a new contiguous Array.
+    fn take_rows(&self, indices: &[usize]) -> Array {
+        let nrows = indices.len();
+        let ncols = self.ncols();
+        let mut data = Vec::with_capacity(nrows * ncols);
+        let contig = self.to_contiguous();
+        let d = contig.data();
+        for &i in indices {
+            let row_start = i * ncols;
+            data.extend_from_slice(&d[row_start..row_start + ncols]);
+        }
+        Array::from_flat(data, vec![nrows, ncols])
+    }
 }
 
 // ── Python API ───────────────────────────────────────────────────────────────
@@ -757,7 +771,239 @@ impl Array {
     // ── Indexing ──────────────────────────────────────────────────────────
 
     pub fn __getitem__(&self, py: Python<'_>, key: Bound<'_, PyAny>) -> PyResult<PyObject> {
-        // Case 1: Multi-index sequence or Tuple
+        // ====== New patterns (checked before existing logic) ======
+
+        // Pattern E — Ellipsis: X[...]
+        let ellipsis = py.Ellipsis();
+        if key.is(&ellipsis) {
+            return Ok(self.clone().into_pyobject(py)?.into_any().unbind());
+        }
+
+        // Pattern A — Boolean mask: X[mask]
+        if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
+            if !list.is_empty() {
+                if let Ok(mask) = list
+                    .iter()
+                    .map(|item| item.extract::<bool>())
+                    .collect::<PyResult<Vec<bool>>>()
+                {
+                    if mask.len() != self.nrows() {
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "Boolean mask length {} != number of rows {}",
+                            mask.len(),
+                            self.nrows()
+                        )));
+                    }
+                    let indices: Vec<usize> = mask
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, &b)| b)
+                        .map(|(i, _)| i)
+                        .collect();
+                    return Ok(self.take_rows(&indices).into_pyobject(py)?.into_any().unbind());
+                }
+            }
+        }
+
+        // Pattern B — Integer array / fancy row indexing: X[[1, 3, 5]]
+        if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
+            if !list.is_empty() {
+                if let Ok(raw) = list
+                    .iter()
+                    .map(|item| item.extract::<isize>())
+                    .collect::<PyResult<Vec<isize>>>()
+                {
+                    let nrows = self.nrows() as isize;
+                    let mut indices = Vec::with_capacity(raw.len());
+                    for &i in &raw {
+                        let idx = if i < 0 { i + nrows } else { i };
+                        if idx < 0 || idx >= nrows {
+                            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                                "Index {} out of bounds for rows {}",
+                                i,
+                                self.nrows()
+                            )));
+                        }
+                        indices.push(idx as usize);
+                    }
+                    return Ok(self.take_rows(&indices).into_pyobject(py)?.into_any().unbind());
+                }
+            }
+        }
+
+        // Pattern C — NumPy ndarray key: X[np.array([...])]
+        if let Ok(flat) = key.call_method0("flatten") {
+            if let Ok(py_list) = flat.call_method0("tolist") {
+                if let Ok(list) = py_list.downcast::<pyo3::types::PyList>() {
+                    if !list.is_empty() {
+                        // Try bools first (Pattern A)
+                        if let Ok(mask) = list
+                            .iter()
+                            .map(|item| item.extract::<bool>())
+                            .collect::<PyResult<Vec<bool>>>()
+                        {
+                            if mask.len() != self.nrows() {
+                                return Err(pyo3::exceptions::PyValueError::new_err(
+                                    format!(
+                                        "Boolean mask length {} != number of rows {}",
+                                        mask.len(),
+                                        self.nrows()
+                                    ),
+                                ));
+                            }
+                            let indices: Vec<usize> = mask
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, &b)| b)
+                                .map(|(i, _)| i)
+                                .collect();
+                            return Ok(
+                                self.take_rows(&indices).into_pyobject(py)?.into_any().unbind()
+                            );
+                        }
+                        // Try integers (Pattern B)
+                        if let Ok(raw) = list
+                            .iter()
+                            .map(|item| item.extract::<isize>())
+                            .collect::<PyResult<Vec<isize>>>()
+                        {
+                            let nrows = self.nrows() as isize;
+                            let mut indices = Vec::with_capacity(raw.len());
+                            for &i in &raw {
+                                let idx = if i < 0 { i + nrows } else { i };
+                                if idx < 0 || idx >= nrows {
+                                    return Err(pyo3::exceptions::PyIndexError::new_err(
+                                        format!(
+                                            "Index {} out of bounds for rows {}",
+                                            i,
+                                            self.nrows()
+                                        ),
+                                    ));
+                                }
+                                indices.push(idx as usize);
+                            }
+                            return Ok(
+                                self.take_rows(&indices).into_pyobject(py)?.into_any().unbind()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pattern D — Fancy indexing with tuple keys
+        if let Ok(tuple) = key.downcast::<PyTuple>() {
+            if tuple.len() == 2 {
+                let first = tuple.get_item(0)?;
+                let second = tuple.get_item(1)?;
+                let second_is_ellipsis = second.is(&ellipsis);
+                let first_is_ellipsis = first.is(&ellipsis);
+
+                // D1: (ndarray/list, ...) — fancy row indexing for sklearn
+                if second_is_ellipsis {
+                    // Try to extract first as integer list or numpy array
+                    if let Ok(list) = first.downcast::<pyo3::types::PyList>() {
+                        if !list.is_empty() {
+                            if let Ok(raw) = list
+                                .iter()
+                                .map(|item| item.extract::<isize>())
+                                .collect::<PyResult<Vec<isize>>>()
+                            {
+                                let nrows = self.nrows() as isize;
+                                let mut indices = Vec::with_capacity(raw.len());
+                                for &i in &raw {
+                                    let idx = if i < 0 { i + nrows } else { i };
+                                    if idx < 0 || idx >= nrows {
+                                        return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                                            "Index {} out of bounds for rows {}",
+                                            i,
+                                            self.nrows()
+                                        )));
+                                    }
+                                    indices.push(idx as usize);
+                                }
+                                return Ok(self.take_rows(&indices).into_pyobject(py)?.into_any().unbind());
+                            }
+                        }
+                    }
+                    // Try numpy array via flatten + tolist
+                    if let Ok(flat) = first.call_method0("flatten") {
+                        if let Ok(py_list) = flat.call_method0("tolist") {
+                            if let Ok(list) = py_list.downcast::<pyo3::types::PyList>() {
+                                if !list.is_empty() {
+                                    if let Ok(raw) = list
+                                        .iter()
+                                        .map(|item| item.extract::<isize>())
+                                        .collect::<PyResult<Vec<isize>>>()
+                                    {
+                                        let nrows = self.nrows() as isize;
+                                        let mut indices = Vec::with_capacity(raw.len());
+                                        for &i in &raw {
+                                            let idx = if i < 0 { i + nrows } else { i };
+                                            if idx < 0 || idx >= nrows {
+                                                return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                                                    "Index {} out of bounds for rows {}",
+                                                    i,
+                                                    self.nrows()
+                                                )));
+                                            }
+                                            indices.push(idx as usize);
+                                        }
+                                        return Ok(self.take_rows(&indices).into_pyobject(py)?.into_any().unbind());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // D2: (slice/..., list) — column fancy indexing
+                let is_row_slice = first.downcast::<PySlice>().is_ok() || first_is_ellipsis;
+                if is_row_slice && !second_is_ellipsis {
+                    if let Ok(col_list) = second.downcast::<pyo3::types::PyList>() {
+                        if let Ok(col_indices) = col_list
+                            .iter()
+                            .map(|item| item.extract::<usize>())
+                            .collect::<PyResult<Vec<usize>>>()
+                        {
+                            // Validate column indices
+                            let ncols = self.ncols();
+                            for &j in &col_indices {
+                                if j >= ncols {
+                                    return Err(pyo3::exceptions::PyIndexError::new_err(
+                                        format!("Column index {} out of bounds for cols {}", j, ncols),
+                                    ));
+                                }
+                            }
+                            // Resolve row range
+                            let (row_start, row_stop, row_step) =
+                                if let Ok(slice) = first.downcast::<PySlice>() {
+                                    let si = slice.indices(self.nrows() as isize)?;
+                                    (si.start as usize, si.stop as usize, si.step as usize)
+                                } else {
+                                    (0, self.nrows(), 1)
+                                };
+                            let nrows_out = if row_stop > row_start {
+                                ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
+                            } else {
+                                0
+                            };
+                            let ncols_out = col_indices.len();
+                            let mut data = Vec::with_capacity(nrows_out * ncols_out);
+                            for i in (row_start..row_stop).step_by(row_step) {
+                                for &j in &col_indices {
+                                    data.push(self.get(&[i, j]));
+                                }
+                            }
+                            let result = Array::from_flat(data, vec![nrows_out, ncols_out]);
+                            return Ok(result.into_pyobject(py)?.into_any().unbind());
+                        }
+                    }
+                }
+            }
+        }
+
+        // ====== Fall through to existing scalar / slice logic ======
         let indices: Vec<Bound<'_, PyAny>> = if let Ok(tuple) = key.downcast::<PyTuple>() {
             tuple.iter().collect()
         } else if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
@@ -777,10 +1023,10 @@ impl Array {
             let dim_size = self.shape[i];
             if let Ok(slice) = item.downcast::<PySlice>() {
                 is_slice = true;
-                let indices = slice.indices(dim_size as isize)?;
-                let start = indices.start as usize;
-                let stop = indices.stop as usize;
-                let step = indices.step as usize;
+                let s_indices = slice.indices(dim_size as isize)?;
+                let start = s_indices.start as usize;
+                let stop = s_indices.stop as usize;
+                let step = s_indices.step as usize;
                 slice_ranges.push((start, stop, step));
             } else {
                 let ty_name = item
@@ -810,12 +1056,10 @@ impl Array {
         // Fill remaining dimensions with full slices
         for i in indices.len()..self.ndim() {
             slice_ranges.push((0, self.shape[i], 1));
-            is_slice = true; // Implicitly slicing if dimensions are omitted?
-                             // NumPy behavior: arr[0] on 2D returns a 1D row (a slice).
+            is_slice = true;
         }
 
         if !is_slice && indices.len() == self.ndim() {
-            // Scalar return
             let final_indices: Vec<usize> = slice_ranges.iter().map(|r| r.0).collect();
             return Ok(self
                 .get(&final_indices)
@@ -824,7 +1068,6 @@ impl Array {
                 .unbind());
         }
 
-        // Slice return (Zero-Copy View)
         let mut new_shape = Vec::new();
         let mut new_strides = Vec::new();
         let mut new_offset = self.offset;
@@ -852,21 +1095,221 @@ impl Array {
         Ok(new_arr.into_pyobject(py)?.into_any().unbind())
     }
 
-    pub fn __setitem__(&mut self, idx: Vec<usize>, val: f64) -> PyResult<()> {
-        if idx.len() != self.ndim() {
-            return Err(pyo3::exceptions::PyIndexError::new_err(
-                "Wrong number of indices",
-            ));
-        }
-        self.make_owned();
-        let fi = self.flat_index(&idx);
-        match &mut self.storage {
-            ArrayStorage::Inline(d, _) => d[fi] = val,
-            ArrayStorage::Heap(arc) => {
-                std::sync::Arc::get_mut(arc).unwrap()[fi] = val;
+    pub fn __setitem__(&mut self, key: Bound<'_, PyAny>, val: Bound<'_, PyAny>) -> PyResult<()> {
+        // Step 1: Fancy indexing via list (checked BEFORE scalar path)
+        if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
+            if !list.is_empty() {
+                // 1a: Boolean mask — key list of bools
+                if let Ok(mask) = list
+                    .iter()
+                    .map(|item| item.extract::<bool>())
+                    .collect::<PyResult<Vec<bool>>>()
+                {
+                    if mask.len() != self.nrows() {
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "Boolean mask length {} != number of rows {}",
+                            mask.len(),
+                            self.nrows()
+                        )));
+                    }
+                    let row_indices: Vec<usize> = mask
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, &b)| b)
+                        .map(|(i, _)| i)
+                        .collect();
+
+                    if let Ok(scalar) = val.extract::<f64>() {
+                        self.make_owned();
+                        for &r in &row_indices {
+                            for j in 0..self.ncols() {
+                                let fi = self.flat_index(&[r, j]);
+                                match &mut self.storage {
+                                    ArrayStorage::Inline(d, _) => d[fi] = scalar,
+                                    ArrayStorage::Heap(arc) => {
+                                        std::sync::Arc::get_mut(arc).unwrap()[fi] = scalar;
+                                    }
+                                }
+                            }
+                        }
+                        return Ok(());
+                    }
+                    if let Ok(arr_val) = val.extract::<PyRef<Array>>() {
+                        if arr_val.nrows() != row_indices.len() {
+                            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                                "Value rows {} != selected rows {}",
+                                arr_val.nrows(),
+                                row_indices.len()
+                            )));
+                        }
+                        self.make_owned();
+                        for (k, &r) in row_indices.iter().enumerate() {
+                            for j in 0..self.ncols() {
+                                let fi = self.flat_index(&[r, j]);
+                                let v = arr_val.get(&[k, j]);
+                                match &mut self.storage {
+                                    ArrayStorage::Inline(d, _) => d[fi] = v,
+                                    ArrayStorage::Heap(arc) => {
+                                        std::sync::Arc::get_mut(arc).unwrap()[fi] = v;
+                                    }
+                                }
+                            }
+                        }
+                        return Ok(());
+                    }
+                    return Err(pyo3::exceptions::PyTypeError::new_err(
+                        "Expected scalar or Array for value with boolean mask",
+                    ));
+                }
+
+                // 1b: Integer list — fancy row assignment
+                if let Ok(raw) = list
+                    .iter()
+                    .map(|item| item.extract::<isize>())
+                    .collect::<PyResult<Vec<isize>>>()
+                {
+                    let nrows = self.nrows() as isize;
+                    let mut row_indices = Vec::with_capacity(raw.len());
+                    for &i in &raw {
+                        let idx = if i < 0 { i + nrows } else { i };
+                        if idx < 0 || idx >= nrows {
+                            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                                "Index {} out of bounds for rows {}",
+                                i,
+                                self.nrows()
+                            )));
+                        }
+                        row_indices.push(idx as usize);
+                    }
+
+                    if let Ok(scalar) = val.extract::<f64>() {
+                        self.make_owned();
+                        for &r in &row_indices {
+                            for j in 0..self.ncols() {
+                                let fi = self.flat_index(&[r, j]);
+                                match &mut self.storage {
+                                    ArrayStorage::Inline(d, _) => d[fi] = scalar,
+                                    ArrayStorage::Heap(arc) => {
+                                        std::sync::Arc::get_mut(arc).unwrap()[fi] = scalar;
+                                    }
+                                }
+                            }
+                        }
+                        return Ok(());
+                    }
+                    if let Ok(arr_val) = val.extract::<PyRef<Array>>() {
+                        if arr_val.nrows() != row_indices.len() {
+                            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                                "Value rows {} != selected rows {}",
+                                arr_val.nrows(),
+                                row_indices.len()
+                            )));
+                        }
+                        self.make_owned();
+                        for (k, &r) in row_indices.iter().enumerate() {
+                            for j in 0..self.ncols() {
+                                let fi = self.flat_index(&[r, j]);
+                                let v = arr_val.get(&[k, j]);
+                                match &mut self.storage {
+                                    ArrayStorage::Inline(d, _) => d[fi] = v,
+                                    ArrayStorage::Heap(arc) => {
+                                        std::sync::Arc::get_mut(arc).unwrap()[fi] = v;
+                                    }
+                                }
+                            }
+                        }
+                        return Ok(());
+                    }
+                    return Err(pyo3::exceptions::PyTypeError::new_err(
+                        "Expected scalar or Array for value with fancy index",
+                    ));
+                }
             }
         }
-        Ok(())
+
+        // Step 2: Scalar / multi-index path — key as Vec<usize>, val as f64
+        if let Ok(idx) = key.extract::<Vec<usize>>() {
+            if let Ok(v) = val.extract::<f64>() {
+                if idx.len() != self.ndim() {
+                    return Err(pyo3::exceptions::PyIndexError::new_err(
+                        "Wrong number of indices",
+                    ));
+                }
+                self.make_owned();
+                let fi = self.flat_index(&idx);
+                match &mut self.storage {
+                    ArrayStorage::Inline(d, _) => d[fi] = v,
+                    ArrayStorage::Heap(arc) => {
+                        std::sync::Arc::get_mut(arc).unwrap()[fi] = v;
+                    }
+                }
+                return Ok(());
+            }
+        }
+
+        Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "Unsupported __setitem__ key type: {}",
+            key.get_type().name().map(|s| s.to_string()).unwrap_or_else(|_| "unknown".to_string())
+        )))
+    }
+
+    /// Public take() method — mirrors np.take / ndarray.take
+    pub fn take(&self, key: Bound<'_, PyAny>) -> PyResult<Self> {
+        // Try Python list of ints
+        if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
+            if let Ok(raw) = list
+                .iter()
+                .map(|item| item.extract::<isize>())
+                .collect::<PyResult<Vec<isize>>>()
+            {
+                let nrows = self.nrows() as isize;
+                let mut indices = Vec::with_capacity(raw.len());
+                for &i in &raw {
+                    let idx = if i < 0 { i + nrows } else { i };
+                    if idx < 0 || idx >= nrows {
+                        return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                            "Index {} out of bounds for rows {}",
+                            i,
+                            self.nrows()
+                        )));
+                    }
+                    indices.push(idx as usize);
+                }
+                return Ok(self.take_rows(&indices));
+            }
+        }
+        // Try numpy array via flatten + tolist
+        if let Ok(flat) = key.call_method0("flatten") {
+            if let Ok(py_list) = flat.call_method0("tolist") {
+                if let Ok(list) = py_list.downcast::<pyo3::types::PyList>() {
+                    if let Ok(raw) = list
+                        .iter()
+                        .map(|item| item.extract::<isize>())
+                        .collect::<PyResult<Vec<isize>>>()
+                    {
+                        let nrows = self.nrows() as isize;
+                        let mut indices = Vec::with_capacity(raw.len());
+                        for &i in &raw {
+                            let idx = if i < 0 { i + nrows } else { i };
+                            if idx < 0 || idx >= nrows {
+                                return Err(pyo3::exceptions::PyIndexError::new_err(
+                                    format!(
+                                        "Index {} out of bounds for rows {}",
+                                        i,
+                                        self.nrows()
+                                    ),
+                                ));
+                            }
+                            indices.push(idx as usize);
+                        }
+                        return Ok(self.take_rows(&indices));
+                    }
+                }
+            }
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err(
+            "Expected a list or numpy array of integers",
+        ))
     }
 
     pub fn get_row(&self, i: usize) -> PyResult<Vec<f64>> {
@@ -1001,7 +1444,7 @@ impl Array {
         Self::from_flat(data, self.shape.clone())
     }
 
-    /// Zero-copy (if possible) conversion to Vector
+    /// Conversion to Vector (always copies).
     pub fn into_vector(&self) -> PyResult<Vector> {
         if self.ndim() > 2 {
             return Err(pyo3::exceptions::PyValueError::new_err(

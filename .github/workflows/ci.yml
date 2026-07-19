@@ -147,7 +147,38 @@ jobs:
         shell: bash
         run: |
           pip install --find-links dist rmath --no-index
-          python -c "import rmath; print('rmath imported OK:', dir(rmath))"
+          pip install numpy scikit-learn
+          python -c "
+          import rmath as rm
+          import numpy as np
+          from sklearn.model_selection import train_test_split
+
+          X = rm.Array.randn(200, 10)
+          y = rm.Array.randn(200, 1)
+
+          # Fancy integer list indexing
+          idx = [0, 5, 10, 50]
+          subset = X[idx]
+          assert subset.shape == [4, 10], f'Fancy index shape failed: {subset.shape}'
+
+          # NumPy integer array indexing
+          np_idx = np.array([1, 3, 7])
+          subset2 = X[np_idx]
+          assert subset2.shape == [3, 10], f'NumPy index shape failed: {subset2.shape}'
+
+          # Boolean mask indexing
+          mask = [True, False] * 100
+          masked = X[mask]
+          assert masked.shape == [100, 10], f'Bool mask shape failed: {masked.shape}'
+
+          # Test column fancy indexing
+          cols = X[:, [0, 2, 4]]
+          assert cols.shape[1] == 3, f'Column index failed: {cols.shape}'
+
+          # Test sklearn split
+          X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2)
+          print('All indexing and sklearn tests passed.')
+          "
 
   # ─────────────────────────────────────────────
   # 6. PUBLISH TO PyPI (only on version tags)

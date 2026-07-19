@@ -6,6 +6,7 @@ build-backend = "maturin"
 name = "rmath-py"
 description = "Drop-in numerical accelerator for Python, powered by Rust."
 readme = "README.md"
+version = "0.2.0"
 requires-python = ">=3.8"
 license = "MIT"
 authors = [
@@ -28,7 +29,6 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = []
-dynamic = ["version"]
 
 [project.urls]
 Homepage = "https://github.com/Ay-developerweb/rmath"

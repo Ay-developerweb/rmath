@@ -13,7 +13,8 @@ Modules:
     - calculus: Automatic differentiation (AD) and integration.
 """
 from ._rmath import (
-    loop_range, sum, mean, min, max
+    loop_range, sum, mean, min, max,
+    profile, memory_usage, benchmark
 )
 # Import our new package-modules (for hovers/docs)
 from .vector import Vector
@@ -33,13 +34,15 @@ from . import geometry
 from . import special
 from . import signal
 from . import constants
+from . import diagnostics
 
 # Standard __all__ for clean exports
 __all__ = [
     "Array", "Vector", "Scalar", "Tensor", "LazyArray",
     "scalar", "stats", "vector", "array", "constants",
     "geometry", "linalg", "nn", "special", "signal",
-    "calculus", "loop_range", "sum", "mean", "min", "max"
+    "calculus", "diagnostics", "loop_range", "sum", "mean", "min", "max",
+    "profile", "memory_usage", "benchmark"
 ]
 
 # Cleanup: Remove modules that might have been imported during initialization

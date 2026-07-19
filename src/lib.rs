@@ -3,6 +3,7 @@ use pyo3::prelude::*;
 
 mod array;
 mod constants;
+mod diagnostics;
 mod scalar;
 mod stats;
 mod vector;
@@ -76,6 +77,12 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_submodule(&signal_mod)?;
     pyo3::py_run!(py, signal_mod, "import sys; sys.modules['rmath.signal'] = signal_mod");
 
+    // 9. Diagnostics (rmath.diagnostics)
+    let diagnostics_mod = PyModule::new(py, "diagnostics")?;
+    diagnostics::register_diagnostics(&diagnostics_mod)?;
+    m.add_submodule(&diagnostics_mod)?;
+    pyo3::py_run!(py, diagnostics_mod, "import sys; sys.modules['rmath.diagnostics'] = diagnostics_mod");
+
     // 10. Calculus (rmath.calculus)
     let calculus_mod = PyModule::new(py, "calculus")?;
     calculus::register(py, &calculus_mod)?;
@@ -88,6 +95,11 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vector_mean, m)?)?;
     m.add_function(wrap_pyfunction!(vector_min, m)?)?;
     m.add_function(wrap_pyfunction!(vector_max, m)?)?;
+
+    // Diagnostics functions
+    m.add_function(wrap_pyfunction!(diagnostics::profile, m)?)?;
+    m.add_function(wrap_pyfunction!(diagnostics::memory_usage, m)?)?;
+    m.add_function(wrap_pyfunction!(diagnostics::benchmark, m)?)?;
 
     // Root-level class aliases
     m.add_class::<scalar::Scalar>()?;
