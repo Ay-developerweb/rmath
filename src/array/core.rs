@@ -786,6 +786,9 @@ impl Array {
             return Ok(self.clone().into_pyobject(py)?.into_any().unbind());
         }
 
+        // ── 2D-specific patterns (guarded) ──
+        if self.ndim() == 2 {
+
         // Pattern A — Boolean mask: X[mask]
         if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
             if !list.is_empty() {
@@ -1381,96 +1384,219 @@ impl Array {
             }
         }
 
-        // ====== Fall through to existing scalar / slice logic ======
-        let indices: Vec<Bound<'_, PyAny>> = if let Ok(tuple) = key.downcast::<PyTuple>() {
-            tuple.iter().collect()
+        } // ← end of 2D-specific patterns
+
+        // ====== General ND indexing (fall through) ======
+
+        // Step 1: Parse key into raw_indices with ellipsis expansion
+        let raw_indices: Vec<Bound<'_, PyAny>> = if let Ok(tuple) = key.downcast::<PyTuple>() {
+            let mut non_ellipsis = 0usize;
+            let mut has_ellipsis = false;
+            for i in 0..tuple.len() {
+                if tuple.get_item(i)?.is(&ellipsis) {
+                    has_ellipsis = true;
+                } else {
+                    non_ellipsis += 1;
+                }
+            }
+            if has_ellipsis {
+                if non_ellipsis > self.ndim() {
+                    return Err(pyo3::exceptions::PyIndexError::new_err("Too many indices for array"));
+                }
+                let fill = self.ndim() - non_ellipsis;
+                let code = std::ffi::CString::new("slice(None)").unwrap();
+                let full_slice = py.eval(&code, None, None)?;
+                let mut items = Vec::with_capacity(self.ndim());
+                for i in 0..tuple.len() {
+                    let item = tuple.get_item(i)?;
+                    if item.is(&ellipsis) {
+                        for _ in 0..fill {
+                            items.push(full_slice.clone());
+                        }
+                    } else {
+                        items.push(item);
+                    }
+                }
+                items
+            } else {
+                tuple.iter().collect()
+            }
         } else if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
             list.iter().collect()
         } else {
             vec![key.clone()]
         };
 
-        if indices.len() > self.ndim() {
+        if raw_indices.len() > self.ndim() {
             return Err(pyo3::exceptions::PyIndexError::new_err("Too many indices"));
         }
 
-        let mut is_slice = false;
-        let mut slice_ranges = Vec::new();
+        // Step 2: Scan for fancy/boolean indexers
+        let mut fancy_axis: Option<usize> = None;
+        let mut fancy_indices: Vec<usize> = Vec::new();
 
-        for (i, item) in indices.iter().enumerate() {
-            let dim_size = self.shape[i];
-            if let Ok(slice) = item.downcast::<PySlice>() {
-                is_slice = true;
-                let s_indices = slice.indices(dim_size as isize)?;
-                let start = s_indices.start as usize;
-                let stop = s_indices.stop as usize;
-                let step = s_indices.step as usize;
-                slice_ranges.push((start, stop, step));
-            } else {
-                let ty_name = item
-                    .get_type()
-                    .name()
-                    .map(|s| s.to_string())
-                    .unwrap_or_else(|_| "Unknown".to_string());
-                let mut idx_val = item.extract::<isize>().map_err(|_| {
-                    pyo3::exceptions::PyTypeError::new_err(format!(
-                        "Expected integer or slice, got {}",
-                        ty_name
-                    ))
-                })?;
-                if idx_val < 0 {
-                    idx_val += dim_size as isize;
+        for (i, item) in raw_indices.iter().enumerate() {
+            // Try list of ints or bools
+            if let Ok(list) = item.downcast::<pyo3::types::PyList>() {
+                if !list.is_empty() {
+                    // Try bool mask first
+                    if let Ok(mask) = list.iter().map(|x| x.extract::<bool>()).collect::<PyResult<Vec<bool>>>() {
+                        if mask.len() == self.shape[i] {
+                            fancy_axis = Some(i);
+                            fancy_indices = mask.iter().enumerate().filter(|(_, &b)| b).map(|(j, _)| j).collect();
+                            break;
+                        }
+                    }
+                    // Try int list
+                    if let Ok(ints) = list.iter().map(|x| x.extract::<isize>()).collect::<PyResult<Vec<isize>>>() {
+                        let dim = self.shape[i] as isize;
+                        fancy_indices = ints.iter().map(|&idx| {
+                            let r = if idx < 0 { idx + dim } else { idx };
+                            r as usize
+                        }).collect();
+                        if fancy_indices.iter().all(|&j| j < self.shape[i]) {
+                            fancy_axis = Some(i);
+                            break;
+                        }
+                    }
                 }
-                if idx_val < 0 || idx_val >= dim_size as isize {
-                    return Err(pyo3::exceptions::PyIndexError::new_err(format!(
-                        "Index {} out of bounds",
-                        idx_val
-                    )));
+            }
+            // Try numpy array or rm.Array
+            if let Ok(arr) = item.extract::<PyRef<Array>>() {
+                let data = arr.to_contiguous().data().to_vec();
+                if data.len() == self.shape[i] && data.iter().all(|&x| x == 0.0 || x == 1.0) {
+                    fancy_indices = data.iter().enumerate().filter(|(_, &v)| v == 1.0).map(|(j, _)| j).collect();
+                } else {
+                    let dim = self.shape[i] as isize;
+                    fancy_indices = data.iter().map(|&v| {
+                        let r = v.round() as isize;
+                        (if r < 0 { r + dim } else { r }) as usize
+                    }).collect();
                 }
-                slice_ranges.push((idx_val as usize, (idx_val + 1) as usize, 1));
+                if fancy_indices.iter().all(|&j| j < self.shape[i]) {
+                    fancy_axis = Some(i);
+                    break;
+                }
+            }
+            // Try numpy array via flatten+tolist
+            if let Ok(flat) = item.call_method0("flatten") {
+                if let Ok(py_list) = flat.call_method0("tolist") {
+                    if let Ok(list) = py_list.downcast::<pyo3::types::PyList>() {
+                        if !list.is_empty() {
+                            if let Ok(mask) = list.iter().map(|x| x.extract::<bool>()).collect::<PyResult<Vec<bool>>>() {
+                                if mask.len() == self.shape[i] {
+                                    fancy_indices = mask.iter().enumerate().filter(|(_, &b)| b).map(|(j, _)| j).collect();
+                                    fancy_axis = Some(i);
+                                    break;
+                                }
+                            }
+                            if let Ok(ints) = list.iter().map(|x| x.extract::<isize>()).collect::<PyResult<Vec<isize>>>() {
+                                let dim = self.shape[i] as isize;
+                                fancy_indices = ints.iter().map(|&idx| {
+                                    let r = if idx < 0 { idx + dim } else { idx };
+                                    r as usize
+                                }).collect();
+                                if fancy_indices.iter().all(|&j| j < self.shape[i]) {
+                                    fancy_axis = Some(i);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        // Fill remaining dimensions with full slices
-        for i in indices.len()..self.ndim() {
-            slice_ranges.push((0, self.shape[i], 1));
-            is_slice = true;
-        }
+        // Step 3: Resolve all axes into selected index lists
+        let mut resolved: Vec<Vec<usize>> = Vec::with_capacity(self.ndim());
+        let mut is_int_dim = vec![false; self.ndim()];
 
-        if !is_slice && indices.len() == self.ndim() {
-            let final_indices: Vec<usize> = slice_ranges.iter().map(|r| r.0).collect();
-            return Ok(self
-                .get(&final_indices)
-                .into_pyobject(py)?
-                .into_any()
-                .unbind());
-        }
-
-        let mut new_shape = Vec::new();
-        let mut new_strides = Vec::new();
-        let mut new_offset = self.offset;
-
-        for i in 0..self.ndim() {
-            let (start, stop, step) = slice_ranges[i];
-            let dim_new_size = if stop > start {
-                ((stop - start) as f64 / step as f64).ceil() as usize
+        for (i, item) in raw_indices.iter().enumerate() {
+            let dim_size = self.shape[i];
+            if fancy_axis == Some(i) {
+                resolved.push(fancy_indices.clone());
+            } else if let Ok(slice) = item.downcast::<PySlice>() {
+                let s = slice.indices(dim_size as isize)?;
+                let (start, stop, step) = (s.start as usize, s.stop as usize, s.step.max(1) as usize);
+                let mut indices = Vec::new();
+                let mut j = start;
+                while j < stop {
+                    indices.push(j);
+                    j += step;
+                }
+                resolved.push(indices);
             } else {
-                0
-            };
-
-            new_shape.push(dim_new_size);
-            new_strides.push(self.strides[i] * step as isize);
-            new_offset = (new_offset as isize + start as isize * self.strides[i]) as usize;
+                let mut idx_val = item.extract::<isize>().map_err(|_| {
+                    let ty = item.get_type().name().map(|s| s.to_string()).unwrap_or_default();
+                    pyo3::exceptions::PyTypeError::new_err(format!("Expected integer, slice, or list, got {}", ty))
+                })?;
+                if idx_val < 0 { idx_val += dim_size as isize; }
+                if idx_val < 0 || idx_val >= dim_size as isize {
+                    return Err(pyo3::exceptions::PyIndexError::new_err(format!("Index {} out of bounds", idx_val)));
+                }
+                resolved.push(vec![idx_val as usize]);
+                is_int_dim[i] = true;
+            }
         }
 
-        let new_arr = Array {
-            storage: self.storage.clone(),
-            shape: new_shape,
-            strides: new_strides,
-            offset: new_offset,
-            dtype: self.dtype.clone(),
-        };
-        Ok(new_arr.into_pyobject(py)?.into_any().unbind())
+        for i in raw_indices.len()..self.ndim() {
+            resolved.push((0..self.shape[i]).collect());
+        }
+
+        let out_shape: Vec<usize> = resolved.iter().map(|v| v.len()).collect();
+        let has_any_fancy = fancy_axis.is_some();
+        let all_int = is_int_dim.iter().all(|&b| b) && raw_indices.len() == self.ndim();
+
+        if all_int && !has_any_fancy {
+            let final_indices: Vec<usize> = resolved.iter().map(|v| v[0]).collect();
+            return Ok(self.get(&final_indices).into_pyobject(py)?.into_any().unbind());
+        }
+
+        if !has_any_fancy {
+            // Pure int/slice → view-based with int squeeze
+            let mut new_shape = Vec::new();
+            let mut new_strides = Vec::new();
+            let mut new_offset = self.offset as isize;
+
+            for i in 0..self.ndim() {
+                let dim_idx = &resolved[i];
+                let start = dim_idx[0];
+                let step = if dim_idx.len() > 1 { dim_idx[1].wrapping_sub(start) } else { 1 };
+                new_offset += (start as isize) * self.strides[i];
+                if is_int_dim[i] {
+                    continue;
+                }
+                new_shape.push(dim_idx.len());
+                new_strides.push(self.strides[i] * step as isize);
+            }
+
+            return Ok(Array {
+                storage: self.storage.clone(),
+                shape: new_shape,
+                strides: new_strides,
+                offset: new_offset as usize,
+                dtype: self.dtype.clone(),
+            }.into_pyobject(py)?.into_any().unbind());
+        }
+
+        // Has fancy → copy-based Cartesian product, squeeze int dims
+        let out_size: usize = out_shape.iter().product();
+        let mut data = Vec::with_capacity(out_size);
+        let mut nd_idx = vec![0usize; self.ndim()];
+        for flat in 0..out_size {
+            let mut remaining = flat;
+            for d in (0..self.ndim()).rev() {
+                nd_idx[d] = remaining % out_shape[d];
+                remaining /= out_shape[d];
+            }
+            nd_idx = resolved.iter().enumerate().map(|(d, idxs)| idxs[nd_idx[d]]).collect();
+            data.push(self.get(&nd_idx));
+        }
+        let squeezed: Vec<usize> = (0..self.ndim())
+            .filter(|&i| !is_int_dim[i])
+            .map(|i| out_shape[i])
+            .collect();
+        Ok(Array::from_flat(data, squeezed).into_pyobject(py)?.into_any().unbind())
     }
 
     pub fn __setitem__(&mut self, key: Bound<'_, PyAny>, val: Bound<'_, PyAny>) -> PyResult<()> {
