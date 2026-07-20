@@ -908,7 +908,20 @@ impl Array {
 
                 // D1: (ndarray/list, ...) — fancy row indexing for sklearn
                 if second_is_ellipsis {
-                    // Try to extract first as integer list or numpy array
+                    // D1a: (int, ...) — single row access with ellipsis (m[1, ...] == m[1])
+                    if let Ok(row_idx) = first.extract::<isize>() {
+                        let nrows = self.nrows() as isize;
+                        let idx = if row_idx < 0 { row_idx + nrows } else { row_idx };
+                        if idx < 0 || idx >= nrows {
+                            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                                "Index {} out of bounds for rows {}",
+                                row_idx,
+                                self.nrows()
+                            )));
+                        }
+                        return Ok(self.take_rows(&[idx as usize]).into_pyobject(py)?.into_any().unbind());
+                    }
+                    // D1b: (list, ...) — fancy row indexing
                     if let Ok(list) = first.downcast::<pyo3::types::PyList>() {
                         if !list.is_empty() {
                             if let Ok(raw) = list
@@ -933,7 +946,7 @@ impl Array {
                             }
                         }
                     }
-                    // Try numpy array via flatten + tolist
+                    // D1c: Try numpy array via flatten + tolist
                     if let Ok(flat) = first.call_method0("flatten") {
                         if let Ok(py_list) = flat.call_method0("tolist") {
                             if let Ok(list) = py_list.downcast::<pyo3::types::PyList>() {
@@ -962,18 +975,83 @@ impl Array {
                             }
                         }
                     }
+                    // D1d: (slice, ...) — row slicing with ellipsis (m[1:3, ...] == m[1:3])
+                    if let Ok(row_slice) = first.downcast::<PySlice>() {
+                        let si = row_slice.indices(self.nrows() as isize)?;
+                        let start = si.start as usize;
+                        let stop = si.stop as usize;
+                        let step = si.step.max(1) as usize;
+
+                        let nrows_out = if stop > start {
+                            ((stop - start) as f64 / step as f64).ceil() as usize
+                        } else {
+                            0
+                        };
+
+                        let mut data = Vec::with_capacity(nrows_out * self.ncols());
+                        for i in (start..stop).step_by(step) {
+                            for j in 0..self.ncols() {
+                                data.push(self.get(&[i, j]));
+                            }
+                        }
+                        return Ok(Array::from_flat(data, vec![nrows_out, self.ncols()]).into_pyobject(py)?.into_any().unbind());
+                    }
                 }
 
-                // D2: (slice/..., list) — column fancy indexing
+                // D2: (slice/..., list/array) — column fancy indexing
                 let is_row_slice = first.downcast::<PySlice>().is_ok() || first_is_ellipsis;
                 if is_row_slice && !second_is_ellipsis {
+                    // Resolve row range
+                    let row_range = || -> PyResult<(usize, usize, usize)> {
+                        if let Ok(slice) = first.downcast::<PySlice>() {
+                            let si = slice.indices(self.nrows() as isize)?;
+                            Ok((si.start as usize, si.stop as usize, si.step as usize))
+                        } else {
+                            Ok((0, self.nrows(), 1))
+                        }
+                    };
+
+                    // D2a: (slice/..., list) — column list (bools or ints)
                     if let Ok(col_list) = second.downcast::<pyo3::types::PyList>() {
+                        // Try boolean mask first
+                        if let Ok(mask) = col_list
+                            .iter()
+                            .map(|item| item.extract::<bool>())
+                            .collect::<PyResult<Vec<bool>>>()
+                        {
+                            if mask.len() != self.ncols() {
+                                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                                    "Boolean mask length {} != number of cols {}",
+                                    mask.len(),
+                                    self.ncols()
+                                )));
+                            }
+                            let col_indices: Vec<usize> = mask.iter()
+                                .enumerate()
+                                .filter(|(_, &b)| b)
+                                .map(|(i, _)| i)
+                                .collect();
+                            let (row_start, row_stop, row_step) = row_range()?;
+                            let nrows_out = if row_stop > row_start {
+                                ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
+                            } else {
+                                0
+                            };
+                            let ncols_out = col_indices.len();
+                            let mut data = Vec::with_capacity(nrows_out * ncols_out);
+                            for i in (row_start..row_stop).step_by(row_step) {
+                                for &j in &col_indices {
+                                    data.push(self.get(&[i, j]));
+                                }
+                            }
+                            return Ok(Array::from_flat(data, vec![nrows_out, ncols_out]).into_pyobject(py)?.into_any().unbind());
+                        }
+                        // Then try integer fancy indexing
                         if let Ok(col_indices) = col_list
                             .iter()
                             .map(|item| item.extract::<usize>())
                             .collect::<PyResult<Vec<usize>>>()
                         {
-                            // Validate column indices
                             let ncols = self.ncols();
                             for &j in &col_indices {
                                 if j >= ncols {
@@ -982,14 +1060,7 @@ impl Array {
                                     ));
                                 }
                             }
-                            // Resolve row range
-                            let (row_start, row_stop, row_step) =
-                                if let Ok(slice) = first.downcast::<PySlice>() {
-                                    let si = slice.indices(self.nrows() as isize)?;
-                                    (si.start as usize, si.stop as usize, si.step as usize)
-                                } else {
-                                    (0, self.nrows(), 1)
-                                };
+                            let (row_start, row_stop, row_step) = row_range()?;
                             let nrows_out = if row_stop > row_start {
                                 ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
                             } else {
@@ -1004,6 +1075,306 @@ impl Array {
                             }
                             let result = Array::from_flat(data, vec![nrows_out, ncols_out]);
                             return Ok(result.into_pyobject(py)?.into_any().unbind());
+                        }
+                    }
+
+                    // D2b: (slice/..., rm.Array) — column mask via rm.Array
+                    if let Ok(col_arr) = second.extract::<PyRef<Array>>() {
+                        let n = col_arr.len();
+                        if n == self.ncols() {
+                            let data = col_arr.to_contiguous().data().to_vec();
+                            if data.iter().all(|&x| x == 0.0 || x == 1.0) {
+                                let col_indices: Vec<usize> = data.iter()
+                                    .enumerate()
+                                    .filter(|(_, &v)| v == 1.0)
+                                    .map(|(i, _)| i)
+                                    .collect();
+                                let (row_start, row_stop, row_step) = row_range()?;
+                                let nrows_out = if row_stop > row_start {
+                                    ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
+                                } else {
+                                    0
+                                };
+                                let ncols_out = col_indices.len();
+                                let mut data_out = Vec::with_capacity(nrows_out * ncols_out);
+                                for i in (row_start..row_stop).step_by(row_step) {
+                                    for &j in &col_indices {
+                                        data_out.push(self.get(&[i, j]));
+                                    }
+                                }
+                                return Ok(Array::from_flat(data_out, vec![nrows_out, ncols_out]).into_pyobject(py)?.into_any().unbind());
+                            }
+                            let ncols = self.ncols() as isize;
+                            let col_indices: Vec<usize> = data.iter()
+                                .map(|&v| {
+                                    let i = v.round() as isize;
+                                    let idx = if i < 0 { i + ncols } else { i };
+                                    if idx < 0 || idx >= ncols {
+                                        Err(pyo3::exceptions::PyIndexError::new_err(
+                                            format!("Column index {} out of bounds for cols {}", i, self.ncols())
+                                        ))
+                                    } else {
+                                        Ok(idx as usize)
+                                    }
+                                })
+                                .collect::<PyResult<Vec<usize>>>()?;
+                            let (row_start, row_stop, row_step) = row_range()?;
+                            let nrows_out = if row_stop > row_start {
+                                ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
+                            } else {
+                                0
+                            };
+                            let ncols_out = col_indices.len();
+                            let mut data_out = Vec::with_capacity(nrows_out * ncols_out);
+                            for i in (row_start..row_stop).step_by(row_step) {
+                                for &j in &col_indices {
+                                    data_out.push(self.get(&[i, j]));
+                                }
+                            }
+                            return Ok(Array::from_flat(data_out, vec![nrows_out, ncols_out]).into_pyobject(py)?.into_any().unbind());
+                        }
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "Array length {} != number of cols {}", n, self.ncols()
+                        )));
+                    }
+                }
+
+                // D3: (..., int) — single column access with ellipsis
+                if first_is_ellipsis && second_is_ellipsis == false {
+                    if let Ok(col_idx) = second.extract::<isize>() {
+                        let ncols = self.ncols() as isize;
+                        let j = if col_idx < 0 { col_idx + ncols } else { col_idx };
+                        if j < 0 || j >= ncols {
+                            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                                "Column index {} out of bounds for cols {}",
+                                col_idx,
+                                self.ncols()
+                            )));
+                        }
+                        // Extract column j from all rows
+                        let mut data = Vec::with_capacity(self.nrows());
+                        for i in 0..self.nrows() {
+                            data.push(self.get(&[i, j as usize]));
+                        }
+                        return Ok(Array::from_flat(data, vec![self.nrows()]).into_pyobject(py)?.into_any().unbind());
+                    }
+                }
+
+                // D4: (..., slice) — column slice with ellipsis
+                if first_is_ellipsis {
+                    if let Ok(col_slice) = second.downcast::<PySlice>() {
+                        let si = col_slice.indices(self.ncols() as isize)?;
+                        let start = si.start as usize;
+                        let stop = si.stop as usize;
+                        let step = si.step.max(1) as usize;
+                        
+                        let ncols_out = if stop > start {
+                            ((stop - start) as f64 / step as f64).ceil() as usize
+                        } else {
+                            0
+                        };
+                        
+                        let mut data = Vec::with_capacity(self.nrows() * ncols_out);
+                        for i in 0..self.nrows() {
+                            for j in (start..stop).step_by(step) {
+                                data.push(self.get(&[i, j]));
+                            }
+                        }
+                        return Ok(Array::from_flat(data, vec![self.nrows(), ncols_out]).into_pyobject(py)?.into_any().unbind());
+                    }
+                }
+
+                // D5: (list, list) — element-wise fancy indexing (m[[0,2], [1,3]] → [m[0,1], m[2,3]])
+                if !first_is_ellipsis && !second_is_ellipsis {
+                    if let Ok(row_list) = first.downcast::<pyo3::types::PyList>() {
+                        if let Ok(col_list) = second.downcast::<pyo3::types::PyList>() {
+                            if !row_list.is_empty() && row_list.len() == col_list.len() {
+                                let nrows = self.nrows() as isize;
+                                let ncols = self.ncols() as isize;
+                                let mut rows = Vec::with_capacity(row_list.len());
+                                for item in row_list.iter() {
+                                    let raw = item.extract::<isize>()?;
+                                    let idx = if raw < 0 { raw + nrows } else { raw };
+                                    if idx < 0 || idx >= nrows {
+                                        return Err(pyo3::exceptions::PyIndexError::new_err(
+                                            format!("Row index {} out of bounds for rows {}", raw, self.nrows())
+                                        ));
+                                    }
+                                    rows.push(idx as usize);
+                                }
+                                let mut cols = Vec::with_capacity(col_list.len());
+                                for item in col_list.iter() {
+                                    let raw = item.extract::<isize>()?;
+                                    let idx = if raw < 0 { raw + ncols } else { raw };
+                                    if idx < 0 || idx >= ncols {
+                                        return Err(pyo3::exceptions::PyIndexError::new_err(
+                                            format!("Column index {} out of bounds for cols {}", raw, self.ncols())
+                                        ));
+                                    }
+                                    cols.push(idx as usize);
+                                }
+                                let mut data = Vec::with_capacity(rows.len());
+                                for (&r, &c) in rows.iter().zip(cols.iter()) {
+                                    data.push(self.get(&[r, c]));
+                                }
+                                return Ok(Array::from_flat(data, vec![rows.len()]).into_pyobject(py)?.into_any().unbind());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Pattern F — rm.Array key (boolean mask or fancy indexing)
+        if let Ok(arr) = key.extract::<PyRef<Array>>() {
+            let data = arr.to_contiguous().data().to_vec();
+            // If all values are 0.0 or 1.0 and length matches rows → boolean mask
+            if data.len() == self.nrows() && data.iter().all(|&x| x == 0.0 || x == 1.0) {
+                let indices: Vec<usize> = data.iter()
+                    .enumerate()
+                    .filter(|(_, &v)| v == 1.0)
+                    .map(|(i, _)| i)
+                    .collect();
+                return Ok(self.take_rows(&indices).into_pyobject(py)?.into_any().unbind());
+            }
+            // Otherwise treat as integer fancy indices
+            let nrows = self.nrows() as isize;
+            let mut indices = Vec::with_capacity(data.len());
+            for &v in &data {
+                let i = v.round() as isize;
+                let idx = if i < 0 { i + nrows } else { i };
+                if idx < 0 || idx >= nrows {
+                    return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                        "Index {} out of bounds for rows {}", i, self.nrows()
+                    )));
+                }
+                indices.push(idx as usize);
+            }
+            return Ok(self.take_rows(&indices).into_pyobject(py)?.into_any().unbind());
+        }
+
+        // Pattern G — 3-element tuple with ellipsis expansion
+        if let Ok(tuple) = key.downcast::<PyTuple>() {
+            if tuple.len() == 3 {
+                let first = tuple.get_item(0)?;
+                let second = tuple.get_item(1)?;
+                let third = tuple.get_item(2)?;
+                if second.is(&ellipsis) {
+                    // G1: (slice, ..., int) — m[1:3, ..., -1]
+                    if let Ok(row_slice) = first.downcast::<PySlice>() {
+                        if let Ok(col_idx) = third.extract::<isize>() {
+                            let si = row_slice.indices(self.nrows() as isize)?;
+                            let start = si.start as usize;
+                            let stop = si.stop as usize;
+                            let step = si.step.max(1) as usize;
+                            let ncols = self.ncols() as isize;
+                            let j = if col_idx < 0 { col_idx + ncols } else { col_idx };
+                            if j < 0 || j >= ncols {
+                                return Err(pyo3::exceptions::PyIndexError::new_err("Column index out of bounds"));
+                            }
+                            let j = j as usize;
+                            let nrows_out = if stop > start {
+                                ((stop - start) as f64 / step as f64).ceil() as usize
+                            } else {
+                                0
+                            };
+                            let mut data = Vec::with_capacity(nrows_out);
+                            for i in (start..stop).step_by(step) {
+                                data.push(self.get(&[i, j]));
+                            }
+                            return Ok(Array::from_flat(data, vec![nrows_out]).into_pyobject(py)?.into_any().unbind());
+                        }
+                    }
+                    // G2: (int, ..., int) — m[0, ..., -1]
+                    if let Ok(row_idx) = first.extract::<isize>() {
+                        if let Ok(col_idx) = third.extract::<isize>() {
+                            let nrows = self.nrows() as isize;
+                            let r = if row_idx < 0 { row_idx + nrows } else { row_idx };
+                            let ncols = self.ncols() as isize;
+                            let c = if col_idx < 0 { col_idx + ncols } else { col_idx };
+                            if r < 0 || r >= nrows {
+                                return Err(pyo3::exceptions::PyIndexError::new_err("Row index out of bounds"));
+                            }
+                            if c < 0 || c >= ncols {
+                                return Err(pyo3::exceptions::PyIndexError::new_err("Column index out of bounds"));
+                            }
+                            return Ok(self.get(&[r as usize, c as usize]).into_pyobject(py)?.into_any().unbind());
+                        }
+                    }
+                }
+                // G5: (slice, ..., list) — m[0:2, ..., [True,False]] or m[0:2, ..., [1,3]]
+                if let Ok(row_slice) = first.downcast::<PySlice>() {
+                    if let Ok(col_list) = third.downcast::<pyo3::types::PyList>() {
+                        // Try boolean mask
+                        if let Ok(mask) = col_list
+                            .iter()
+                            .map(|item| item.extract::<bool>())
+                            .collect::<PyResult<Vec<bool>>>()
+                        {
+                            if mask.len() != self.ncols() {
+                                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                                    "Boolean mask length {} != number of cols {}", mask.len(), self.ncols()
+                                )));
+                            }
+                            let col_indices: Vec<usize> = mask.iter()
+                                .enumerate().filter(|(_, &b)| b).map(|(i, _)| i).collect();
+                            let si = row_slice.indices(self.nrows() as isize)?;
+                            let (start, stop, step) = (si.start as usize, si.stop as usize, si.step.max(1) as usize);
+                            let nrows_out = if stop > start { ((stop - start) as f64 / step as f64).ceil() as usize } else { 0 };
+                            let mut data = Vec::with_capacity(nrows_out * col_indices.len());
+                            for i in (start..stop).step_by(step) {
+                                for &j in &col_indices { data.push(self.get(&[i, j])); }
+                            }
+                            return Ok(Array::from_flat(data, vec![nrows_out, col_indices.len()]).into_pyobject(py)?.into_any().unbind());
+                        }
+                        // Try integer list
+                        if let Ok(col_indices) = col_list.iter().map(|item| item.extract::<usize>()).collect::<PyResult<Vec<usize>>>() {
+                            for &j in &col_indices {
+                                if j >= self.ncols() {
+                                    return Err(pyo3::exceptions::PyIndexError::new_err(format!("Column index {} out of bounds", j)));
+                                }
+                            }
+                            let si = row_slice.indices(self.nrows() as isize)?;
+                            let (start, stop, step) = (si.start as usize, si.stop as usize, si.step.max(1) as usize);
+                            let nrows_out = if stop > start { ((stop - start) as f64 / step as f64).ceil() as usize } else { 0 };
+                            let mut data = Vec::with_capacity(nrows_out * col_indices.len());
+                            for i in (start..stop).step_by(step) {
+                                for &j in &col_indices { data.push(self.get(&[i, j])); }
+                            }
+                            return Ok(Array::from_flat(data, vec![nrows_out, col_indices.len()]).into_pyobject(py)?.into_any().unbind());
+                        }
+                    }
+                }
+                // G6: (int, ..., list) — m[0, ..., [1,3]] or m[0, ..., [True,False]]
+                if let Ok(row_idx) = first.extract::<isize>() {
+                    if let Ok(col_list) = third.downcast::<pyo3::types::PyList>() {
+                        let nrows = self.nrows() as isize;
+                        let r = if row_idx < 0 { row_idx + nrows } else { row_idx } as usize;
+                        if r >= self.nrows() {
+                            return Err(pyo3::exceptions::PyIndexError::new_err("Row index out of bounds"));
+                        }
+                        // Try boolean mask
+                        if let Ok(mask) = col_list.iter().map(|item| item.extract::<bool>()).collect::<PyResult<Vec<bool>>>() {
+                            if mask.len() != self.ncols() {
+                                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                                    "Boolean mask length {} != number of cols {}", mask.len(), self.ncols()
+                                )));
+                            }
+                            let col_indices: Vec<usize> = mask.iter().enumerate().filter(|(_, &b)| b).map(|(i, _)| i).collect();
+                            let mut data = Vec::with_capacity(col_indices.len());
+                            for &j in &col_indices { data.push(self.get(&[r, j])); }
+                            return Ok(Array::from_flat(data, vec![col_indices.len()]).into_pyobject(py)?.into_any().unbind());
+                        }
+                        // Try integer list
+                        if let Ok(col_indices) = col_list.iter().map(|item| item.extract::<usize>()).collect::<PyResult<Vec<usize>>>() {
+                            for &j in &col_indices {
+                                if j >= self.ncols() {
+                                    return Err(pyo3::exceptions::PyIndexError::new_err(format!("Column index {} out of bounds", j)));
+                                }
+                            }
+                            let mut data = Vec::with_capacity(col_indices.len());
+                            for &j in &col_indices { data.push(self.get(&[r, j])); }
+                            return Ok(Array::from_flat(data, vec![col_indices.len()]).into_pyobject(py)?.into_any().unbind());
                         }
                     }
                 }

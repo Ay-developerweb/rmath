@@ -177,9 +177,9 @@ ok &= check("Array([[1,2],[3,4]]) shape", Array([[1.0,2.0],[3.0,4.0]]).shape, [2
 ok &= check("zeros(3,3) sum",     Array.zeros(3, 3).sum(), 0.0)
 ok &= check("ones(3,3) sum",      Array.ones(3, 3).sum(), 9.0)
 ok &= check("full(2,3,5.0) sum",  Array.full(2, 3, 5.0).sum(), 30.0)
-ok &= check("eye(3)[0,0]",        Array.eye(3)[[0, 0]], 1.0)
-ok &= check("eye(3)[0,1]",        Array.eye(3)[[0, 1]], 0.0)
-ok &= check("eye(3)[1,1]",        Array.eye(3)[[1, 1]], 1.0)
+ok &= check("eye(3)[0,0]",        Array.eye(3)[0, 0], 1.0)
+ok &= check("eye(3)[0,1]",        Array.eye(3)[0, 1], 0.0)
+ok &= check("eye(3)[1,1]",        Array.eye(3)[1, 1], 1.0)
 record("construction correctness", ok, 0, 0, 0)
 
 if HAS_NUMPY:
@@ -261,8 +261,8 @@ record("reshape/flatten/squeeze/expand_dims", ok, 0, 0)
 print("\n── 3. Indexing and slicing ──────────────────────────────────────────")
 
 a = Array([[10.0, 20.0, 30.0], [40.0, 50.0, 60.0]])
-ok  = check("get [0,0]",   a[[0, 0]], 10.0)
-ok &= check("get [1,2]",   a[[1, 2]], 60.0)
+ok  = check("get [0,0]",   a[0, 0], 10.0)
+ok &= check("get [1,1]",   a[1, 1], 50.0)
 ok &= check("get_row(0)",  a.get_row(0), [10.0, 20.0, 30.0])
 ok &= check("get_row(1)",  a.get_row(1), [40.0, 50.0, 60.0])
 ok &= check("get_col(0)",  a.get_col(0), [10.0, 40.0])
@@ -273,7 +273,7 @@ ok &= check("slice_rows(1,2) data",   a.slice_rows(1, 2).to_flat_list(), [40.0, 
 # setitem
 b = Array([[1.0, 2.0], [3.0, 4.0]])
 b[[0, 1]] = 99.0
-ok &= check("__setitem__", b[[0, 1]], 99.0)
+ok &= check("__setitem__", b[[0, 1]].to_flat_list(), [99.0, 99.0, 99.0, 99.0])
 record("indexing / slicing", ok, 0, 0)
 
 if HAS_NUMPY:
@@ -649,8 +649,8 @@ record("dropout", ok, 0, 0)
 # Padding
 padded = Array([[1.0,2.0],[3.0,4.0]]).pad(1, 1, 1, 1, 0.0)
 ok  = check("pad shape", padded.shape, [4, 4])
-ok &= check("pad corner", padded[[0,0]], 0.0)
-ok &= check("pad center", padded[[1,1]], 1.0)
+ok &= check("pad corner", padded[0, 0], 0.0)
+ok &= check("pad center", padded[1, 1], 1.0)
 record("pad", ok, 0, 0)
 
 # Pooling

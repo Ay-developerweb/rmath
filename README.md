@@ -68,19 +68,19 @@ rmath
 
 ## Modules
 
-| Module | Description |
-|--------|-------------|
-| `rmath.array` | N-dimensional array with automatic storage tiering (stack / heap / mmap) |
-| `rmath.vector` | 1-D parallel engine — trig, reductions, sorting, filtering, complex numbers |
-| `rmath.scalar` | Precision f64 math — 80+ functions mirroring Python's `math` module |
-| `rmath.linalg` | Matrix solvers (LU, QR, Cholesky, SVD) via [faer](https://github.com/sarah-ek/faer-rs) |
-| `rmath.stats` | Descriptive and inferential statistics — Welford's algorithm, distributions, regression |
-| `rmath.calculus` | Automatic differentiation (dual numbers), numerical integration, root-finding |
-| `rmath.geometry` | 3D transforms, quaternions, convex hull |
-| `rmath.signal` | FFT, convolution, spectral analysis |
-| `rmath.nn` | Activation functions (GELU, Softmax), loss, normalization layers |
-| `rmath.special` | Gamma, beta, and error functions |
-| `rmath.constants` | Mathematical and physical constants |
+| Module              | Description                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `rmath.array`     | N-dimensional array with automatic storage tiering (stack / heap / mmap)                 |
+| `rmath.vector`    | 1-D parallel engine — trig, reductions, sorting, filtering, complex numbers             |
+| `rmath.scalar`    | Precision f64 math — 80+ functions mirroring Python's`math` module                    |
+| `rmath.linalg`    | Matrix solvers (LU, QR, Cholesky, SVD) via[faer](https://github.com/sarah-ek/faer-rs)     |
+| `rmath.stats`     | Descriptive and inferential statistics — Welford's algorithm, distributions, regression |
+| `rmath.calculus`  | Automatic differentiation (dual numbers), numerical integration, root-finding            |
+| `rmath.geometry`  | 3D transforms, quaternions, convex hull                                                  |
+| `rmath.signal`    | FFT, convolution, spectral analysis                                                      |
+| `rmath.nn`        | Activation functions (GELU, Softmax), loss, normalization layers                         |
+| `rmath.special`   | Gamma, beta, and error functions                                                         |
+| `rmath.constants` | Mathematical and physical constants                                                      |
 
 ---
 
@@ -374,45 +374,131 @@ back = rm.Array.from_dataframe(df)
 
 ---
 
+### Array Indexing
+
+RMath Arrays support a growing subset of NumPy-style indexing:
+
+```python
+import rmath as rm
+
+m = rm.Array([
+    [0.0, 1.0, 2.0, 3.0],
+    [4.0, 5.0, 6.0, 7.0],
+    [8.0, 9.0, 10.0, 11.0],
+    [12.0, 13.0, 14.0, 15.0],
+    [16.0, 17.0, 18.0, 19.0]
+])
+
+# ── Scalar indexing ──
+m[0, 0]      # → 0.0
+m[2, 3]      # → 11.0
+m[-1, -1]    # → 19.0   (negative indices work)
+m[0, -1]     # → 3.0
+
+# ── Row slicing ──
+m[1:3]       # → Array([[4, 5, 6, 7], [8, 9, 10, 11]])
+m[:3]        # → Array([[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]])
+m[-1]        # → Array([16, 17, 18, 19])  (last row)
+
+# ── 2D slicing ──
+m[0:2, 1:3]  # → Array([[1, 2], [5, 6]])
+
+# ── Ellipsis ──
+m[...]       # → full array (5x4)
+m[1, ...]    # → Array([[4, 5, 6, 7]])    row 1 as 2D [1, 4]
+m[1:3, ...]  # → Array([[4, 5, 6, 7], [8, 9, 10, 11]])  row slice via ellipsis
+m[..., 1]    # → Array([1, 5, 9, 13, 17]) column 1 as 1D [5]
+m[..., 0:2]  # → Array([[0, 1], [4, 5], [8, 9], [12, 13], [16, 17]])
+
+# ── Fancy row indexing ──
+m[[0, 2, 4]]       # → rows 0, 2, 4
+m[[0, 2, 4], ...]  # → same (rows 0, 2, 4 with ellipsis)
+
+# ── Column fancy indexing ──
+m[:, [1, 3]]              # → columns 1 and 3 from all rows
+m[..., [1, 3]]            # → same via ellipsis
+
+# ── Column boolean mask ──
+m[:, [True, False, True, True]]  # → columns 0, 2, 3
+m[..., [True, False, True, True]] # → same via ellipsis
+
+# ── Column mask via rm.Array ──
+col_mask = rm.Array([1.0, 0.0, 1.0, 0.0])
+m[:, col_mask]  # → columns 0 and 2
+m[1:3, col_mask] # → columns 0 and 2, rows 1:2
+
+# ── Boolean mask (native Python list) ──
+m[[True, False, True, False, True]]  # → rows 0, 2, 4
+
+# ── NumPy array as key ──
+import numpy as np
+m[np.array([0, 2, 4])]                    # → rows 0, 2, 4 (fancy index)
+m[np.array([True, False, True, False, True])]  # → rows 0, 2, 4 (bool mask)
+
+# ── rm.Array as mask ──
+mask = rm.Array([1.0, 0.0, 1.0, 0.0, 1.0])  # 1.0 = True, 0.0 = False
+m[mask]          # → rows 0, 2, 4   (values 0.0/1.0 → boolean mask)
+m[rm.Array([0, 2, 4])]  # → rows 0, 2, 4  (other values → fancy index)
+
+# ── Element-wise fancy indexing ──
+m[[0, 2], [1, 3]]  # → Array([1.0, 11.0])   elements at (0,1) and (2,3)
+
+# ── Mixed ellipsis patterns ──
+m[1:3, ..., -1]              # → Array([7.0, 11.0])   last column of rows 1:2
+m[0, ..., -1]                # → 3.0                  element at (0, 3)
+m[0:2, ..., [True, False, True, False]]  # → columns 0,2 of rows [0,1]
+m[0:2, ..., [0, 2]]         # → columns 0,2 of rows [0,1]
+m[0, ..., [1, 3]]           # → Array([1.0, 13.0])   single row, fancy cols
+
+# ── Assignment ──
+m[[True, False, True, False, True]] = -1.0     # set rows 0, 2, 4 to -1
+m[[0, 2, 4]] = rm.Array([[0.0]*4, [0.0]*4, [0.0]*4])  # assign array
+m[0, 0] = 99.0  # scalar assignment
+```
+
+**Limitations:** For 2D arrays, `m[1, 3, 5]` raises `IndexError: Too many indices` (3 indices for 2D array). Patterns like `m[1, ..., 0:2]` (slice after ellipsis) or `m[..., 1, ...]` (multiple ellipsis) are not yet supported.
+
+---
+
 ## Performance
 
 Benchmarked on Windows (CPython 3.13, AMD64). Medians of 20 runs, 3 warmup.
 
 ### Vector (1-D) — 167/167 tests passed
 
-| Operation | Size | Speedup vs Python |
-|-----------|------|-------------------|
-| `sum_range` | 100K | **6,076x** |
-| `norm_l1` | 100K | **142x** |
-| `std_dev` | 100K | **119x** |
-| `dot` | 100K | **43x** |
-| `sin` (elementwise) | 100K | **5.8x** |
-| `sort` | 100K | **4.6x** |
+| Operation             | Size | Speedup vs Python |
+| --------------------- | ---- | ----------------- |
+| `sum_range`         | 100K | **6,076x**  |
+| `norm_l1`           | 100K | **142x**    |
+| `std_dev`           | 100K | **119x**    |
+| `dot`               | 100K | **43x**     |
+| `sin` (elementwise) | 100K | **5.8x**    |
+| `sort`              | 100K | **4.6x**    |
 
 **Average speedup: 50x over pure Python.**
 
 ### Array (N-D) — 161/161 tests passed
 
-| Operation | Size | Speedup vs NumPy |
-|-----------|------|-------------------|
-| `transpose` | 500x200 | **65x** |
-| `from_numpy` | 500x200 | **38x** |
-| `gelu` | 500x200 | **18x** |
-| `tanh` | 500x200 | **5x** |
-| `matmul` | 200x200 | competitive |
+| Operation      | Size    | Speedup vs NumPy |
+| -------------- | ------- | ---------------- |
+| `transpose`  | 500x200 | **65x**    |
+| `from_numpy` | 500x200 | **38x**    |
+| `gelu`       | 500x200 | **18x**    |
+| `tanh`       | 500x200 | **5x**     |
+| `matmul`     | 200x200 | competitive      |
 
 **Average speedup: 3.2x over NumPy.**
 
 ### Tensor (Autograd) — 30/30 tests passed
 
-| Operation | Size | Speedup vs PyTorch |
-|-----------|------|--------------------|
-| `add` (forward) | 200x200 | **8.7x** |
-| `reshape` | 200x200 | **6.6x** |
-| `mul` (forward) | 200x200 | **6.2x** |
-| `sigmoid` (forward) | 200x200 | **6.1x** |
-| `add` (backward) | 200x200 | **5.1x** |
-| `training_step` | 100x100 | **3.2x** |
+| Operation             | Size    | Speedup vs PyTorch |
+| --------------------- | ------- | ------------------ |
+| `add` (forward)     | 200x200 | **8.7x**     |
+| `reshape`           | 200x200 | **6.6x**     |
+| `mul` (forward)     | 200x200 | **6.2x**     |
+| `sigmoid` (forward) | 200x200 | **6.1x**     |
+| `add` (backward)    | 200x200 | **5.1x**     |
+| `training_step`     | 100x100 | **3.2x**     |
 
 **Average speedup: 3.98x over PyTorch.**
 
@@ -420,14 +506,15 @@ Benchmarked on Windows (CPython 3.13, AMD64). Medians of 20 runs, 3 warmup.
 
 The latest release introduces **Single-Pass Parallel Kernels** for optimizers and elementwise math.
 
-| Component | Operation | Gain vs Eager/PyTorch |
-|-----------|-----------|-----------------------|
-| **Adam** | `.step()` | **3.3x faster vs PyTorch** |
-| **SGD** | `.step()` (with momentum) | **2.0x faster vs PyTorch** |
-| **Linear Fusion** | `(x * 2 + 1) * 3` | **2.3x faster** |
-| **Fused Reduction** | `sum(sin(x))` | **1.2x faster** |
+| Component                 | Operation                   | Gain vs Eager/PyTorch            |
+| ------------------------- | --------------------------- | -------------------------------- |
+| **Adam**            | `.step()`                 | **3.3x faster vs PyTorch** |
+| **SGD**             | `.step()` (with momentum) | **2.0x faster vs PyTorch** |
+| **Linear Fusion**   | `(x * 2 + 1) * 3`         | **2.3x faster**            |
+| **Fused Reduction** | `sum(sin(x))`             | **1.2x faster**            |
 
 #### Unified Lazy Engine (Loop Fusion)
+
 RMath now supports **deferred execution** for both memory-based and disk-based arrays. Chain your operations with `.lazy()` to execute them in a single parallel pass through memory.
 
 ```python
@@ -445,25 +532,25 @@ result = ra.LazyArray.open("data.csv").sigmoid().add(1.0).load()
 
 Benchmarked on Windows (CPython 3.13, AMD64). 5 million row financial dataset.
 
-| Pipeline Step | rmath Time | rmath Mem | NumPy Time | NumPy Mem | Speedup |
-|---------------|-----------|-----------|------------|-----------|---------|
-| Data Generation | 0.30s | 153 MB | 1.31s | 137 MB | **4.3× faster** |
-| Data Cleaning | 0.15s | **0.5 MB** | 0.17s | 4.8 MB | **1.1× faster** |
-| Feature Engineering | 0.07s | 76 MB | 0.12s | 76 MB | **1.8× faster** |
-| Descriptive Stats | 0.26s | 0.07 MB | 0.25s | 0.03 MB | Comparable |
-| Correlation Analysis | 0.038s | 0.04 MB | 0.43s | 0.13 MB | **11.2× faster** |
-| Segmentation | 0.47s | 120 MB | 0.93s | 38 MB | **2.0× faster** |
-| Linear Signal | 0.16s | 0.03 MB | 0.13s | 0.00 MB | NumPy slight edge |
+| Pipeline Step        | rmath Time | rmath Mem        | NumPy Time | NumPy Mem | Speedup                 |
+| -------------------- | ---------- | ---------------- | ---------- | --------- | ----------------------- |
+| Data Generation      | 0.30s      | 153 MB           | 1.31s      | 137 MB    | **4.3× faster**  |
+| Data Cleaning        | 0.15s      | **0.5 MB** | 0.17s      | 4.8 MB    | **1.1× faster**  |
+| Feature Engineering  | 0.07s      | 76 MB            | 0.12s      | 76 MB     | **1.8× faster**  |
+| Descriptive Stats    | 0.26s      | 0.07 MB          | 0.25s      | 0.03 MB   | Comparable              |
+| Correlation Analysis | 0.038s     | 0.04 MB          | 0.43s      | 0.13 MB   | **11.2× faster** |
+| Segmentation         | 0.47s      | 120 MB           | 0.93s      | 38 MB     | **2.0× faster**  |
+| Linear Signal        | 0.16s      | 0.03 MB          | 0.13s      | 0.00 MB   | NumPy slight edge       |
 
 > rmath wins on **5 of 7** pipeline stages. Data cleaning uses **9× less memory** than NumPy (0.5 MB vs 4.8 MB) thanks to zero-allocation `filter_where`. Full benchmark scripts in `benchmarks/pipeline/`.
 
 ### Numerical Accuracy
 
-| Algorithm | Module | Guarantee |
-|-----------|--------|-----------|
-| Kahan compensated summation | Vector + Array | O(eps) error regardless of N |
-| Welford's online variance | Vector + Array | Single-pass, no catastrophic cancellation |
-| Parallel Kahan | Array (N >= 8K) | Chunked Kahan + merge, same accuracy as serial |
+| Algorithm                   | Module          | Guarantee                                      |
+| --------------------------- | --------------- | ---------------------------------------------- |
+| Kahan compensated summation | Vector + Array  | O(eps) error regardless of N                   |
+| Welford's online variance   | Vector + Array  | Single-pass, no catastrophic cancellation      |
+| Parallel Kahan              | Array (N >= 8K) | Chunked Kahan + merge, same accuracy as serial |
 
 ---
 
@@ -500,6 +587,7 @@ Full API reference: **[ay-developerweb.github.io/rmath/portal/](https://ay-devel
 ## Author
 
 **Ayomide Adediran** (@Ay-developerweb)
+
 - GitHub: [Ay-developerweb](https://github.com/Ay-developerweb)
 - Email: ayomideadediran45@gmail.com
 
@@ -514,4 +602,3 @@ RMath is built in Rust (`src/`) and exposed to Python via PyO3.
 ## License
 
 [MIT](LICENSE)
-
