@@ -70,7 +70,7 @@ rmath
 
 | Module              | Description                                                                              |
 | ------------------- | ---------------------------------------------------------------------------------------- |
-| `rmath.array`     | N-dimensional array with automatic storage tiering (stack / heap / mmap)                 |
+| `rmath.array`     | N-dimensional array with automatic storage tiering (stack / heap / mmap) and NumPy-compatible indexing                 |
 | `rmath.vector`    | 1-D parallel engine — trig, reductions, sorting, filtering, complex numbers             |
 | `rmath.scalar`    | Precision f64 math — 80+ functions mirroring Python's`math` module                    |
 | `rmath.linalg`    | Matrix solvers (LU, QR, Cholesky, SVD) via[faer](https://github.com/sarah-ek/faer-rs)     |
@@ -376,7 +376,7 @@ back = rm.Array.from_dataframe(df)
 
 ### Array Indexing
 
-RMath Arrays support a growing subset of NumPy-style indexing:
+RMath Arrays support NumPy-style indexing for N-dimensional arrays:
 
 ```python
 import rmath as rm
@@ -454,9 +454,24 @@ m[0, ..., [1, 3]]           # → Array([1.0, 13.0])   single row, fancy cols
 m[[True, False, True, False, True]] = -1.0     # set rows 0, 2, 4 to -1
 m[[0, 2, 4]] = rm.Array([[0.0]*4, [0.0]*4, [0.0]*4])  # assign array
 m[0, 0] = 99.0  # scalar assignment
+
+# ── N-Dimensional examples ──
+x = rm.Array(rm.Vector.range(24)).reshape([2, 3, 4])  # 3D array
+x[0, ...]          # → shape [3, 4]        int on axis 0
+x[..., 0]          # → shape [2, 3]        int on last axis
+x[0, ..., 0]       # → shape [3]           int on both ends
+x[0:2, ...]        # → shape [2, 3, 4]     slice on axis 0
+x[1, 0:2, ...]     # → shape [2, 4]        int + slice on first 2 axes
+x[0, [1, 2], ...]  # → shape [2, 4]        int + fancy on axis 1
+x[:, :, [0, 2]]    # → shape [2, 3, 2]     fancy on last axis
 ```
 
-**Limitations:** For 2D arrays, `m[1, 3, 5]` raises `IndexError: Too many indices` (3 indices for 2D array). Patterns like `m[1, ..., 0:2]` (slice after ellipsis) or `m[..., 1, ...]` (multiple ellipsis) are not yet supported.
+Indexing works for **any number of dimensions**. Ellipsis (`...`) expands to fill remaining axes per NumPy semantics. Integer indices squeeze the dimension (e.g., `x[0]` on shape `[3,4,5]` → shape `[4,5]`). Fancy/boolean indexing is supported inside tuples on any single axis.
+
+**Limitations vs NumPy:**
+- Multiple fancy axes in one tuple (e.g., `x[[0,2], :, [1,3]]`) not yet supported — only one fancy/boolean indexer at a time
+- `np.newaxis` / `None` indexing not yet supported
+- Multiple ellipsis in one tuple is invalid in NumPy too
 
 ---
 
