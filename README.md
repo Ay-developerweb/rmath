@@ -224,26 +224,107 @@ y.backward()
 print("Gradients:", x.grad)  # [2.0, 4.0, 6.0]
 ```
 
-**Simple neural step**
+**Full 2-layer neural net training loop (XOR)**
 
 ```python
-w = rm.Tensor.randn(3, requires_grad=True)
-x = rm.Tensor([1.0, 2.0, 3.0])
+import rmath as rm
 
-y_pred = (w * x).sum()
-target = rm.Tensor([10.0])
-loss = ((y_pred - target) * (y_pred - target)).sum()
-loss.backward()
+# XOR data
+X = rm.Tensor([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
+y = rm.Tensor([[0.0], [1.0], [1.0], [0.0]])
 
-print("Loss:", loss.data.to_flat_list()[0])
-print("Gradients:", w.grad)
+# Parameters
+W1 = rm.Tensor.randn(2, 4, requires_grad=True)
+b1 = rm.Tensor.zeros(1, 4, requires_grad=True)
+W2 = rm.Tensor.randn(4, 1, requires_grad=True)
+b2 = rm.Tensor.zeros(1, 1, requires_grad=True)
+
+lr = 0.1
+
+for epoch in range(5000):
+    # Forward pass
+    z1 = X.matmul(W1).add(b1)
+    h1 = z1.relu()
+    z2 = h1.matmul(W2).add(b2)
+    y_pred = (1.0 / (1.0 + (-z2).exp()))  # sigmoid
+
+    # MSE loss
+    diff = y_pred.sub(y)
+    loss = (diff * diff).mean()
+
+    # Backward pass
+    loss.backward()
+
+    # Parameter update — no_grad() skips graph construction (O(1) memory)
+    with rm.no_grad():
+        W1 = W1.sub(W1.grad.mul(lr))  # requires_grad=True is preserved
+        b1 = b1.sub(b1.grad.mul(lr))
+        W2 = W2.sub(W2.grad.mul(lr))
+        b2 = b2.sub(b2.grad.mul(lr))
+
+        W1.grad = None
+        b1.grad = None
+        W2.grad = None
+        b2.grad = None
+
+    if epoch % 500 == 0:
+        print(epoch, float(loss.data.to_flat_list()[0]))
 ```
 
-**Built-in activations**
+**In-place parameter updates (O(1) allocation alternative)**
+
+Use the `_`-suffixed methods to update tensors in-place, avoiding any new tensor allocation:
 
 ```python
-x = rm.Array([-1.0, 0.0, 2.0])
-print(x.relu())  # [0.0, 0.0, 2.0]
+with rm.no_grad():
+    W1.sub_(W1.grad.mul(lr))  # mutates W1 in-place
+    b1.sub_(b1.grad.mul(lr))
+    W2.sub_(W2.grad.mul(lr))
+    b2.sub_(b2.grad.mul(lr))
+```
+
+In-place ops available: `add_`, `sub_`, `mul_`, `div_`.
+
+**`no_grad()` context manager**
+
+Disables graph node construction for the duration of the block, preventing autograd from tracking operations. `requires_grad` is **always** preserved on output tensors — only the computation graph is suppressed:
+
+```python
+with rm.no_grad():
+    result = w.matmul(x)   # no graph node built, but result.requires_grad == w.requires_grad
+
+# Also usable as a decorator:
+@rm.no_grad()
+def inference(x):
+    return model_forward(x)
+```
+
+**Built-in activations and reductions on Tensor**
+
+```python
+x = rm.Tensor([-1.0, 0.0, 2.0], requires_grad=True)
+
+# Activations (all autograd-tracked)
+print(x.relu())        # [0.0, 0.0, 2.0]
+print(x.sigmoid())
+print(x.tanh())
+print(x.gelu())
+print(x.swish())
+print(x.leaky_relu(0.01))
+print(x.softmax())
+print(x.log_softmax())
+print(x.exp())
+print(x.log())
+print(x.sqrt())
+print(x.abs())
+
+# Reductions
+print(x.sum())         # scalar Tensor, grad-tracked
+print(x.mean())        # scalar Tensor, grad-tracked
+print(x.min())         # scalar Tensor, no grad
+print(x.max())         # scalar Tensor, no grad
+print(x.std_dev())     # scalar Tensor, no grad
+print(x.variance())    # scalar Tensor, no grad
 ```
 
 ---
@@ -589,7 +670,11 @@ Python ─── PyO3 FFI ──> Rust core (rayon + faer)
   (unified threshold across Vector and Array). Below that threshold, serial
   iterators avoid thread-pool overhead.
 - **Autograd**: Tensor reads data through `Arc<RwLock>` with no deep clones on
-  `.shape`, `.dtype`, forward ops, or backward passes.
+  forward ops or backward passes. `requires_grad` is an intrinsic tensor property
+  that always propagates from parent tensors — even inside `no_grad()` blocks.
+  Only graph node construction is gated on the grad-enabled flag, matching
+  PyTorch semantics exactly. In-place ops (`add_`, `sub_`, `mul_`, `div_`) write
+  directly into the underlying `Arc<RwLock<Array>>` with O(1) allocation.
 - **Interop**: `to_torch()` and `to_jax()` route through NumPy arrays
   (single memcpy) instead of N individual Python float allocations.
 - **Type stubs**: Full `.pyi` stubs ship with the package for IDE
