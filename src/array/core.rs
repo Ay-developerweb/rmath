@@ -243,6 +243,87 @@ impl Array {
         }
     }
 
+    /// In-place subtraction: self -= other (handles broadcasting)
+    pub fn sub_assign_array(&mut self, other: &Array) -> PyResult<()> {
+        if self.shape == other.shape {
+            self.make_owned();
+            let n = self.len();
+            let self_data = self.storage_slice_mut();
+            let other_data = other.to_contiguous();
+            let od = other_data.data();
+
+            if n >= PAR_THRESHOLD {
+                self_data[..n]
+                    .par_iter_mut()
+                    .zip(od.par_iter())
+                    .for_each(|(a, &b)| *a -= b);
+            } else {
+                for i in 0..n {
+                    self_data[i] -= od[i];
+                }
+            }
+            Ok(())
+        } else {
+            let res = self.sub_array(other)?;
+            *self = res;
+            Ok(())
+        }
+    }
+
+    /// In-place multiplication: self *= other (handles broadcasting)
+    pub fn mul_assign_array(&mut self, other: &Array) -> PyResult<()> {
+        if self.shape == other.shape {
+            self.make_owned();
+            let n = self.len();
+            let self_data = self.storage_slice_mut();
+            let other_data = other.to_contiguous();
+            let od = other_data.data();
+
+            if n >= PAR_THRESHOLD {
+                self_data[..n]
+                    .par_iter_mut()
+                    .zip(od.par_iter())
+                    .for_each(|(a, &b)| *a *= b);
+            } else {
+                for i in 0..n {
+                    self_data[i] *= od[i];
+                }
+            }
+            Ok(())
+        } else {
+            let res = self.mul_array_elementwise(other)?;
+            *self = res;
+            Ok(())
+        }
+    }
+
+    /// In-place division: self /= other (handles broadcasting)
+    pub fn div_assign_array(&mut self, other: &Array) -> PyResult<()> {
+        if self.shape == other.shape {
+            self.make_owned();
+            let n = self.len();
+            let self_data = self.storage_slice_mut();
+            let other_data = other.to_contiguous();
+            let od = other_data.data();
+
+            if n >= PAR_THRESHOLD {
+                self_data[..n]
+                    .par_iter_mut()
+                    .zip(od.par_iter())
+                    .for_each(|(a, &b)| *a /= b);
+            } else {
+                for i in 0..n {
+                    self_data[i] /= od[i];
+                }
+            }
+            Ok(())
+        } else {
+            let res = self.div_array_elementwise(other)?;
+            *self = res;
+            Ok(())
+        }
+    }
+
     /// Access raw storage mutably. WARNING: Check ownership and strides first.
     pub fn storage_slice_mut(&mut self) -> &mut [f64] {
         self.make_owned();

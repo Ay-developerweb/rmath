@@ -101,6 +101,10 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diagnostics::memory_usage, m)?)?;
     m.add_function(wrap_pyfunction!(diagnostics::benchmark, m)?)?;
 
+    // Autograd functions
+    m.add_function(wrap_pyfunction!(array::autograd::is_grad_enabled, m)?)?;
+    m.add_function(wrap_pyfunction!(array::autograd::set_grad_enabled, m)?)?;
+
     // Root-level class aliases
     m.add_class::<scalar::Scalar>()?;
     m.add_class::<vector::Vector>()?;

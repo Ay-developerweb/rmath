@@ -49,6 +49,8 @@ Examples:
     m.add_class::<Tensor>()?;
     m.add_class::<optimizers::SGD>()?;
     m.add_class::<optimizers::Adam>()?;
+    m.add_function(wrap_pyfunction!(autograd::is_grad_enabled, m)?)?;
+    m.add_function(wrap_pyfunction!(autograd::set_grad_enabled, m)?)?;
 
     // Submodules
     let linalg_mod = PyModule::new(py, "linalg")?;

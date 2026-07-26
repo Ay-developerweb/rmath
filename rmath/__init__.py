@@ -14,8 +14,34 @@ Modules:
 """
 from ._rmath import (
     loop_range, sum, mean, min, max,
-    profile, memory_usage, benchmark
+    profile, memory_usage, benchmark,
+    is_grad_enabled, set_grad_enabled
 )
+
+class no_grad:
+    """Context-manager / decorator that disables gradient calculation.
+
+    Disabling gradient calculation is useful for inference or parameter updates,
+    when you will not call Tensor.backward(). It eliminates computation graph
+    node allocation overhead (achieving O(0) graph memory complexity).
+    """
+    def __init__(self):
+        self.prev = True
+
+    def __enter__(self):
+        self.prev = is_grad_enabled()
+        set_grad_enabled(False)
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        set_grad_enabled(self.prev)
+
+    def __call__(self, func):
+        def wrapper(*args, **kwargs):
+            with self:
+                return func(*args, **kwargs)
+        return wrapper
+
 # Import our new package-modules (for hovers/docs)
 from .vector import Vector
 from .array import Array
@@ -38,7 +64,8 @@ from . import diagnostics
 
 # Standard __all__ for clean exports
 __all__ = [
-    "Array", "Vector", "Scalar", "Tensor", "LazyArray",
+    "Array", "Vector", "Scalar", "Tensor", "LazyArray", "no_grad",
+    "is_grad_enabled", "set_grad_enabled",
     "scalar", "stats", "vector", "array", "constants",
     "geometry", "linalg", "nn", "special", "signal",
     "calculus", "diagnostics", "loop_range", "sum", "mean", "min", "max",

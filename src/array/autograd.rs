@@ -1,8 +1,32 @@
 use pyo3::prelude::*;
 use super::core::Array;
 use std::sync::{Arc, Mutex, RwLock};
+use std::cell::Cell;
+
+thread_local! {
+    static GRAD_ENABLED: Cell<bool> = const { Cell::new(true) };
+}
+
+pub fn is_grad_enabled_internal() -> bool {
+    GRAD_ENABLED.with(|g| g.get())
+}
+
+pub fn set_grad_enabled_internal(enabled: bool) {
+    GRAD_ENABLED.with(|g| g.set(enabled));
+}
+
+#[pyfunction]
+pub fn is_grad_enabled() -> bool {
+    is_grad_enabled_internal()
+}
+
+#[pyfunction]
+pub fn set_grad_enabled(enabled: bool) {
+    set_grad_enabled_internal(enabled);
+}
 
 /// OpType tracks the operation that created this tensor for the backward pass.
+
 #[derive(Clone)]
 pub enum OpType {
     Add,
@@ -198,11 +222,16 @@ impl Tensor {
         let other_data = other_tensor.data_ptr.read().unwrap();
         let res_data = self_data.add_array(&other_data)?;
         drop(self_data); drop(other_data);
-        let mut res = Tensor::from_array(res_data, self.requires_grad || other_tensor.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && (self.requires_grad || other_tensor.requires_grad);
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Add, inputs: vec![self.clone(), other_tensor] }));
         }
         Ok(res)
+    }
+
+    pub fn add<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        self.__add__(other)
     }
 
     pub fn __radd__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
@@ -215,11 +244,16 @@ impl Tensor {
         let other_data = other_tensor.data_ptr.read().unwrap();
         let res_data = self_data.sub_array(&other_data)?;
         drop(self_data); drop(other_data);
-        let mut res = Tensor::from_array(res_data, self.requires_grad || other_tensor.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && (self.requires_grad || other_tensor.requires_grad);
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Sub, inputs: vec![self.clone(), other_tensor] }));
         }
         Ok(res)
+    }
+
+    pub fn sub<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        self.__sub__(other)
     }
 
     pub fn __rsub__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
@@ -228,7 +262,8 @@ impl Tensor {
         let self_data = self.data_ptr.read().unwrap();
         let res_data = other_data.sub_array(&self_data)?;
         drop(other_data); drop(self_data);
-        let mut res = Tensor::from_array(res_data, self.requires_grad || other_tensor.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && (self.requires_grad || other_tensor.requires_grad);
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Sub, inputs: vec![other_tensor, self.clone()] }));
         }
@@ -241,11 +276,16 @@ impl Tensor {
         let other_data = other_tensor.data_ptr.read().unwrap();
         let res_data = self_data.mul_array_elementwise(&other_data)?;
         drop(self_data); drop(other_data);
-        let mut res = Tensor::from_array(res_data, self.requires_grad || other_tensor.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && (self.requires_grad || other_tensor.requires_grad);
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Mul, inputs: vec![self.clone(), other_tensor] }));
         }
         Ok(res)
+    }
+
+    pub fn mul<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        self.__mul__(other)
     }
 
     pub fn __rmul__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
@@ -259,11 +299,20 @@ impl Tensor {
         // Pure Rust elementwise division — no Python dispatch
         let res_data = self_data.div_array_elementwise(&other_data)?;
         drop(self_data); drop(other_data);
-        let mut res = Tensor::from_array(res_data, self.requires_grad || other_tensor.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && (self.requires_grad || other_tensor.requires_grad);
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Div, inputs: vec![self.clone(), other_tensor] }));
         }
         Ok(res)
+    }
+
+    pub fn div<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        self.__truediv__(other)
+    }
+
+    pub fn truediv<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        self.__truediv__(other)
     }
 
     pub fn __rtruediv__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
@@ -272,39 +321,83 @@ impl Tensor {
         let self_data = self.data_ptr.read().unwrap();
         let res_data = other_data.div_array_elementwise(&self_data)?;
         drop(other_data); drop(self_data);
-        let mut res = Tensor::from_array(res_data, self.requires_grad || other_tensor.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && (self.requires_grad || other_tensor.requires_grad);
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Div, inputs: vec![other_tensor, self.clone()] }));
         }
         Ok(res)
     }
 
-    pub fn __matmul__(&self, other: &Tensor) -> PyResult<Self> {
+    pub fn __matmul__<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let other_tensor = Self::extract_tensor(other)?;
         let self_data = self.data_ptr.read().unwrap();
-        let other_data = other.data_ptr.read().unwrap();
+        let other_data = other_tensor.data_ptr.read().unwrap();
         let res_data = self_data.matmul_array(&other_data);
         drop(self_data); drop(other_data);
-        let mut res = Tensor::from_array(res_data, self.requires_grad || other.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && (self.requires_grad || other_tensor.requires_grad);
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::MatMul, inputs: vec![self.clone(), other.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::MatMul, inputs: vec![self.clone(), other_tensor] }));
         }
         Ok(res)
     }
 
+    pub fn matmul<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        self.__matmul__(other)
+    }
+
+    // In-place operations for O(1) memory allocation during training updates
+
+    pub fn add_<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let other_tensor = Self::extract_tensor(other)?;
+        let other_data = other_tensor.data_ptr.read().unwrap();
+        let mut self_data = self.data_ptr.write().unwrap();
+        self_data.add_assign_array(&other_data)?;
+        Ok(self.clone())
+    }
+
+    pub fn sub_<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let other_tensor = Self::extract_tensor(other)?;
+        let other_data = other_tensor.data_ptr.read().unwrap();
+        let mut self_data = self.data_ptr.write().unwrap();
+        self_data.sub_assign_array(&other_data)?;
+        Ok(self.clone())
+    }
+
+    pub fn mul_<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let other_tensor = Self::extract_tensor(other)?;
+        let other_data = other_tensor.data_ptr.read().unwrap();
+        let mut self_data = self.data_ptr.write().unwrap();
+        self_data.mul_assign_array(&other_data)?;
+        Ok(self.clone())
+    }
+
+    pub fn div_<'py>(&self, other: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let other_tensor = Self::extract_tensor(other)?;
+        let other_data = other_tensor.data_ptr.read().unwrap();
+        let mut self_data = self.data_ptr.write().unwrap();
+        self_data.div_assign_array(&other_data)?;
+        Ok(self.clone())
+    }
+
     pub fn __neg__(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().map_elements(|x| -x);
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Neg, inputs: vec![self.clone()] }));
         }
         res
     }
 
+
     // ── Activation / Math Ops (with autograd) ────────────────────────────
 
     pub fn sigmoid(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().sigmoid();
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Sigmoid, inputs: vec![self.clone()] }));
         }
@@ -313,7 +406,8 @@ impl Tensor {
 
     pub fn relu(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().relu();
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::ReLU, inputs: vec![self.clone()] }));
         }
@@ -323,7 +417,8 @@ impl Tensor {
     /// Element-wise exponential with autograd support.
     pub fn exp(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().exp();
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Exp, inputs: vec![self.clone()] }));
         }
@@ -333,7 +428,8 @@ impl Tensor {
     /// Element-wise natural logarithm with autograd support.
     pub fn log(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().log();
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Log, inputs: vec![self.clone()] }));
         }
@@ -343,7 +439,8 @@ impl Tensor {
     /// Element-wise tanh with autograd support.
     pub fn tanh(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().tanh();
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Tanh, inputs: vec![self.clone()] }));
         }
@@ -353,11 +450,61 @@ impl Tensor {
     /// Element-wise absolute value with autograd support.
     pub fn abs(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().abs();
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Abs, inputs: vec![self.clone()] }));
         }
         res
+    }
+
+    /// Element-wise square root with autograd support.
+    pub fn sqrt(&self) -> Self {
+        let res_data = self.data_ptr.read().unwrap().sqrt();
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        Tensor::from_array(res_data, requires_grad)
+    }
+
+    /// Clamp values between min and max.
+    pub fn clamp(&self, min: f64, max: f64) -> Self {
+        let res_data = self.data_ptr.read().unwrap().clamp(min, max);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        Tensor::from_array(res_data, requires_grad)
+    }
+
+    /// Leaky ReLU activation.
+    pub fn leaky_relu(&self, alpha: f64) -> Self {
+        let res_data = self.data_ptr.read().unwrap().leaky_relu(alpha);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        Tensor::from_array(res_data, requires_grad)
+    }
+
+    /// GELU activation.
+    pub fn gelu(&self) -> Self {
+        let res_data = self.data_ptr.read().unwrap().gelu();
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        Tensor::from_array(res_data, requires_grad)
+    }
+
+    /// Swish activation.
+    pub fn swish(&self) -> Self {
+        let res_data = self.data_ptr.read().unwrap().swish();
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        Tensor::from_array(res_data, requires_grad)
+    }
+
+    /// Softmax activation.
+    pub fn softmax(&self) -> Self {
+        let res_data = self.data_ptr.read().unwrap().softmax();
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        Tensor::from_array(res_data, requires_grad)
+    }
+
+    /// Log Softmax activation.
+    pub fn log_softmax(&self) -> Self {
+        let res_data = self.data_ptr.read().unwrap().log_softmax();
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        Tensor::from_array(res_data, requires_grad)
     }
 
     // ── Reduction Ops ────────────────────────────────────────────────────
@@ -368,7 +515,8 @@ impl Tensor {
         let total: f64 = d.sum_all();
         drop(d);
         let res_data = Array::from_flat(vec![total], vec![1]);
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Sum, inputs: vec![self.clone()] }));
         }
@@ -382,12 +530,50 @@ impl Tensor {
         let total: f64 = d.sum_all();
         drop(d);
         let res_data = Array::from_flat(vec![total / n], vec![1]);
-        let mut res = Tensor::from_array(res_data, self.requires_grad);
+        let requires_grad = is_grad_enabled_internal() && self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
         if res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Mean, inputs: vec![self.clone()] }));
         }
         res
     }
+
+    /// Minimum value across all elements.
+    pub fn min(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let val = d.min_all();
+        drop(d);
+        let res_data = Array::from_flat(vec![val], vec![1]);
+        Tensor::from_array(res_data, false)
+    }
+
+    /// Maximum value across all elements.
+    pub fn max(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let val = d.max_all();
+        drop(d);
+        let res_data = Array::from_flat(vec![val], vec![1]);
+        Tensor::from_array(res_data, false)
+    }
+
+    /// Standard deviation of all elements.
+    pub fn std_dev(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let val = d.std_dev();
+        drop(d);
+        let res_data = Array::from_flat(vec![val], vec![1]);
+        Tensor::from_array(res_data, false)
+    }
+
+    /// Variance of all elements.
+    pub fn variance(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let val = d.variance();
+        drop(d);
+        let res_data = Array::from_flat(vec![val], vec![1]);
+        Tensor::from_array(res_data, false)
+    }
+
 
     // ── Shape Ops ────────────────────────────────────────────────────────
 
@@ -474,18 +660,29 @@ impl Tensor {
         }
         Ok(Tensor::from_array(arr, requires_grad))
     }
+
+    /// Dynamic fallback to underlying Array for utilities, layout info, and interop methods
+    pub fn __getattr__<'py>(&self, py: Python<'py>, name: &str) -> PyResult<PyObject> {
+        let arr = self.data();
+        let py_arr = Bound::new(py, arr)?;
+        py_arr.getattr(name).map(|attr| attr.into_any().unbind())
+    }
 }
+
 
 impl Tensor {
     fn extract_tensor(other: &Bound<'_, PyAny>) -> PyResult<Tensor> {
         if let Ok(t) = other.extract::<PyRef<Tensor>>() {
             Ok(t.clone())
+        } else if let Ok(arr) = other.extract::<PyRef<Array>>() {
+            Ok(Tensor::from_array(arr.clone(), false))
         } else if let Ok(s) = other.extract::<f64>() {
             Ok(Tensor::from_array(Array::from_flat(vec![s], vec![1]), false))
         } else {
-            Err(pyo3::exceptions::PyTypeError::new_err("Expected Tensor or scalar"))
+            Err(pyo3::exceptions::PyTypeError::new_err("Expected Tensor, Array, or scalar"))
         }
     }
+
     
     fn extract_array_from_any(data: &Bound<'_, PyAny>) -> PyResult<Array> {
         if let Ok(arr) = data.extract::<PyRef<Array>>() {
