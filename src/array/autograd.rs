@@ -732,29 +732,21 @@ impl Tensor {
             OpType::Div => {
                 let a = &node.inputs[0];
                 let b = &node.inputs[1];
-                
-                let mut a_grad_lock = a.grad.lock().unwrap();
-                let mut b_grad_lock = b.grad.lock().unwrap();
-                
-                // Ensure buffers exist if needed
-                if a.requires_grad && a_grad_lock.is_none() {
-                    let shape = a.data_ptr.read().unwrap().shape.clone();
-                    *a_grad_lock = Some(Array::zeros_internal(&shape));
+                if a.requires_grad {
+                    let b_data = b.data_ptr.read().unwrap();
+                    let da = grad.div_array_elementwise(&b_data).unwrap();
+                    drop(b_data);
+                    a.accumulate_grad(&da);
                 }
-                if b.requires_grad && b_grad_lock.is_none() {
-                    let shape = b.data_ptr.read().unwrap().shape.clone();
-                    *b_grad_lock = Some(Array::zeros_internal(&shape));
+                if b.requires_grad {
+                    let a_data = a.data_ptr.read().unwrap();
+                    let b_data = b.data_ptr.read().unwrap();
+                    let b_sq = b_data.mul_array_elementwise(&b_data).unwrap();
+                    let neg_grad_a = grad.map_elements(|x| -x).mul_array_elementwise(&a_data).unwrap();
+                    let db = neg_grad_a.div_array_elementwise(&b_sq).unwrap();
+                    drop(a_data); drop(b_data);
+                    b.accumulate_grad(&db);
                 }
-                
-                let a_data = a.data_ptr.read().unwrap();
-                let b_data = b.data_ptr.read().unwrap();
-
-                // Get direct mutable access to the gradient buffers
-                let da_acc = a_grad_lock.as_mut().map(|g| g.storage_slice_mut());
-                let db_acc = b_grad_lock.as_mut().map(|g| g.storage_slice_mut());
-                
-                // Execute zero-allocation fused kernel
-                a_data.div_backward_fused(&b_data, &grad, da_acc, db_acc);
             }
             OpType::MatMul => {
                 let a = &node.inputs[0];
@@ -864,11 +856,17 @@ impl Tensor {
     }
 
     fn accumulate_grad(&self, grad: &Array) {
+        let self_shape = self.data_ptr.read().unwrap().shape.clone();
+        let target_grad = if grad.shape != self_shape {
+            Array::sum_to_shape(grad, &self_shape)
+        } else {
+            grad.clone()
+        };
         let mut g = self.grad.lock().unwrap();
         if let Some(existing) = g.as_mut() {
-            existing.add_assign_array(grad).unwrap();
+            existing.add_assign_array(&target_grad).unwrap();
         } else {
-            *g = Some(grad.clone());
+            *g = Some(target_grad);
         }
     }
 }

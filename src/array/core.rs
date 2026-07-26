@@ -196,6 +196,60 @@ impl Array {
         Self::from_flat(data, vec![r, c])
     }
 
+    /// Sum array elements down to `target_shape` (for autograd gradient broadcasting reduction).
+    pub fn sum_to_shape(&self, target_shape: &[usize]) -> Array {
+        if &self.shape == target_shape {
+            return self.clone();
+        }
+        
+        let contig = self.to_contiguous();
+        let src_data = contig.data();
+        let src_shape = &self.shape;
+        
+        let target_len: usize = target_shape.iter().product();
+        if target_len == 0 {
+            return Array::zeros_internal(target_shape);
+        }
+
+        let mut padded_target = vec![1usize; src_shape.len()];
+        let offset = src_shape.len().saturating_sub(target_shape.len());
+        for i in 0..target_shape.len() {
+            padded_target[offset + i] = target_shape[i];
+        }
+        
+        let mut res_flat = vec![0.0f64; target_len];
+        let target_strides = Array::compute_strides(target_shape);
+        
+        let ndim = src_shape.len();
+        let mut idx = vec![0usize; ndim];
+        let total_src = src_data.len();
+        
+        for elem_i in 0..total_src {
+            let val = src_data[elem_i];
+            
+            let mut target_flat_idx = 0usize;
+            for d in 0..ndim {
+                let target_dim = padded_target[d];
+                let target_pos = if target_dim == 1 { 0 } else { idx[d] };
+                if d >= offset {
+                    target_flat_idx += target_pos * (target_strides[d - offset] as usize);
+                }
+            }
+            
+            res_flat[target_flat_idx] += val;
+            
+            for d in (0..ndim).rev() {
+                idx[d] += 1;
+                if idx[d] < src_shape[d] {
+                    break;
+                }
+                idx[d] = 0;
+            }
+        }
+        
+        Array::from_flat(res_flat, target_shape.to_vec())
+    }
+
     /// Mutable data — only when storage is uniquely owned (Heap with refcount=1)
     pub fn data_mut(&mut self) -> Option<&mut [f64]> {
         match &mut self.storage {
