@@ -36,5 +36,5 @@ end_cov = time.time()
 
 print(f"Titan Challenge Complete (Total Time: {end_cov - start_cov:.4f}s)")
 print(f"Peak Physical Memory: {get_memory_mb():.2f} MB")
-print(f"Covariance Matrix Result (128x128): Shape={cov.shape()}")
+print(f"Covariance Matrix Result (128x128): Shape={cov.shape}")
 print(f"Sample Cov[0,0]: {cov.tolist()[0][0]:.6f}")

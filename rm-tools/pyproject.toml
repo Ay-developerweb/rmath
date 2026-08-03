@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rmt"
+version = "0.1.0"
+description = "rmath CLI — statistics, CSV, matrix, signal processing, and ML from the terminal, powered by rmath"
+requires-python = ">=3.8"
+dependencies = [
+    "rmath-py",
+    "click>=8.0",
+]
+
+[project.scripts]
+rmt = "rmt.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["rmt*"]

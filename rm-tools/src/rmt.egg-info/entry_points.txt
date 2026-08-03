@@ -1,0 +1,2 @@
+[console_scripts]
+rmt = rmt.cli:main

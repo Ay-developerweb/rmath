@@ -1,0 +1,7 @@
+Metadata-Version: 2.4
+Name: rmt
+Version: 0.1.0
+Summary: rmath CLI — statistics, CSV, matrix, signal processing, and ML from the terminal, powered by rmath
+Requires-Python: >=3.8
+Requires-Dist: rmath-py
+Requires-Dist: click>=8.0
