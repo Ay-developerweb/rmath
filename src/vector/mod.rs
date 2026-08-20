@@ -1,6 +1,7 @@
 pub mod core;
 pub mod ops;
 pub mod complex;
+pub mod kernels;
 
 pub use core::{Vector, VectorIter};
 // pub(crate) use ops::{vector_rand, vector_randn, vector_rand_seeded};
@@ -64,6 +65,7 @@ Usage:
     m.add_function(wrap_pyfunction!(ops::vector_randn, m)?)?;
     m.add_function(wrap_pyfunction!(ops::rand_seeded, m)?)?;
     m.add_function(wrap_pyfunction!(ops::randn_seeded, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::from_numpy, m)?)?;
 
     // --- Math ---
     m.add_function(wrap_pyfunction!(ops::sin, m)?)?;
@@ -131,6 +133,12 @@ Usage:
     m.add_function(wrap_pyfunction!(ops::isinf, m)?)?;
     m.add_function(wrap_pyfunction!(ops::is_integer, m)?)?;
     m.add_function(wrap_pyfunction!(ops::is_prime, m)?)?;
+
+    // --- Sorting and Selection ---
+    m.add_function(wrap_pyfunction!(ops::sort, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::argsort, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::unique, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::topk, m)?)?;
 
     Ok(())
 }

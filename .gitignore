@@ -39,6 +39,7 @@ Thumbs.db
 .antigravity_knowledge.md
 /scratch/
 /trashee/
+/experiments/
 apply_ui.py
 
 # Keep these in Git (important for library visibility)

@@ -99,6 +99,12 @@ pub fn vector_range(start: f64, stop: Option<f64>, step: f64) -> PyResult<Vector
     arange(start, stop, step)
 }
 
+/// Create a Vector directly from a NumPy ndarray without Python iteration.
+#[pyfunction]
+pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    Vector::from_numpy(arr)
+}
+
 /// Create a Vector with `num` evenly spaced values from `start` to `stop`.
 ///
 /// If `num` is 1, returns `[start]`. If `num` is 0, returns an empty vector.
@@ -438,6 +444,28 @@ pub fn isinf(v: &Vector) -> Vec<bool> {
 #[pyfunction]
 pub fn is_integer(v: &Vector) -> Vec<bool> {
     v.is_integer()
+}
+
+#[pyfunction]
+#[pyo3(signature = (v, sorted = true))]
+pub fn unique(v: &Vector, sorted: Option<bool>) -> Vector {
+    v.unique(sorted)
+}
+
+#[pyfunction]
+#[pyo3(signature = (v, k, largest = true))]
+pub fn topk(v: &Vector, k: usize, largest: Option<bool>) -> PyResult<(Vector, Vec<usize>)> {
+    v.topk(k, largest)
+}
+
+#[pyfunction]
+pub fn sort(v: &Vector) -> Vector {
+    v.sort_asc()
+}
+
+#[pyfunction]
+pub fn argsort(v: &Vector) -> Vec<usize> {
+    v.argsort()
 }
 #[pyfunction]
 pub fn is_prime(v: &Vector) -> Vec<bool> {

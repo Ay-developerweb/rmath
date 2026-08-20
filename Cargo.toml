@@ -31,8 +31,8 @@ sys-info = "0.9"
 
 [profile.release]
 opt-level = 3          # Maximum speed
-lto = "fat"            # Extensive Link Time Optimization
-codegen-units = 1      # Better optimizations (but slower build)
+lto = "thin"           # Fast multi-threaded Link Time Optimization (was fat = 10min)
+codegen-units = 16     # Parallel codegen units across all CPU cores (was 1)
 panic = "abort"        # Reduce binary size/overhead
 strip = "symbols"      # Remove unnecessary symbols
-incremental = false    # Better for final production builds
+incremental = true     # Cache unchanged modules so edits compile in seconds

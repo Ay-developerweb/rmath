@@ -1,6 +1,7 @@
 use crate::array::Array;
 use pyo3::prelude::*;
 use pyo3::types::PySlice;
+use numpy::{PyUntypedArrayMethods, PyReadonlyArrayDyn, PyArray1};
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -20,6 +21,115 @@ use std::sync::Arc;
 const INLINE_MAX: usize = 32;
 const PAR_THRESHOLD: usize = 8_192;
 const SAFE_ALLOC_LIMIT: usize = 250_000_000; // ~2GB safety limit
+
+/// Fast bit-level transformation converting f64 into sortable u64 with total IEEE-754 ordering.
+#[inline(always)]
+pub fn f64_to_sortable_u64(val: f64) -> u64 {
+    let bits = val.to_bits();
+    if (bits & 0x8000_0000_0000_0000) != 0 {
+        !bits
+    } else {
+        bits ^ 0x8000_0000_0000_0000
+    }
+}
+
+/// Fast parallel unrolled filtering by f64 mask (non-zero = keep)
+#[inline]
+pub fn fast_filter_f64_mask(src: &[f64], mask: &[f64]) -> Vec<f64> {
+    let n = src.len();
+    if n >= 250_000 {
+        let num_threads = rayon::current_num_threads();
+        let chunk_size = (n + num_threads - 1) / num_threads;
+        let chunks: Vec<Vec<f64>> = src.par_chunks(chunk_size)
+            .zip(mask.par_chunks(chunk_size))
+            .map(|(sc, mc)| {
+                let len = sc.len();
+                let mut out: Vec<f64> = Vec::with_capacity(len);
+                let mut count = 0;
+                let ptr: *mut f64 = out.as_mut_ptr();
+                unsafe {
+                    for i in 0..len {
+                        if *mc.get_unchecked(i) != 0.0 {
+                            *ptr.add(count) = *sc.get_unchecked(i);
+                            count += 1;
+                        }
+                    }
+                    out.set_len(count);
+                }
+                out
+            })
+            .collect();
+        let total: usize = chunks.iter().map(|c| c.len()).sum();
+        let mut res = Vec::with_capacity(total);
+        for mut c in chunks {
+            res.append(&mut c);
+        }
+        res
+    } else {
+        let mut out: Vec<f64> = Vec::with_capacity(n);
+        let mut count = 0;
+        let ptr: *mut f64 = out.as_mut_ptr();
+        unsafe {
+            for i in 0..n {
+                if *mask.get_unchecked(i) != 0.0 {
+                    *ptr.add(count) = *src.get_unchecked(i);
+                    count += 1;
+                }
+            }
+            out.set_len(count);
+        }
+        out
+    }
+}
+
+/// Fast parallel unrolled filtering by boolean mask (true = keep)
+#[inline]
+pub fn fast_filter_bool_mask(src: &[f64], mask: &[bool]) -> Vec<f64> {
+    let n = src.len();
+    if n >= 250_000 {
+        let num_threads = rayon::current_num_threads();
+        let chunk_size = (n + num_threads - 1) / num_threads;
+        let chunks: Vec<Vec<f64>> = src.par_chunks(chunk_size)
+            .zip(mask.par_chunks(chunk_size))
+            .map(|(sc, mc)| {
+                let len = sc.len();
+                let mut out: Vec<f64> = Vec::with_capacity(len);
+                let mut count = 0;
+                let ptr: *mut f64 = out.as_mut_ptr();
+                unsafe {
+                    for i in 0..len {
+                        if *mc.get_unchecked(i) {
+                            *ptr.add(count) = *sc.get_unchecked(i);
+                            count += 1;
+                        }
+                    }
+                    out.set_len(count);
+                }
+                out
+            })
+            .collect();
+        let total: usize = chunks.iter().map(|c| c.len()).sum();
+        let mut res = Vec::with_capacity(total);
+        for mut c in chunks {
+            res.append(&mut c);
+        }
+        res
+    } else {
+        let mut out: Vec<f64> = Vec::with_capacity(n);
+        let mut count = 0;
+        let ptr: *mut f64 = out.as_mut_ptr();
+        unsafe {
+            for i in 0..n {
+                if *mask.get_unchecked(i) {
+                    *ptr.add(count) = *src.get_unchecked(i);
+                    count += 1;
+                }
+            }
+            out.set_len(count);
+        }
+        out
+    }
+}
 
 // ---------------------------------------------------------------------------
 // VectorStorage
@@ -259,7 +369,17 @@ impl Vector {
                     };
                 }
                 let data: Vec<f64> = if n >= PAR_THRESHOLD {
-                    v.par_iter().map(|&x| f(x)).collect()
+                    let mut out = vec![0.0_f64; n];
+                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                    out.par_chunks_mut(chunk_size)
+                        .zip(v.par_chunks(chunk_size))
+                        .for_each(|(dst, src)| {
+                            let len = dst.len();
+                            for i in 0..len {
+                                dst[i] = f(src[i]);
+                            }
+                        });
+                    out
                 } else {
                     v.iter().map(|&x| f(x)).collect()
                 };
@@ -329,19 +449,499 @@ impl Vector {
         let data = self.with_slice(|s1| {
             other.with_slice(|s2| {
                 if n >= PAR_THRESHOLD {
-                    s1.par_iter()
-                        .zip(s2.par_iter())
-                        .map(|(&a, &b)| f(a, b))
-                        .collect::<Vec<f64>>()
+                    let mut out = vec![0.0_f64; n];
+                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                    out.par_chunks_mut(chunk_size)
+                        .zip(s1.par_chunks(chunk_size))
+                        .zip(s2.par_chunks(chunk_size))
+                        .for_each(|((dst, c1), c2)| {
+                            let len = dst.len();
+                            for i in 0..len {
+                                dst[i] = f(c1[i], c2[i]);
+                            }
+                        });
+                    out
                 } else {
-                    s1.iter()
-                        .zip(s2.iter())
-                        .map(|(&a, &b)| f(a, b))
-                        .collect::<Vec<f64>>()
+                    let mut out = vec![0.0_f64; n];
+                    for i in 0..n {
+                        out[i] = f(s1[i], s2[i]);
+                    }
+                    out
                 }
             })
         });
         Ok(Vector::new(data))
+    }
+
+    /// Ensure the vector is in mutable storage (Inline or unique Heap buffer).
+    /// If storage is VirtualRange or Projected, materializes it into Heap.
+    /// If storage is Heap with Arc refcount > 1, make_mut clones it once (COW).
+    pub fn ensure_mut_slice<R, F: FnOnce(&mut [f64]) -> R>(&mut self, f: F) -> R {
+        match &mut self.storage {
+            VectorStorage::Inline(arr, n) => f(&mut arr[..*n]),
+            VectorStorage::Heap(arc) => {
+                let vec_mut = Arc::make_mut(arc);
+                f(vec_mut.as_mut_slice())
+            }
+            VectorStorage::VirtualRange { start, step, count } => {
+                let n = *count;
+                let s = *start;
+                let st = *step;
+                let data: Vec<f64> = (0..n).map(|i| s + i as f64 * st).collect();
+                let mut arc = Arc::new(data);
+                let res = {
+                    let vec_mut = Arc::make_mut(&mut arc);
+                    f(vec_mut.as_mut_slice())
+                };
+                self.storage = VectorStorage::Heap(arc);
+                res
+            }
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                let data: Vec<f64> = (0..n).map(|i| mapping(i)).collect();
+                let mut arc = Arc::new(data);
+                let res = {
+                    let vec_mut = Arc::make_mut(&mut arc);
+                    f(vec_mut.as_mut_slice())
+                };
+                self.storage = VectorStorage::Heap(arc);
+                res
+            }
+        }
+    }
+
+    pub fn add_assign_scalar(&mut self, val: f64) {
+        let n = self.len_internal();
+        self.ensure_mut_slice(|s| {
+            if n >= PAR_THRESHOLD {
+                let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                s.par_chunks_mut(chunk_size).for_each(|chunk| {
+                    let len = chunk.len();
+                    let p = chunk.as_mut_ptr();
+                    let mut i = 0;
+                    while i + 8 <= len {
+                        unsafe {
+                            *p.add(i) += val;
+                            *p.add(i + 1) += val;
+                            *p.add(i + 2) += val;
+                            *p.add(i + 3) += val;
+                            *p.add(i + 4) += val;
+                            *p.add(i + 5) += val;
+                            *p.add(i + 6) += val;
+                            *p.add(i + 7) += val;
+                        }
+                        i += 8;
+                    }
+                    while i < len {
+                        unsafe {
+                            *p.add(i) += val;
+                        }
+                        i += 1;
+                    }
+                });
+            } else {
+                let mut i = 0;
+                let p = s.as_mut_ptr();
+                while i + 8 <= n {
+                    unsafe {
+                        *p.add(i) += val;
+                        *p.add(i + 1) += val;
+                        *p.add(i + 2) += val;
+                        *p.add(i + 3) += val;
+                        *p.add(i + 4) += val;
+                        *p.add(i + 5) += val;
+                        *p.add(i + 6) += val;
+                        *p.add(i + 7) += val;
+                    }
+                    i += 8;
+                }
+                while i < n {
+                    unsafe {
+                        *p.add(i) += val;
+                    }
+                    i += 1;
+                }
+            }
+        });
+    }
+
+    pub fn sub_assign_scalar(&mut self, val: f64) {
+        self.add_assign_scalar(-val);
+    }
+
+    pub fn mul_assign_scalar(&mut self, val: f64) {
+        let n = self.len_internal();
+        self.ensure_mut_slice(|s| {
+            if n >= PAR_THRESHOLD {
+                let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                s.par_chunks_mut(chunk_size).for_each(|chunk| {
+                    let len = chunk.len();
+                    let p = chunk.as_mut_ptr();
+                    let mut i = 0;
+                    while i + 8 <= len {
+                        unsafe {
+                            *p.add(i) *= val;
+                            *p.add(i + 1) *= val;
+                            *p.add(i + 2) *= val;
+                            *p.add(i + 3) *= val;
+                            *p.add(i + 4) *= val;
+                            *p.add(i + 5) *= val;
+                            *p.add(i + 6) *= val;
+                            *p.add(i + 7) *= val;
+                        }
+                        i += 8;
+                    }
+                    while i < len {
+                        unsafe {
+                            *p.add(i) *= val;
+                        }
+                        i += 1;
+                    }
+                });
+            } else {
+                let mut i = 0;
+                let p = s.as_mut_ptr();
+                while i + 8 <= n {
+                    unsafe {
+                        *p.add(i) *= val;
+                        *p.add(i + 1) *= val;
+                        *p.add(i + 2) *= val;
+                        *p.add(i + 3) *= val;
+                        *p.add(i + 4) *= val;
+                        *p.add(i + 5) *= val;
+                        *p.add(i + 6) *= val;
+                        *p.add(i + 7) *= val;
+                    }
+                    i += 8;
+                }
+                while i < n {
+                    unsafe {
+                        *p.add(i) *= val;
+                    }
+                    i += 1;
+                }
+            }
+        });
+    }
+
+    pub fn div_assign_scalar(&mut self, val: f64) {
+        self.mul_assign_scalar(1.0 / val);
+    }
+
+    pub fn add_assign_vec(&mut self, other: &Vector) -> PyResult<()> {
+        let n = self.len_internal();
+        if n != other.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "length mismatch: {} vs {}",
+                n,
+                other.len_internal()
+            )));
+        }
+        other.with_slice(|s2| {
+            self.ensure_mut_slice(|s1| {
+                if n >= PAR_THRESHOLD {
+                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                    s1.par_chunks_mut(chunk_size)
+                        .zip(s2.par_chunks(chunk_size))
+                        .for_each(|(c1, c2)| {
+                            let len = c1.len();
+                            let p1 = c1.as_mut_ptr();
+                            let p2 = c2.as_ptr();
+                            let mut i = 0;
+                            while i + 8 <= len {
+                                unsafe {
+                                    *p1.add(i) += *p2.add(i);
+                                    *p1.add(i + 1) += *p2.add(i + 1);
+                                    *p1.add(i + 2) += *p2.add(i + 2);
+                                    *p1.add(i + 3) += *p2.add(i + 3);
+                                    *p1.add(i + 4) += *p2.add(i + 4);
+                                    *p1.add(i + 5) += *p2.add(i + 5);
+                                    *p1.add(i + 6) += *p2.add(i + 6);
+                                    *p1.add(i + 7) += *p2.add(i + 7);
+                                }
+                                i += 8;
+                            }
+                            while i < len {
+                                unsafe {
+                                    *p1.add(i) += *p2.add(i);
+                                }
+                                i += 1;
+                            }
+                        });
+                } else {
+                    let mut i = 0;
+                    let p1 = s1.as_mut_ptr();
+                    let p2 = s2.as_ptr();
+                    while i + 8 <= n {
+                        unsafe {
+                            *p1.add(i) += *p2.add(i);
+                            *p1.add(i + 1) += *p2.add(i + 1);
+                            *p1.add(i + 2) += *p2.add(i + 2);
+                            *p1.add(i + 3) += *p2.add(i + 3);
+                            *p1.add(i + 4) += *p2.add(i + 4);
+                            *p1.add(i + 5) += *p2.add(i + 5);
+                            *p1.add(i + 6) += *p2.add(i + 6);
+                            *p1.add(i + 7) += *p2.add(i + 7);
+                        }
+                        i += 8;
+                    }
+                    while i < n {
+                        unsafe {
+                            *p1.add(i) += *p2.add(i);
+                        }
+                        i += 1;
+                    }
+                }
+            })
+        });
+        Ok(())
+    }
+
+    pub fn sub_assign_vec(&mut self, other: &Vector) -> PyResult<()> {
+        let n = self.len_internal();
+        if n != other.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "length mismatch: {} vs {}",
+                n,
+                other.len_internal()
+            )));
+        }
+        other.with_slice(|s2| {
+            self.ensure_mut_slice(|s1| {
+                if n >= PAR_THRESHOLD {
+                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                    s1.par_chunks_mut(chunk_size)
+                        .zip(s2.par_chunks(chunk_size))
+                        .for_each(|(c1, c2)| {
+                            let len = c1.len();
+                            let p1 = c1.as_mut_ptr();
+                            let p2 = c2.as_ptr();
+                            let mut i = 0;
+                            while i + 8 <= len {
+                                unsafe {
+                                    *p1.add(i) -= *p2.add(i);
+                                    *p1.add(i + 1) -= *p2.add(i + 1);
+                                    *p1.add(i + 2) -= *p2.add(i + 2);
+                                    *p1.add(i + 3) -= *p2.add(i + 3);
+                                    *p1.add(i + 4) -= *p2.add(i + 4);
+                                    *p1.add(i + 5) -= *p2.add(i + 5);
+                                    *p1.add(i + 6) -= *p2.add(i + 6);
+                                    *p1.add(i + 7) -= *p2.add(i + 7);
+                                }
+                                i += 8;
+                            }
+                            while i < len {
+                                unsafe {
+                                    *p1.add(i) -= *p2.add(i);
+                                }
+                                i += 1;
+                            }
+                        });
+                } else {
+                    let mut i = 0;
+                    let p1 = s1.as_mut_ptr();
+                    let p2 = s2.as_ptr();
+                    while i + 8 <= n {
+                        unsafe {
+                            *p1.add(i) -= *p2.add(i);
+                            *p1.add(i + 1) -= *p2.add(i + 1);
+                            *p1.add(i + 2) -= *p2.add(i + 2);
+                            *p1.add(i + 3) -= *p2.add(i + 3);
+                            *p1.add(i + 4) -= *p2.add(i + 4);
+                            *p1.add(i + 5) -= *p2.add(i + 5);
+                            *p1.add(i + 6) -= *p2.add(i + 6);
+                            *p1.add(i + 7) -= *p2.add(i + 7);
+                        }
+                        i += 8;
+                    }
+                    while i < n {
+                        unsafe {
+                            *p1.add(i) -= *p2.add(i);
+                        }
+                        i += 1;
+                    }
+                }
+            })
+        });
+        Ok(())
+    }
+
+    pub fn mul_assign_vec(&mut self, other: &Vector) -> PyResult<()> {
+        let n = self.len_internal();
+        if n != other.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "length mismatch: {} vs {}",
+                n,
+                other.len_internal()
+            )));
+        }
+        other.with_slice(|s2| {
+            self.ensure_mut_slice(|s1| {
+                if n >= PAR_THRESHOLD {
+                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                    s1.par_chunks_mut(chunk_size)
+                        .zip(s2.par_chunks(chunk_size))
+                        .for_each(|(c1, c2)| {
+                            let len = c1.len();
+                            let p1 = c1.as_mut_ptr();
+                            let p2 = c2.as_ptr();
+                            let mut i = 0;
+                            while i + 8 <= len {
+                                unsafe {
+                                    *p1.add(i) *= *p2.add(i);
+                                    *p1.add(i + 1) *= *p2.add(i + 1);
+                                    *p1.add(i + 2) *= *p2.add(i + 2);
+                                    *p1.add(i + 3) *= *p2.add(i + 3);
+                                    *p1.add(i + 4) *= *p2.add(i + 4);
+                                    *p1.add(i + 5) *= *p2.add(i + 5);
+                                    *p1.add(i + 6) *= *p2.add(i + 6);
+                                    *p1.add(i + 7) *= *p2.add(i + 7);
+                                }
+                                i += 8;
+                            }
+                            while i < len {
+                                unsafe {
+                                    *p1.add(i) *= *p2.add(i);
+                                }
+                                i += 1;
+                            }
+                        });
+                } else {
+                    let mut i = 0;
+                    let p1 = s1.as_mut_ptr();
+                    let p2 = s2.as_ptr();
+                    while i + 8 <= n {
+                        unsafe {
+                            *p1.add(i) *= *p2.add(i);
+                            *p1.add(i + 1) *= *p2.add(i + 1);
+                            *p1.add(i + 2) *= *p2.add(i + 2);
+                            *p1.add(i + 3) *= *p2.add(i + 3);
+                            *p1.add(i + 4) *= *p2.add(i + 4);
+                            *p1.add(i + 5) *= *p2.add(i + 5);
+                            *p1.add(i + 6) *= *p2.add(i + 6);
+                            *p1.add(i + 7) *= *p2.add(i + 7);
+                        }
+                        i += 8;
+                    }
+                    while i < n {
+                        unsafe {
+                            *p1.add(i) *= *p2.add(i);
+                        }
+                        i += 1;
+                    }
+                }
+            })
+        });
+        Ok(())
+    }
+
+    pub fn div_assign_vec(&mut self, other: &Vector) -> PyResult<()> {
+        let n = self.len_internal();
+        if n != other.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "length mismatch: {} vs {}",
+                n,
+                other.len_internal()
+            )));
+        }
+        other.with_slice(|s2| {
+            self.ensure_mut_slice(|s1| {
+                if n >= PAR_THRESHOLD {
+                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                    s1.par_chunks_mut(chunk_size)
+                        .zip(s2.par_chunks(chunk_size))
+                        .for_each(|(c1, c2)| {
+                            let len = c1.len();
+                            let p1 = c1.as_mut_ptr();
+                            let p2 = c2.as_ptr();
+                            let mut i = 0;
+                            while i + 8 <= len {
+                                unsafe {
+                                    *p1.add(i) /= *p2.add(i);
+                                    *p1.add(i + 1) /= *p2.add(i + 1);
+                                    *p1.add(i + 2) /= *p2.add(i + 2);
+                                    *p1.add(i + 3) /= *p2.add(i + 3);
+                                    *p1.add(i + 4) /= *p2.add(i + 4);
+                                    *p1.add(i + 5) /= *p2.add(i + 5);
+                                    *p1.add(i + 6) /= *p2.add(i + 6);
+                                    *p1.add(i + 7) /= *p2.add(i + 7);
+                                }
+                                i += 8;
+                            }
+                            while i < len {
+                                unsafe {
+                                    *p1.add(i) /= *p2.add(i);
+                                }
+                                i += 1;
+                            }
+                        });
+                } else {
+                    let mut i = 0;
+                    let p1 = s1.as_mut_ptr();
+                    let p2 = s2.as_ptr();
+                    while i + 8 <= n {
+                        unsafe {
+                            *p1.add(i) /= *p2.add(i);
+                            *p1.add(i + 1) /= *p2.add(i + 1);
+                            *p1.add(i + 2) /= *p2.add(i + 2);
+                            *p1.add(i + 3) /= *p2.add(i + 3);
+                            *p1.add(i + 4) /= *p2.add(i + 4);
+                            *p1.add(i + 5) /= *p2.add(i + 5);
+                            *p1.add(i + 6) /= *p2.add(i + 6);
+                            *p1.add(i + 7) /= *p2.add(i + 7);
+                        }
+                        i += 8;
+                    }
+                    while i < n {
+                        unsafe {
+                            *p1.add(i) /= *p2.add(i);
+                        }
+                        i += 1;
+                    }
+                }
+            })
+        });
+        Ok(())
+    }
+
+    pub fn map_inplace<F>(&mut self, f: F)
+    where
+        F: Fn(f64) -> f64 + Sync + Send,
+    {
+        let n = self.len_internal();
+        self.ensure_mut_slice(|s| {
+            if n >= PAR_THRESHOLD {
+                s.par_iter_mut().for_each(|x| *x = f(*x));
+            } else {
+                for x in s.iter_mut() {
+                    *x = f(*x);
+                }
+            }
+        });
+    }
+
+    pub fn sin_assign(&mut self) {
+        self.ensure_mut_slice(|s| super::kernels::apply_kernel_inplace(s, super::kernels::fast_sin));
+    }
+
+    pub fn cos_assign(&mut self) {
+        self.ensure_mut_slice(|s| super::kernels::apply_kernel_inplace(s, super::kernels::fast_cos));
+    }
+
+    pub fn exp_assign(&mut self) {
+        self.ensure_mut_slice(|s| super::kernels::apply_kernel_inplace(s, super::kernels::fast_exp));
+    }
+
+    pub fn sqrt_assign(&mut self) {
+        self.ensure_mut_slice(|s| super::kernels::apply_kernel_inplace(s, super::kernels::fast_sqrt));
+    }
+
+    pub fn abs_assign(&mut self) {
+        self.map_inplace(|x| x.abs());
+    }
+
+    pub fn clamp_assign(&mut self, min: f64, max: f64) {
+        self.map_inplace(|x| x.clamp(min, max));
     }
 
     // --- Reduction helpers (serial for small, parallel for large) ---
@@ -942,25 +1542,79 @@ impl Vector {
     }
 
     pub fn sort_asc(&self) -> Vector {
+        let n = self.len_internal();
         let mut v = self.with_slice(|s| s.to_vec());
-        v.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        if n >= PAR_THRESHOLD {
+            v.par_sort_unstable_by_key(|&x| f64_to_sortable_u64(x));
+        } else {
+            v.sort_unstable_by_key(|&x| f64_to_sortable_u64(x));
+        }
         Vector::new(v)
     }
 
     pub fn sort_desc_internal(&self) -> Vector {
+        let n = self.len_internal();
         let mut v = self.with_slice(|s| s.to_vec());
-        v.sort_unstable_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+        if n >= PAR_THRESHOLD {
+            v.par_sort_unstable_by(|&a, &b| f64_to_sortable_u64(b).cmp(&f64_to_sortable_u64(a)));
+        } else {
+            v.sort_unstable_by(|&a, &b| f64_to_sortable_u64(b).cmp(&f64_to_sortable_u64(a)));
+        }
         Vector::new(v)
     }
 
     pub fn argsort(&self) -> Vec<usize> {
-        let mut idx: Vec<usize> = (0..self.len_internal()).collect();
+        let n = self.len_internal();
+        let mut idx: Vec<usize> = (0..n).collect();
         self.with_slice(|s| {
-            idx.sort_unstable_by(|&a, &b| {
-                s[a].partial_cmp(&s[b]).unwrap_or(std::cmp::Ordering::Equal)
-            });
+            if n >= PAR_THRESHOLD {
+                idx.par_sort_unstable_by_key(|&i| f64_to_sortable_u64(s[i]));
+            } else {
+                idx.sort_unstable_by_key(|&i| f64_to_sortable_u64(s[i]));
+            }
         });
         idx
+    }
+
+    pub fn topk_internal(&self, k: usize, largest: bool) -> PyResult<(Vector, Vec<usize>)> {
+        let n = self.len_internal();
+        if k > n {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "k ({}) cannot be greater than vector length ({})",
+                k, n
+            )));
+        }
+        if k == 0 {
+            return Ok((Vector::zeros_internal(0), vec![]));
+        }
+        let mut indices: Vec<usize> = (0..n).collect();
+        self.with_slice(|s| {
+            if largest {
+                indices.select_nth_unstable_by(k - 1, |&a, &b| {
+                    f64_to_sortable_u64(s[b]).cmp(&f64_to_sortable_u64(s[a]))
+                });
+                indices.truncate(k);
+                indices.sort_unstable_by(|&a, &b| {
+                    f64_to_sortable_u64(s[b]).cmp(&f64_to_sortable_u64(s[a]))
+                });
+            } else {
+                indices.select_nth_unstable_by(k - 1, |&a, &b| {
+                    f64_to_sortable_u64(s[a]).cmp(&f64_to_sortable_u64(s[b]))
+                });
+                indices.truncate(k);
+                indices.sort_unstable_by(|&a, &b| {
+                    f64_to_sortable_u64(s[a]).cmp(&f64_to_sortable_u64(s[b]))
+                });
+            }
+        });
+        let values = self.with_slice(|s| {
+            let mut v = Vec::with_capacity(k);
+            for &i in &indices {
+                v.push(s[i]);
+            }
+            v
+        });
+        Ok((Vector::new(values), indices))
     }
 
     pub fn add_scalar(&self, s: f64) -> Vector {
@@ -1002,7 +1656,25 @@ impl Vector {
     ///     Vector([1.0, 2.0, 3.0])
     #[new]
     pub fn py_new(data: Bound<'_, PyAny>) -> PyResult<Self> {
-        // Handshake: If passing an Array, convert if 1-D or 2-D (1xN/Nx1)
+        // Fast path 1: NumPy contiguous array (single native memcpy)
+        if let Ok(np_arr) = data.extract::<PyReadonlyArrayDyn<f64>>() {
+            let shape = np_arr.shape();
+            if shape.iter().filter(|&&d| d > 1).count() > 1 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "Cannot create 1D Vector from multi-dimensional array",
+                ));
+            }
+            if let Ok(slice) = np_arr.as_slice() {
+                return Ok(Vector::new(slice.to_vec()));
+            }
+        }
+
+        // Fast path 2: If passing another Vector
+        if let Ok(v) = data.extract::<PyRef<Vector>>() {
+            return Ok(v.clone());
+        }
+
+        // Fast path 3: If passing an Array, convert if 1-D or 2-D (1xN/Nx1)
         if let Ok(a) = data.extract::<PyRef<Array>>() {
             if a.ndim() > 2 {
                 return Err(pyo3::exceptions::PyValueError::new_err(
@@ -1015,6 +1687,18 @@ impl Vector {
         // Standard list/sequence path
         let d: Vec<f64> = data.extract()?;
         Ok(Vector::new(d))
+    }
+
+    /// Create a Vector directly from a NumPy ndarray without Python iteration.
+    #[staticmethod]
+    pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Self::py_new(arr.clone())
+    }
+
+    /// Create a Vector from any buffer-protocol compliant Python object.
+    #[staticmethod]
+    pub fn from_buffer(buffer: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Self::py_new(buffer.clone())
     }
 
     /// Create a Vector filled with zeros.
@@ -1660,13 +2344,15 @@ impl Vector {
         py.allow_threads(move || this.map_internal(move |x| x.abs()))
     }
 
-    /// Export to numpy ndarray (always copies — Vector doesn't own a NumPy-compatible buffer)
+    /// Export directly to a 1D NumPy ndarray (fast native memcpy).
     pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let arr = Array::from_flat(self.to_list(), vec![self.len_internal()]);
-        arr.to_numpy(py)
+        self.with_slice(|s| {
+            let py_arr = PyArray1::from_slice(py, s);
+            Ok(py_arr.into_any())
+        })
     }
 
-    /// __array__ protocol — lets np.array(vec) work directly
+    /// __array__ protocol — lets np.array(vec) and np.asarray(vec) work directly
     #[pyo3(signature = (dtype=None, copy=None))]
     pub fn __array__<'py>(
         &self,
@@ -1674,8 +2360,17 @@ impl Vector {
         dtype: Option<Bound<'py, PyAny>>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let arr = Array::from_flat(self.to_list(), vec![self.len_internal()]);
-        arr.__array__(py, dtype, copy)
+        let arr = self.to_numpy(py)?;
+        if let Some(dt) = dtype {
+            let kwargs = pyo3::types::PyDict::new(py);
+            kwargs.set_item("dtype", dt)?;
+            if let Some(c) = copy {
+                kwargs.set_item("copy", c)?;
+            }
+            let np = py.import("numpy")?;
+            return Ok(np.call_method("asarray", (&arr,), Some(&kwargs))?.into_any());
+        }
+        Ok(arr)
     }
 
     pub fn add(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
@@ -1702,6 +2397,190 @@ impl Vector {
     }
     pub fn div_vec(&self, other: &Vector) -> PyResult<Vector> {
         self.zip_map_internal(other, |a, b| a / b)
+    }
+
+    /// Return a shallow/COW clone of this Vector.
+    #[pyo3(name = "copy")]
+    pub fn copy_py(&self) -> Self {
+        self.clone()
+    }
+
+    /// Return a shallow/COW clone of this Vector (PyTorch alias).
+    #[pyo3(name = "clone")]
+    pub fn clone_py(&self) -> Self {
+        self.clone()
+    }
+
+    // -----------------------------------------------------------------------
+    // In-Place Mutating Operations (Zero Allocation / Buffer Reuse)
+    // -----------------------------------------------------------------------
+
+    pub fn add_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
+        let mut slf_mut = slf.borrow_mut();
+        if let Ok(s) = other.extract::<f64>() {
+            slf_mut.add_assign_scalar(s);
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            slf_mut.add_assign_vec(&v)?;
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+    }
+
+    pub fn sub_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
+        let mut slf_mut = slf.borrow_mut();
+        if let Ok(s) = other.extract::<f64>() {
+            slf_mut.sub_assign_scalar(s);
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            slf_mut.sub_assign_vec(&v)?;
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+    }
+
+    pub fn mul_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
+        let mut slf_mut = slf.borrow_mut();
+        if let Ok(s) = other.extract::<f64>() {
+            slf_mut.mul_assign_scalar(s);
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            slf_mut.mul_assign_vec(&v)?;
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+    }
+
+    pub fn div_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
+        let mut slf_mut = slf.borrow_mut();
+        if let Ok(s) = other.extract::<f64>() {
+            if s == 0.0 {
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+            }
+            slf_mut.div_assign_scalar(s);
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            slf_mut.div_assign_vec(&v)?;
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+    }
+
+    pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
+        slf.borrow_mut().add_assign_scalar(s);
+        slf.clone()
+    }
+
+    pub fn sub_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
+        slf.borrow_mut().sub_assign_scalar(s);
+        slf.clone()
+    }
+
+    pub fn mul_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
+        slf.borrow_mut().mul_assign_scalar(s);
+        slf.clone()
+    }
+
+    pub fn div_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> PyResult<Bound<'py, Self>> {
+        if s == 0.0 {
+            return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+        }
+        slf.borrow_mut().div_assign_scalar(s);
+        Ok(slf.clone())
+    }
+
+    pub fn sin_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().sin_assign();
+        slf.clone()
+    }
+
+    pub fn cos_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().cos_assign();
+        slf.clone()
+    }
+
+    pub fn exp_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().exp_assign();
+        slf.clone()
+    }
+
+    pub fn sqrt_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().sqrt_assign();
+        slf.clone()
+    }
+
+    pub fn abs_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().abs_assign();
+        slf.clone()
+    }
+
+    pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: f64, max: f64) -> Bound<'py, Self> {
+        slf.borrow_mut().clamp_assign(min, max);
+        slf.clone()
+    }
+
+    // Python In-Place Dunders
+    pub fn __iadd__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<f64>() {
+            self.add_assign_scalar(s);
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            self.add_assign_vec(&v)?;
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+    }
+
+    pub fn __isub__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<f64>() {
+            self.sub_assign_scalar(s);
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            self.sub_assign_vec(&v)?;
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+    }
+
+    pub fn __imul__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<f64>() {
+            self.mul_assign_scalar(s);
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            self.mul_assign_vec(&v)?;
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+    }
+
+    pub fn __itruediv__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<f64>() {
+            if s == 0.0 {
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+            }
+            self.div_assign_scalar(s);
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            self.div_assign_vec(&v)?;
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
     }
 
     // -----------------------------------------------------------------------
@@ -1970,10 +2849,9 @@ impl Vector {
     /// Examples:
     ///     >>> v = Vector([1, 2, 3, 4])
     ///     >>> v.filter_by_mask([True, False, True, False])
-    ///     Vector([1.0, 3.0])
     pub fn filter_by_mask(&self, py: Python<'_>, mask: &Bound<'_, PyAny>) -> PyResult<Vector> {
         let n = self.len_internal();
-        // Fast path: Vector mask (stays in Rust, no Python bool extraction)
+        // Fast path 1: Vector mask (stays in Rust, no Python extraction)
         if let Ok(vmask) = mask.extract::<PyRef<Vector>>() {
             if vmask.len_internal() != n {
                 return Err(pyo3::exceptions::PyValueError::new_err(
@@ -1985,31 +2863,28 @@ impl Vector {
             return py.allow_threads(move || {
                 Ok(this.with_slice(|s| {
                     mask_clone.with_slice(|m| {
-                        if n >= PAR_THRESHOLD {
-                            let num_threads = rayon::current_num_threads();
-                            let chunk = (n + num_threads - 1) / num_threads;
-                            let data: Vec<f64> = s.par_chunks(chunk.max(1))
-                                .zip(m.par_chunks(chunk.max(1)))
-                                .flat_map_iter(|(sc, mc)| {
-                                    sc.iter().zip(mc.iter())
-                                        .filter(|&(_, &mv)| mv != 0.0)
-                                        .map(|(&v, _)| v)
-                                })
-                                .collect();
-                            Vector::new(data)
-                        } else {
-                            let data: Vec<f64> = s.iter()
-                                .zip(m.iter())
-                                .filter(|&(_, &mv)| mv != 0.0)
-                                .map(|(&v, _)| v)
-                                .collect();
-                            Vector::new(data)
-                        }
+                        Vector::new(fast_filter_f64_mask(s, m))
                     })
                 }))
             });
         }
-        // Fallback: Python list of bools
+        // Fast path 2: NumPy boolean array
+        if let Ok(np_bool) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = np_bool.as_slice() {
+                if slice.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "mask length must match vector length",
+                    ));
+                }
+                let this = self.clone();
+                return py.allow_threads(move || {
+                    Ok(this.with_slice(|s| {
+                        Vector::new(fast_filter_bool_mask(s, slice))
+                    }))
+                });
+            }
+        }
+        // Fallback: Python list/iterable of bools
         let bool_mask: Vec<bool> = mask.extract()?;
         if bool_mask.len() != n {
             return Err(pyo3::exceptions::PyValueError::new_err(
@@ -2018,14 +2893,9 @@ impl Vector {
         }
         let this = self.clone();
         py.allow_threads(move || {
-            let data = this.with_slice(|s| {
-                s.iter()
-                    .zip(bool_mask.iter())
-                    .filter(|&(_, &m)| m)
-                    .map(|(&v, _)| v)
-                    .collect()
-            });
-            Ok(Vector::new(data))
+            Ok(this.with_slice(|s| {
+                Vector::new(fast_filter_bool_mask(s, &bool_mask))
+            }))
         })
     }
 
@@ -2358,27 +3228,170 @@ impl Vector {
     /// Generate a mask Vector: 1.0 where self[i] > threshold, 0.0 otherwise.
     /// Stays in Rust — use with filter_by_mask for zero-extraction filtering.
     pub fn gt_mask(&self, threshold: f64) -> Vector {
-        self.map_internal(move |x| if x > threshold { 1.0 } else { 0.0 })
+        let n = self.len_internal();
+        if n >= 250_000 {
+            let num_threads = rayon::current_num_threads();
+            let chunk = (n + num_threads - 1) / num_threads;
+            let mut out = vec![0.0; n];
+            self.with_slice(|s| {
+                out.par_chunks_mut(chunk.max(1))
+                    .zip(s.par_chunks(chunk.max(1)))
+                    .for_each(|(oc, sc)| {
+                        for i in 0..sc.len() {
+                            oc[i] = if sc[i] > threshold { 1.0 } else { 0.0 };
+                        }
+                    });
+            });
+            Vector::new(out)
+        } else {
+            self.map_internal(move |x| if x > threshold { 1.0 } else { 0.0 })
+        }
     }
 
     /// Generate a mask Vector: 1.0 where self[i] < threshold, 0.0 otherwise.
     pub fn lt_mask(&self, threshold: f64) -> Vector {
-        self.map_internal(move |x| if x < threshold { 1.0 } else { 0.0 })
+        let n = self.len_internal();
+        if n >= 250_000 {
+            let num_threads = rayon::current_num_threads();
+            let chunk = (n + num_threads - 1) / num_threads;
+            let mut out = vec![0.0; n];
+            self.with_slice(|s| {
+                out.par_chunks_mut(chunk.max(1))
+                    .zip(s.par_chunks(chunk.max(1)))
+                    .for_each(|(oc, sc)| {
+                        for i in 0..sc.len() {
+                            oc[i] = if sc[i] < threshold { 1.0 } else { 0.0 };
+                        }
+                    });
+            });
+            Vector::new(out)
+        } else {
+            self.map_internal(move |x| if x < threshold { 1.0 } else { 0.0 })
+        }
     }
 
     /// Generate a mask Vector: 1.0 where self[i] == value, 0.0 otherwise.
     pub fn eq_mask(&self, value: f64) -> Vector {
-        self.map_internal(move |x| if x == value { 1.0 } else { 0.0 })
+        let n = self.len_internal();
+        if n >= 250_000 {
+            let num_threads = rayon::current_num_threads();
+            let chunk = (n + num_threads - 1) / num_threads;
+            let mut out = vec![0.0; n];
+            self.with_slice(|s| {
+                out.par_chunks_mut(chunk.max(1))
+                    .zip(s.par_chunks(chunk.max(1)))
+                    .for_each(|(oc, sc)| {
+                        for i in 0..sc.len() {
+                            oc[i] = if sc[i] == value { 1.0 } else { 0.0 };
+                        }
+                    });
+            });
+            Vector::new(out)
+        } else {
+            self.map_internal(move |x| if x == value { 1.0 } else { 0.0 })
+        }
     }
 
     /// Return elements greater than threshold.
     pub fn filter_gt(&self, threshold: f64) -> Vector {
-        Vector::new(self.with_slice(|s| s.iter().filter(|&&x| x > threshold).cloned().collect()))
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            if n >= 250_000 {
+                let num_threads = rayon::current_num_threads();
+                let chunk_size = (n + num_threads - 1) / num_threads;
+                let chunks: Vec<Vec<f64>> = s.par_chunks(chunk_size.max(1))
+                    .map(|sc| {
+                        let len = sc.len();
+                        let mut out: Vec<f64> = Vec::with_capacity(len);
+                        let mut count = 0;
+                        let ptr: *mut f64 = out.as_mut_ptr();
+                        unsafe {
+                            for i in 0..len {
+                                let val = *sc.get_unchecked(i);
+                                if val > threshold {
+                                    *ptr.add(count) = val;
+                                    count += 1;
+                                }
+                            }
+                            out.set_len(count);
+                        }
+                        out
+                    })
+                    .collect();
+                let total: usize = chunks.iter().map(|c| c.len()).sum();
+                let mut res = Vec::with_capacity(total);
+                for mut c in chunks {
+                    res.append(&mut c);
+                }
+                Vector::new(res)
+            } else {
+                let mut out: Vec<f64> = Vec::with_capacity(n);
+                let mut count = 0;
+                let ptr: *mut f64 = out.as_mut_ptr();
+                unsafe {
+                    for i in 0..n {
+                        let val = *s.get_unchecked(i);
+                        if val > threshold {
+                            *ptr.add(count) = val;
+                            count += 1;
+                        }
+                    }
+                    out.set_len(count);
+                }
+                Vector::new(out)
+            }
+        })
     }
 
     /// Return elements less than threshold.
     pub fn filter_lt(&self, threshold: f64) -> Vector {
-        Vector::new(self.with_slice(|s| s.iter().filter(|&&x| x < threshold).cloned().collect()))
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            if n >= 250_000 {
+                let num_threads = rayon::current_num_threads();
+                let chunk_size = (n + num_threads - 1) / num_threads;
+                let chunks: Vec<Vec<f64>> = s.par_chunks(chunk_size.max(1))
+                    .map(|sc| {
+                        let len = sc.len();
+                        let mut out: Vec<f64> = Vec::with_capacity(len);
+                        let mut count = 0;
+                        let ptr: *mut f64 = out.as_mut_ptr();
+                        unsafe {
+                            for i in 0..len {
+                                let val = *sc.get_unchecked(i);
+                                if val < threshold {
+                                    *ptr.add(count) = val;
+                                    count += 1;
+                                }
+                            }
+                            out.set_len(count);
+                        }
+                        out
+                    })
+                    .collect();
+                let total: usize = chunks.iter().map(|c| c.len()).sum();
+                let mut res = Vec::with_capacity(total);
+                for mut c in chunks {
+                    res.append(&mut c);
+                }
+                Vector::new(res)
+            } else {
+                let mut out: Vec<f64> = Vec::with_capacity(n);
+                let mut count = 0;
+                let ptr: *mut f64 = out.as_mut_ptr();
+                unsafe {
+                    for i in 0..n {
+                        let val = *s.get_unchecked(i);
+                        if val < threshold {
+                            *ptr.add(count) = val;
+                            count += 1;
+                        }
+                    }
+                    out.set_len(count);
+                }
+                Vector::new(out)
+            }
+        })
     }
 
     /// Elementwise selection: where mask[i] → self[i], else other[i].
@@ -2433,19 +3446,39 @@ impl Vector {
         Vector::new(v)
     }
 
-    /// Remove duplicate values (order-preserving).
-    pub fn unique(&self) -> Vector {
-        let mut seen = std::collections::HashSet::new();
-        let data = self.with_slice(|s| {
-            s.iter()
-                .filter(|&&x| {
-                    let bits = x.to_bits();
-                    seen.insert(bits)
-                })
-                .cloned()
-                .collect()
-        });
-        Vector::new(data)
+    /// Return unique elements. If sorted=True (default), returns elements in sorted order.
+    #[pyo3(signature = (sorted = true))]
+    pub fn unique(&self, sorted: Option<bool>) -> Vector {
+        let n = self.len_internal();
+        if n <= 1 {
+            return self.clone();
+        }
+        let is_sorted = sorted.unwrap_or(true);
+        if is_sorted {
+            let mut v = self.with_slice(|s| s.to_vec());
+            if n >= PAR_THRESHOLD {
+                v.par_sort_unstable_by_key(|&x| f64_to_sortable_u64(x));
+            } else {
+                v.sort_unstable_by_key(|&x| f64_to_sortable_u64(x));
+            }
+            v.dedup_by(|a, b| a.to_bits() == b.to_bits());
+            Vector::new(v)
+        } else {
+            let mut seen = std::collections::HashSet::new();
+            let data = self.with_slice(|s| {
+                s.iter()
+                    .filter(|&&x| seen.insert(x.to_bits()))
+                    .cloned()
+                    .collect()
+            });
+            Vector::new(data)
+        }
+    }
+
+    /// Return the k largest (or smallest) elements and their indices.
+    #[pyo3(signature = (k, largest = true))]
+    pub fn topk(&self, k: usize, largest: Option<bool>) -> PyResult<(Vector, Vec<usize>)> {
+        self.topk_internal(k, largest.unwrap_or(true))
     }
 
     // -----------------------------------------------------------------------
@@ -2558,11 +3591,21 @@ impl Vector {
     }
     /// Element-wise sine.
     pub fn sin(&self) -> Self {
-        self.map_internal(move |x| x.sin())
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            let mut out = vec![0.0_f64; n];
+            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_sin);
+            Vector::new(out)
+        })
     }
     /// Element-wise cosine.
     pub fn cos(&self) -> Self {
-        self.map_internal(move |x| x.cos())
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            let mut out = vec![0.0_f64; n];
+            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_cos);
+            Vector::new(out)
+        })
     }
     /// Element-wise tangent.
     pub fn tan(&self) -> Self {
@@ -2586,11 +3629,21 @@ impl Vector {
     }
     /// Element-wise hyperbolic tangent.
     pub fn tanh(&self) -> Self {
-        self.map_internal(move |x| x.tanh())
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            let mut out = vec![0.0_f64; n];
+            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_tanh);
+            Vector::new(out)
+        })
     }
     /// Element-wise natural exponential: e^x.
     pub fn exp(&self) -> Self {
-        self.map_internal(move |x| x.exp())
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            let mut out = vec![0.0_f64; n];
+            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_exp);
+            Vector::new(out)
+        })
     }
     pub fn exp2(&self) -> Self {
         self.map_internal(move |x| x.exp2())
@@ -2600,7 +3653,12 @@ impl Vector {
     }
     /// Element-wise natural logarithm: ln(x).
     pub fn log(&self) -> Self {
-        self.map_internal(move |x| x.ln())
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            let mut out = vec![0.0_f64; n];
+            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_ln);
+            Vector::new(out)
+        })
     }
     pub fn log2(&self) -> Self {
         self.map_internal(move |x| x.log2())
