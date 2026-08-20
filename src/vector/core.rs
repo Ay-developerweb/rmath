@@ -796,21 +796,28 @@ impl Vector {
                 let mut sum = 0.0_f64;
                 let mut i = 0;
 
-                // Manual unrolling for 8-element strips
+                // Manual unrolling for 8-element strips (unchecked access)
+                // SAFETY: i+7 < n when i+8 <= n (checked once per iteration);
+                // tail loop asserts i < n. All reads in-bounds.
+                let p = s.as_ptr();
                 while i + 8 <= n {
-                    sum += s[i] * s[i]
-                        + s[i + 1] * s[i + 1]
-                        + s[i + 2] * s[i + 2]
-                        + s[i + 3] * s[i + 3]
-                        + s[i + 4] * s[i + 4]
-                        + s[i + 5] * s[i + 5]
-                        + s[i + 6] * s[i + 6]
-                        + s[i + 7] * s[i + 7];
+                    unsafe {
+                        sum += p.add(i).read() * p.add(i).read()
+                            + p.add(i + 1).read() * p.add(i + 1).read()
+                            + p.add(i + 2).read() * p.add(i + 2).read()
+                            + p.add(i + 3).read() * p.add(i + 3).read()
+                            + p.add(i + 4).read() * p.add(i + 4).read()
+                            + p.add(i + 5).read() * p.add(i + 5).read()
+                            + p.add(i + 6).read() * p.add(i + 6).read()
+                            + p.add(i + 7).read() * p.add(i + 7).read();
+                    }
                     i += 8;
                 }
                 // Tail
                 while i < n {
-                    sum += s[i] * s[i];
+                    unsafe {
+                        sum += p.add(i).read() * p.add(i).read();
+                    }
                     i += 1;
                 }
                 sum.sqrt()
@@ -832,19 +839,24 @@ impl Vector {
                 let n = s.len();
                 let mut sum = 0.0_f64;
                 let mut i = 0;
+                let p = s.as_ptr();
                 while i + 8 <= n {
-                    sum += s[i].abs()
-                        + s[i + 1].abs()
-                        + s[i + 2].abs()
-                        + s[i + 3].abs()
-                        + s[i + 4].abs()
-                        + s[i + 5].abs()
-                        + s[i + 6].abs()
-                        + s[i + 7].abs();
+                    unsafe {
+                        sum += p.add(i).read().abs()
+                            + p.add(i + 1).read().abs()
+                            + p.add(i + 2).read().abs()
+                            + p.add(i + 3).read().abs()
+                            + p.add(i + 4).read().abs()
+                            + p.add(i + 5).read().abs()
+                            + p.add(i + 6).read().abs()
+                            + p.add(i + 7).read().abs();
+                    }
                     i += 8;
                 }
                 while i < n {
-                    sum += s[i].abs();
+                    unsafe {
+                        sum += p.add(i).read().abs();
+                    }
                     i += 1;
                 }
                 sum
@@ -897,21 +909,31 @@ impl Vector {
             other.with_slice(|s2| {
                 let mut sum = 0.0_f64;
                 let mut i = 0;
-                // Manual unrolling for 8-element strips
+                // Technique 1 (validated): unchecked access. pre-condition
+                // `i+7 < n` is true in each 8-strip iteration because
+                // i+8 <= n, and the tail-loop condition i < n is checked once.
+                // SAFETY: both slices have length n; all accessed indices are < n.
+                let p1 = s1.as_ptr();
+                let p2 = s2.as_ptr();
+                // Manual unrolling with 8-element strips
                 while i + 8 <= n {
-                    sum += s1[i] * s2[i]
-                        + s1[i + 1] * s2[i + 1]
-                        + s1[i + 2] * s2[i + 2]
-                        + s1[i + 3] * s2[i + 3]
-                        + s1[i + 4] * s2[i + 4]
-                        + s1[i + 5] * s2[i + 5]
-                        + s1[i + 6] * s2[i + 6]
-                        + s1[i + 7] * s2[i + 7];
+                    unsafe {
+                        sum += p1.add(i).read() * p2.add(i).read()
+                            + p1.add(i + 1).read() * p2.add(i + 1).read()
+                            + p1.add(i + 2).read() * p2.add(i + 2).read()
+                            + p1.add(i + 3).read() * p2.add(i + 3).read()
+                            + p1.add(i + 4).read() * p2.add(i + 4).read()
+                            + p1.add(i + 5).read() * p2.add(i + 5).read()
+                            + p1.add(i + 6).read() * p2.add(i + 6).read()
+                            + p1.add(i + 7).read() * p2.add(i + 7).read();
+                    }
                     i += 8;
                 }
                 // Tail
                 while i < n {
-                    sum += s1[i] * s2[i];
+                    unsafe {
+                        sum += p1.add(i).read() * p2.add(i).read();
+                    }
                     i += 1;
                 }
                 sum
