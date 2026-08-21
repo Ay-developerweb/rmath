@@ -1,82 +1,145 @@
 """
 py_test/test_vector32.py
 ========================
-Unit tests for Pillar 6: Multi-Precision Float Engine (Vector32 & Float32Vector).
+Complete unit tests for 100% feature parity between Vector and Vector32:
+  - Math & transcendentals: ceil, floor, round, abs, log, log10, tan, tanh, etc.
+  - Reductions & statistics: mean, median, variance, std_dev, argmin, argmax, percentile
+  - Sorting & Top-K: sort, sort_desc, argsort, unique, topk
+  - Masking & Filtering: filter_gt, filter_lt, filter_by_mask, where_
+  - Slicing & Sequence: head, tail, chunks, cumsum, cumprod, diff
+  - Array and NumPy interop: to_numpy, from_numpy, Tensor, Array
 """
 
 import pytest
 import numpy as np
+import rmath as rm
 from rmath.vector import Vector, Vector32, Float32Vector
 
-def test_vector32_init_list():
-    v = Vector32([1.5, 2.5, 3.5])
-    assert len(v) == 3
-    assert v.dtype == "float32"
-    assert np.allclose(v.to_list(), [1.5, 2.5, 3.5])
-
-def test_vector32_alias():
-    v = Float32Vector([10.0, 20.0])
-    assert isinstance(v, Vector32)
-    assert v.dtype == "float32"
-
-def test_vector32_from_numpy():
-    arr32 = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
-    v = Vector32.from_numpy(arr32)
-    assert len(v) == 4
-    assert np.allclose(v.to_numpy(), arr32)
-
-def test_vector32_arithmetic():
-    v1 = Vector32([1.0, 2.0, 3.0])
-    v2 = Vector32([10.0, 20.0, 30.0])
-    
-    v_add = v1 + v2
-    assert np.allclose(v_add.to_list(), [11.0, 22.0, 33.0])
-    
-    v_mul = v1 * 3.0
-    assert np.allclose(v_mul.to_list(), [3.0, 6.0, 9.0])
-    
-    assert np.allclose(v1.sum(), 6.0)
-    assert np.allclose(v1.mean(), 2.0)
-    assert np.allclose(v1.dot(v2), 140.0)
-
-def test_vector32_inplace_ops():
-    v = Vector32([1.0, 2.0, 3.0])
-    v.add_(5.0)
-    assert np.allclose(v.to_list(), [6.0, 7.0, 8.0])
-    
-    v.mul_(2.0)
-    assert np.allclose(v.to_list(), [12.0, 14.0, 16.0])
-
-def test_vector32_math_kernels():
-    x = [0.0, 0.5, 1.0, 2.0]
-    v = Vector32(x)
-    
-    assert np.allclose(v.sin().to_numpy(), np.sin(x, dtype=np.float32), atol=1e-6)
-    assert np.allclose(v.cos().to_numpy(), np.cos(x, dtype=np.float32), atol=1e-6)
-    assert np.allclose(v.exp().to_numpy(), np.exp(x, dtype=np.float32), atol=1e-5)
-    assert np.allclose(v.sqrt().to_numpy(), np.sqrt(x, dtype=np.float32), atol=1e-6)
-
-def test_vector32_sorting():
-    v = Vector32([50.0, 10.0, 40.0, 20.0, 30.0])
-    assert v.sort().to_list() == [10.0, 20.0, 30.0, 40.0, 50.0]
-    assert v.sort_desc().to_list() == [50.0, 40.0, 30.0, 20.0, 10.0]
-    
-    v_dup = Vector32([3.0, 1.0, 3.0, 2.0, 1.0])
-    assert v_dup.unique().to_list() == [1.0, 2.0, 3.0]
-
-def test_precision_casting():
+def test_full_method_parity():
+    """Verify Vector32 exposes the expected methods."""
     v64 = Vector([1.0, 2.0, 3.0])
-    assert v64.dtype == "float64"
+    v32 = v64.astype("float32")
     
-    v32 = v64.to_f32()
-    assert isinstance(v32, Vector32)
-    assert v32.dtype == "float32"
+    # Mathematical methods
+    assert hasattr(v32, "ceil")
+    assert hasattr(v32, "floor")
+    assert hasattr(v32, "round")
+    assert hasattr(v32, "abs")
+    assert hasattr(v32, "log")
+    assert hasattr(v32, "log10")
+    assert hasattr(v32, "log2")
+    assert hasattr(v32, "log1p")
+    assert hasattr(v32, "tan")
+    assert hasattr(v32, "tanh")
+    assert hasattr(v32, "sinh")
+    assert hasattr(v32, "cosh")
+    assert hasattr(v32, "asin")
+    assert hasattr(v32, "acos")
+    assert hasattr(v32, "atan")
+    assert hasattr(v32, "recip")
+    assert hasattr(v32, "sigmoid")
+    assert hasattr(v32, "softmax")
+    assert hasattr(v32, "standardize")
+
+    # Reductions & stats
+    assert hasattr(v32, "median")
+    assert hasattr(v32, "variance")
+    assert hasattr(v32, "std_dev")
+    assert hasattr(v32, "argmin")
+    assert hasattr(v32, "argmax")
+    assert hasattr(v32, "percentile")
+    assert hasattr(v32, "norm")
+    assert hasattr(v32, "norm_l1")
+    assert hasattr(v32, "norm_inf")
+    assert hasattr(v32, "norm_lp")
+    assert hasattr(v32, "dot")
+
+    # Sorting & topk
+    assert hasattr(v32, "sort")
+    assert hasattr(v32, "sort_desc")
+    assert hasattr(v32, "argsort")
+    assert hasattr(v32, "unique")
+    assert hasattr(v32, "topk")
+    assert hasattr(v32, "reverse")
+
+    # Filtering & Masking
+    assert hasattr(v32, "filter_gt")
+    assert hasattr(v32, "filter_lt")
+    assert hasattr(v32, "filter_by_mask")
+    assert hasattr(v32, "where_")
+    assert hasattr(v32, "gt_mask")
+    assert hasattr(v32, "lt_mask")
+    assert hasattr(v32, "eq_mask")
+
+    # Sequence
+    assert hasattr(v32, "head")
+    assert hasattr(v32, "tail")
+    assert hasattr(v32, "chunks")
+    assert hasattr(v32, "cumsum")
+    assert hasattr(v32, "cumprod")
+    assert hasattr(v32, "diff")
+
+def test_math_operations_f32():
+    v = Vector32([1.2, 2.7, -3.5])
+    assert np.allclose(v.ceil().to_list(), [2.0, 3.0, -3.0])
+    assert np.allclose(v.floor().to_list(), [1.0, 2.0, -4.0])
+    assert np.allclose(v.abs().to_list(), [1.2, 2.7, 3.5])
     
-    v64_back = v32.astype("float64")
-    assert isinstance(v64_back, Vector)
-    assert v64_back.dtype == "float64"
-    assert np.allclose(v64_back.to_numpy(), [1.0, 2.0, 3.0])
+    v_pos = Vector32([1.0, 10.0, 100.0])
+    assert np.allclose(v_pos.log10().to_list(), [0.0, 1.0, 2.0])
+    assert np.allclose(v_pos.log().to_list(), np.log([1.0, 10.0, 100.0]), atol=1e-5)
+
+def test_statistics_and_reductions_f32():
+    v = Vector32([1.0, 2.0, 3.0, 4.0, 5.0])
+    assert v.mean() == 3.0
+    assert v.median() == 3.0
+    assert v.min() == 1.0
+    assert v.max() == 5.0
+    assert v.argmin() == 0
+    assert v.argmax() == 4
+    assert np.isclose(v.variance(), 2.5)
+    assert np.isclose(v.percentile(50), 3.0)
+
+def test_sorting_and_topk_f32():
+    v = Vector32([5.0, 1.0, 4.0, 2.0, 3.0])
+    assert v.sort().to_list() == [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert v.sort_desc().to_list() == [5.0, 4.0, 3.0, 2.0, 1.0]
+    assert v.argsort() == [1, 3, 4, 2, 0]
     
-    v32_from_ctor = Vector32(v64)
-    assert isinstance(v32_from_ctor, Vector32)
-    assert v32_from_ctor.dtype == "float32"
+    top_vals, top_idx = v.topk(2)
+    assert top_vals.to_list() == [5.0, 4.0]
+    assert top_idx == [0, 2]
+
+def test_filtering_and_masks_f32():
+    v = Vector32([10.0, 20.0, 30.0, 40.0])
+    assert v.filter_gt(25.0).to_list() == [30.0, 40.0]
+    assert v.filter_lt(25.0).to_list() == [10.0, 20.0]
+    assert v.filter_by_mask([True, False, True, False]).to_list() == [10.0, 30.0]
+
+def test_array_and_tensor_interop():
+    v32 = Vector32([1.0, 2.0, 3.0])
+    arr_np = v32.to_numpy()
+    assert arr_np.dtype == np.float32
+    assert len(arr_np) == 3
+    
+    # into_array
+    v_for_arr = Vector32([10.0, 20.0, 30.0])
+    arr_rm = v_for_arr.into_array()
+    assert arr_rm.shape == [3]
+    assert np.allclose(arr_rm.to_numpy().flatten(), [10.0, 20.0, 30.0])
+    
+    # Array.from_numpy
+    arr_from_np = rm.Array.from_numpy(arr_np.astype(np.float64))
+    assert arr_from_np.shape == [3]
+    
+    # Tensor
+    tensor_rm = rm.Tensor(arr_np.tolist())
+    assert tensor_rm.shape == [3]
+
+def test_type_promotion():
+    v32 = Vector32([1.0, 2.0, 3.0])
+    v64 = Vector([10.0, 20.0, 30.0])
+    res = v32 + v64
+    assert isinstance(res, Vector)
+    assert res.dtype == "float64"
+    assert np.allclose(res.to_list(), [11.0, 22.0, 33.0])

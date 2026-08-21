@@ -1,4 +1,5 @@
 #![allow(unexpected_cfgs)]
+#![allow(unused_imports, deprecated, dead_code)]
 use pyo3::prelude::*;
 
 mod array;
