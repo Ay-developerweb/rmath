@@ -1684,9 +1684,39 @@ impl Vector {
             return Ok(Vector::new(a.data().to_vec()));
         }
 
+        // Fast path 4: If passing a Vector32
+        if let Ok(v32) = data.extract::<PyRef<super::vector32::Vector32>>() {
+            return Ok(v32.to_f64());
+        }
+
         // Standard list/sequence path
         let d: Vec<f64> = data.extract()?;
         Ok(Vector::new(d))
+    }
+
+    #[getter]
+    pub fn dtype(&self) -> &str {
+        "float64"
+    }
+
+    pub fn to_f32(&self) -> super::vector32::Vector32 {
+        self.with_slice(|s| {
+            let f32_vec: Vec<f32> = s.iter().map(|&x| x as f32).collect();
+            super::vector32::Vector32::new(f32_vec)
+        })
+    }
+
+    pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            match dtype.to_lowercase().as_str() {
+                "float64" | "f64" | "float" => Ok(self.clone().into_py(py)),
+                "float32" | "f32" => Ok(self.to_f32().into_py(py)),
+                _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Unsupported dtype: '{}'. Choose 'float32' or 'float64'",
+                    dtype
+                ))),
+            }
+        })
     }
 
     /// Create a Vector directly from a NumPy ndarray without Python iteration.

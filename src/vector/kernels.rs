@@ -312,3 +312,274 @@ where
         }
     }
 }
+
+// ============================================================================
+// Single-Precision (f32) High-Performance SIMD Mathematical Kernels
+// ============================================================================
+
+const LOG2E_F32: f32 = 1.4426950408889634_f32;
+const LN2_HI_F32: f32 = 0.69314718056_f32;
+const LN2_LO_F32: f32 = 1.9082149e-9_f32;
+const TWO_OVER_PI_F32: f32 = 0.63661977236758_f32;
+const PI_2_HI_F32: f32 = 1.57079632679_f32;
+const PI_2_LO_F32: f32 = 6.123234e-17_f32;
+
+#[inline(always)]
+fn poly_sin_f32(r: f32) -> f32 {
+    let r2 = r * r;
+    const S1: f32 = -0.1666666664f32;
+    const S2: f32 = 0.0083333315f32;
+    const S3: f32 = -0.0001984090f32;
+    const S4: f32 = 0.0000027526f32;
+    let p = r2 * (S1 + r2 * (S2 + r2 * (S3 + r2 * S4)));
+    r + r * p
+}
+
+#[inline(always)]
+fn poly_cos_f32(r: f32) -> f32 {
+    let r2 = r * r;
+    const C1: f32 = -0.4999999963f32;
+    const C2: f32 = 0.0416666418f32;
+    const C3: f32 = -0.0013888397f32;
+    const C4: f32 = 0.0000247609f32;
+    1.0 + r2 * (C1 + r2 * (C2 + r2 * (C3 + r2 * C4)))
+}
+
+#[inline(always)]
+pub fn fast_sin_f32(x: f32) -> f32 {
+    if !x.is_finite() {
+        return f32::NAN;
+    }
+    let k = (x * TWO_OVER_PI_F32).round();
+    let q = k as i64;
+    let r = (x - k * PI_2_HI_F32) - k * PI_2_LO_F32;
+    let quad = ((q % 4) + 4) % 4;
+    match quad {
+        0 => poly_sin_f32(r),
+        1 => poly_cos_f32(r),
+        2 => -poly_sin_f32(r),
+        3 => -poly_cos_f32(r),
+        _ => unreachable!(),
+    }
+}
+
+#[inline(always)]
+pub fn fast_cos_f32(x: f32) -> f32 {
+    if !x.is_finite() {
+        return f32::NAN;
+    }
+    let k = (x * TWO_OVER_PI_F32).round();
+    let q = k as i64;
+    let r = (x - k * PI_2_HI_F32) - k * PI_2_LO_F32;
+    let quad = ((q % 4) + 4) % 4;
+    match quad {
+        0 => poly_cos_f32(r),
+        1 => -poly_sin_f32(r),
+        2 => -poly_cos_f32(r),
+        3 => poly_sin_f32(r),
+        _ => unreachable!(),
+    }
+}
+
+#[inline(always)]
+pub fn fast_exp_f32(x: f32) -> f32 {
+    if x.is_nan() {
+        return f32::NAN;
+    }
+    if x > 88.722839f32 {
+        return f32::INFINITY;
+    }
+    if x < -103.972077f32 {
+        return 0.0;
+    }
+    let k = (x * LOG2E_F32).round();
+    let ki = k as i32;
+    let r = (x - k * LN2_HI_F32) - k * LN2_LO_F32;
+    const P1: f32 = 1.0;
+    const P2: f32 = 0.5;
+    const P3: f32 = 0.1666666667f32;
+    const P4: f32 = 0.0416666667f32;
+    const P5: f32 = 0.0083333333f32;
+    let poly = 1.0 + r * (P1 + r * (P2 + r * (P3 + r * (P4 + r * P5))));
+    let scale_bits = ((ki + 127) as u32) << 23;
+    let scale = f32::from_bits(scale_bits);
+    poly * scale
+}
+
+#[inline(always)]
+pub fn fast_ln_f32(x: f32) -> f32 {
+    if x <= 0.0 {
+        if x == 0.0 { f32::NEG_INFINITY } else { f32::NAN }
+    } else {
+        x.ln()
+    }
+}
+
+#[inline(always)]
+pub fn fast_tanh_f32(x: f32) -> f32 {
+    if x > 9.0 {
+        1.0
+    } else if x < -9.0 {
+        -1.0
+    } else {
+        let e2x = fast_exp_f32(2.0 * x);
+        (e2x - 1.0) / (e2x + 1.0)
+    }
+}
+
+#[inline(always)]
+pub fn fast_sqrt_f32(x: f32) -> f32 {
+    if x < 0.0 { f32::NAN } else { x.sqrt() }
+}
+
+/// 16-way unrolled kernel applicator for f32 vectors
+pub fn apply_kernel_f32<F>(slice: &[f32], f: F) -> Vec<f32>
+where
+    F: Fn(f32) -> f32 + Sync + Send + Copy,
+{
+    let n = slice.len();
+    let mut out = vec![0.0_f32; n];
+    if n >= PAR_THRESHOLD {
+        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+        out.par_chunks_mut(chunk_size)
+            .zip(slice.par_chunks(chunk_size))
+            .for_each(|(dst, src)| {
+                let len = src.len();
+                let sp = src.as_ptr();
+                let dp = dst.as_mut_ptr();
+                let mut i = 0;
+                while i + 16 <= len {
+                    unsafe {
+                        *dp.add(i) = f(*sp.add(i));
+                        *dp.add(i + 1) = f(*sp.add(i + 1));
+                        *dp.add(i + 2) = f(*sp.add(i + 2));
+                        *dp.add(i + 3) = f(*sp.add(i + 3));
+                        *dp.add(i + 4) = f(*sp.add(i + 4));
+                        *dp.add(i + 5) = f(*sp.add(i + 5));
+                        *dp.add(i + 6) = f(*sp.add(i + 6));
+                        *dp.add(i + 7) = f(*sp.add(i + 7));
+                        *dp.add(i + 8) = f(*sp.add(i + 8));
+                        *dp.add(i + 9) = f(*sp.add(i + 9));
+                        *dp.add(i + 10) = f(*sp.add(i + 10));
+                        *dp.add(i + 11) = f(*sp.add(i + 11));
+                        *dp.add(i + 12) = f(*sp.add(i + 12));
+                        *dp.add(i + 13) = f(*sp.add(i + 13));
+                        *dp.add(i + 14) = f(*sp.add(i + 14));
+                        *dp.add(i + 15) = f(*sp.add(i + 15));
+                    }
+                    i += 16;
+                }
+                while i < len {
+                    unsafe {
+                        *dp.add(i) = f(*sp.add(i));
+                    }
+                    i += 1;
+                }
+            });
+    } else {
+        let sp = slice.as_ptr();
+        let dp = out.as_mut_ptr();
+        let mut i = 0;
+        while i + 16 <= n {
+            unsafe {
+                *dp.add(i) = f(*sp.add(i));
+                *dp.add(i + 1) = f(*sp.add(i + 1));
+                *dp.add(i + 2) = f(*sp.add(i + 2));
+                *dp.add(i + 3) = f(*sp.add(i + 3));
+                *dp.add(i + 4) = f(*sp.add(i + 4));
+                *dp.add(i + 5) = f(*sp.add(i + 5));
+                *dp.add(i + 6) = f(*sp.add(i + 6));
+                *dp.add(i + 7) = f(*sp.add(i + 7));
+                *dp.add(i + 8) = f(*sp.add(i + 8));
+                *dp.add(i + 9) = f(*sp.add(i + 9));
+                *dp.add(i + 10) = f(*sp.add(i + 10));
+                *dp.add(i + 11) = f(*sp.add(i + 11));
+                *dp.add(i + 12) = f(*sp.add(i + 12));
+                *dp.add(i + 13) = f(*sp.add(i + 13));
+                *dp.add(i + 14) = f(*sp.add(i + 14));
+                *dp.add(i + 15) = f(*sp.add(i + 15));
+            }
+            i += 16;
+        }
+        while i < n {
+            unsafe {
+                *dp.add(i) = f(*sp.add(i));
+            }
+            i += 1;
+        }
+    }
+    out
+}
+
+/// In-place 16-way unrolled kernel applicator for f32 vectors
+pub fn apply_kernel_inplace_f32<F>(slice: &mut [f32], f: F)
+where
+    F: Fn(f32) -> f32 + Sync + Send + Copy,
+{
+    let n = slice.len();
+    if n >= PAR_THRESHOLD {
+        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+        slice.par_chunks_mut(chunk_size).for_each(|chunk| {
+            let len = chunk.len();
+            let p = chunk.as_mut_ptr();
+            let mut i = 0;
+            while i + 16 <= len {
+                unsafe {
+                    *p.add(i) = f(*p.add(i));
+                    *p.add(i + 1) = f(*p.add(i + 1));
+                    *p.add(i + 2) = f(*p.add(i + 2));
+                    *p.add(i + 3) = f(*p.add(i + 3));
+                    *p.add(i + 4) = f(*p.add(i + 4));
+                    *p.add(i + 5) = f(*p.add(i + 5));
+                    *p.add(i + 6) = f(*p.add(i + 6));
+                    *p.add(i + 7) = f(*p.add(i + 7));
+                    *p.add(i + 8) = f(*p.add(i + 8));
+                    *p.add(i + 9) = f(*p.add(i + 9));
+                    *p.add(i + 10) = f(*p.add(i + 10));
+                    *p.add(i + 11) = f(*p.add(i + 11));
+                    *p.add(i + 12) = f(*p.add(i + 12));
+                    *p.add(i + 13) = f(*p.add(i + 13));
+                    *p.add(i + 14) = f(*p.add(i + 14));
+                    *p.add(i + 15) = f(*p.add(i + 15));
+                }
+                i += 16;
+            }
+            while i < len {
+                unsafe {
+                    *p.add(i) = f(*p.add(i));
+                }
+                i += 1;
+            }
+        });
+    } else {
+        let p = slice.as_mut_ptr();
+        let mut i = 0;
+        while i + 16 <= n {
+            unsafe {
+                *p.add(i) = f(*p.add(i));
+                *p.add(i + 1) = f(*p.add(i + 1));
+                *p.add(i + 2) = f(*p.add(i + 2));
+                *p.add(i + 3) = f(*p.add(i + 3));
+                *p.add(i + 4) = f(*p.add(i + 4));
+                *p.add(i + 5) = f(*p.add(i + 5));
+                *p.add(i + 6) = f(*p.add(i + 6));
+                *p.add(i + 7) = f(*p.add(i + 7));
+                *p.add(i + 8) = f(*p.add(i + 8));
+                *p.add(i + 9) = f(*p.add(i + 9));
+                *p.add(i + 10) = f(*p.add(i + 10));
+                *p.add(i + 11) = f(*p.add(i + 11));
+                *p.add(i + 12) = f(*p.add(i + 12));
+                *p.add(i + 13) = f(*p.add(i + 13));
+                *p.add(i + 14) = f(*p.add(i + 14));
+                *p.add(i + 15) = f(*p.add(i + 15));
+            }
+            i += 16;
+        }
+        while i < n {
+            unsafe {
+                *p.add(i) = f(*p.add(i));
+            }
+            i += 1;
+        }
+    }
+}

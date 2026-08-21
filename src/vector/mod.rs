@@ -2,8 +2,10 @@ pub mod core;
 pub mod ops;
 pub mod complex;
 pub mod kernels;
+pub mod vector32;
 
 pub use core::{Vector, VectorIter};
+pub use vector32::Vector32;
 // pub(crate) use ops::{vector_rand, vector_randn, vector_rand_seeded};
 
 use pyo3::prelude::*;
@@ -11,7 +13,7 @@ use pyo3::prelude::*;
 /// Register the entire vector subsystem into a Python submodule.
 ///
 /// Exposes:
-///   Classes  : Vector, VectorIter
+///   Classes  : Vector, VectorIter, Vector32, Float32Vector
 ///   Constructors: zeros, ones, full, arange, linspace, rand, randn,
 ///                 rand_seeded, randn_seeded, sum_range
 ///   Math fns : sin, cos, tan, asin, acos, atan, sinh, cosh, tanh,
@@ -26,7 +28,7 @@ use pyo3::prelude::*;
 pub fn register_vector(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.setattr("__doc__", "rmath.vector — high-performance parallelized element-wise math.
 
-This module provides the `Vector` class and functional wrappers for performing 
+This module provides the `Vector` and `Vector32` classes and functional wrappers for performing 
 massively parallel mathematical operations on 1D numeric data. 
 
 Key Features:
@@ -34,16 +36,21 @@ Key Features:
        automatically use the Rayon thread pool, bypassing the Python GIL.
        Thread safety is guaranteed via Rust's Send/Sync traits.
        
-    2. Tiered Storage: 
-       - Inline: Small vectors (<32 elements) use zero-allocation stack storage.
-       - Heap: Large vectors use Arc<Vec<f64>> for efficient sharing and COW mutation.
+    2. Multi-Precision Support: 
+       - Vector (float64 double-precision)
+       - Vector32 / Float32Vector (float32 single-precision with 8-way AVX2 SIMD)
+       - Seamless bi-directional casting via `.astype()`
        
-    3. Loop Fusion: The `.lazy()` method allows bridging into `LazyPipeline` 
+    3. Tiered Storage: 
+       - Inline: Small vectors (<32/64 elements) use zero-allocation stack storage.
+       - Heap: Large vectors use Arc<Vec<T>> for efficient sharing and COW mutation.
+       
+    4. Loop Fusion: The `.lazy()` method allows bridging into `LazyPipeline` 
        for complex chains, fusing multiple maps and filters into a single pass.
 
 Usage:
     >>> import rmath.vector as rv
-    >>> v = rv.Vector([1, 2, 3])
+    >>> v = rv.Vector32([1, 2, 3])
     >>> (v * 2.0).sum()
     12.0
 ")?;
@@ -51,6 +58,8 @@ Usage:
     // --- Classes ---
     m.add_class::<Vector>()?;
     m.add_class::<VectorIter>()?;
+    m.add_class::<vector32::Vector32>()?;
+    m.add("Float32Vector", m.getattr("Vector32")?)?;
     m.add_class::<complex::ComplexVector>()?;
 
     // --- Constructors ---
