@@ -43,7 +43,7 @@ class no_grad:
         return wrapper
 
 # Import our new package-modules (for hovers/docs)
-from .vector import Vector
+from .vector import Vector, Vector32, Float32Vector
 from .array import Array
 from .array import Tensor, LazyArray
 from .scalar import Scalar
@@ -64,7 +64,8 @@ from . import diagnostics
 
 # Standard __all__ for clean exports
 __all__ = [
-    "Array", "Vector", "Scalar", "Tensor", "LazyArray", "no_grad",
+    "Array", "Vector", "Vector32", "Float32Vector",
+    "Scalar", "Tensor", "LazyArray", "no_grad",
     "is_grad_enabled", "set_grad_enabled",
     "scalar", "stats", "vector", "array", "constants",
     "geometry", "linalg", "nn", "special", "signal",

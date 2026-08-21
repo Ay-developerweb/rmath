@@ -13,3 +13,5 @@ for name in dir(_vector):
         globals()[name] = getattr(_vector, name)
         
 from .._rmath import Vector
+Vector32 = _vector.Vector32
+Float32Vector = _vector.Float32Vector

@@ -26,6 +26,8 @@ from . import signal as signal
 
 # Explicitly re-export classes for root access
 from .vector import Vector as Vector
+from .vector import Vector32 as Vector32
+from .vector import Float32Vector as Float32Vector
 from .array import Array as Array, Tensor as Tensor, LazyArray as LazyArray
 from .scalar import Scalar as Scalar
 from .calculus import Dual as Dual
@@ -40,6 +42,7 @@ def loop_range(start: int, end: int) -> 'scalar.LazyPipeline': ...
 __all__ = [
     "scalar", "stats", "vector", "array", "constants", "linalg", "calculus",
     "nn", "geometry", "special", "signal",
-    "Vector", "Array", "Tensor", "LazyArray", "Scalar", "Dual",
+    "Vector", "Vector32", "Float32Vector",
+    "Array", "Tensor", "LazyArray", "Scalar", "Dual",
     "sum", "mean", "min", "max", "loop_range"
 ]

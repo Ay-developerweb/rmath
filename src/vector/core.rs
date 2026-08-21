@@ -2019,33 +2019,50 @@ impl Vector {
         Ok(())
     }
 
-    /// Standard string representation.
+    /// Standard string representation — NumPy-style with dtype, shape, and head/tail truncation.
     pub fn __repr__(&self) -> String {
+        fn fmt_f64(x: f64) -> String {
+            if x == x.floor() && x.abs() < 1e15 {
+                format!("{:.1}", x)
+            } else {
+                // Use up to 8 significant digits, strip trailing zeros
+                let s = format!("{:.8}", x);
+                let s = s.trim_end_matches('0');
+                let s = s.trim_end_matches('.');
+                s.to_string()
+            }
+        }
         match &self.storage {
             VectorStorage::VirtualRange { start, step, count } => {
-                if *count == 0 { return "Vector([])".to_string(); }
+                if *count == 0 { return "Vector([], dtype=float64)".to_string(); }
                 let last = start + (*count as f64 - 1.0) * step;
-                format!("Vector(range({:.4}..{:.4}, step={:.4}), len={})", start, last, step, count)
+                format!("Vector(range({}..{}, step={}), shape=({},), dtype=float64)",
+                    fmt_f64(*start), fmt_f64(last), fmt_f64(*step), count)
             }
             VectorStorage::Projected { count, .. } => {
-                if *count == 0 { return "Vector([])".to_string(); }
-                if *count > 10 {
-                    let first = self.get_internal(0);
-                    let second = self.get_internal(1);
-                    let last = self.get_internal(*count - 1);
-                    format!("Vector([Projected: {:.4}, {:.4}, ..., {:.4}], len={})", first, second, last, count)
+                if *count == 0 { return "Vector([], dtype=float64)".to_string(); }
+                let n = *count;
+                if n > 8 {
+                    let head: Vec<String> = (0..4).map(|i| fmt_f64(self.get_internal(i))).collect();
+                    let tail: Vec<String> = (n-4..n).map(|i| fmt_f64(self.get_internal(i))).collect();
+                    format!("Vector([{}, ..., {}], shape=({},), dtype=float64)",
+                        head.join(", "), tail.join(", "), n)
                 } else {
-                    let vals: Vec<String> = (0..*count).map(|i| format!("{:.4}", self.get_internal(i))).collect();
-                    format!("Vector([Projected: {}])", vals.join(", "))
+                    let vals: Vec<String> = (0..n).map(|i| fmt_f64(self.get_internal(i))).collect();
+                    format!("Vector([{}], dtype=float64)", vals.join(", "))
                 }
             }
             _ => self.with_slice(|s| {
-                if s.is_empty() { return "Vector([])".to_string(); }
-                if s.len() > 10 {
-                    format!("Vector([{:.4}, {:.4}, ..., {:.4}], len={})", s[0], s[1], s[s.len() - 1], s.len())
+                let n = s.len();
+                if n == 0 { return "Vector([], dtype=float64)".to_string(); }
+                if n > 8 {
+                    let head: Vec<String> = s[..4].iter().map(|x| fmt_f64(*x)).collect();
+                    let tail: Vec<String> = s[n-4..].iter().map(|x| fmt_f64(*x)).collect();
+                    format!("Vector([{}, ..., {}], shape=({},), dtype=float64)",
+                        head.join(", "), tail.join(", "), n)
                 } else {
-                    let vals: Vec<String> = s.iter().map(|x| format!("{:.4}", x)).collect();
-                    format!("Vector([{}])", vals.join(", "))
+                    let vals: Vec<String> = s.iter().map(|x| fmt_f64(*x)).collect();
+                    format!("Vector([{}], dtype=float64)", vals.join(", "))
                 }
             }),
         }
@@ -2178,8 +2195,13 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b));
         }
+        if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
+            let this = self.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, or Vector32",
         ))
     }
 
@@ -2203,8 +2225,13 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b));
         }
+        if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
+            let this = self.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, or Vector32",
         ))
     }
 
@@ -2219,8 +2246,13 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b));
         }
+        if let Ok(v32) = lhs.extract::<PyRef<super::vector32::Vector32>>() {
+            let this = self.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, or Vector32",
         ))
     }
 
@@ -2239,8 +2271,13 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b));
         }
+        if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
+            let this = self.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, or Vector32",
         ))
     }
 
@@ -2272,8 +2309,13 @@ impl Vector {
             // elementwise: 0-divisors produce INFINITY (documented IEEE behaviour)
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b));
         }
+        if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
+            let this = self.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, or Vector32",
         ))
     }
 
@@ -2288,8 +2330,13 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b));
         }
+        if let Ok(v32) = lhs.extract::<PyRef<super::vector32::Vector32>>() {
+            let this = self.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, or Vector32",
         ))
     }
 
@@ -2457,7 +2504,13 @@ impl Vector {
             drop(slf_mut);
             return Ok(slf.clone());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+        if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+            let other_f64 = v32.to_f64();
+            slf_mut.add_assign_vec(&other_f64)?;
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, or Vector32"))
     }
 
     pub fn sub_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
@@ -2472,7 +2525,13 @@ impl Vector {
             drop(slf_mut);
             return Ok(slf.clone());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+        if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+            let other_f64 = v32.to_f64();
+            slf_mut.sub_assign_vec(&other_f64)?;
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, or Vector32"))
     }
 
     pub fn mul_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
@@ -2487,7 +2546,13 @@ impl Vector {
             drop(slf_mut);
             return Ok(slf.clone());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+        if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+            let other_f64 = v32.to_f64();
+            slf_mut.mul_assign_vec(&other_f64)?;
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, or Vector32"))
     }
 
     pub fn div_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
@@ -2505,7 +2570,13 @@ impl Vector {
             drop(slf_mut);
             return Ok(slf.clone());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+        if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+            let other_f64 = v32.to_f64();
+            slf_mut.div_assign_vec(&other_f64)?;
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, or Vector32"))
     }
 
     pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
