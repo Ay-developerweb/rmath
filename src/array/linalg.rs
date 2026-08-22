@@ -90,13 +90,13 @@ impl Array {
     pub fn trace(&self) -> PyResult<f64> {
         self.assert_square("trace")?;
         let n = self.nrows();
-        let d = self.data();
+        let d = self.to_vec_f64();
         Ok((0..n).map(|i| d[i*n+i]).sum())
     }
 
     // ... other methods kept same for compatibility ...
     pub fn norm_frobenius(&self) -> f64 {
-        self.data().iter().map(|x| x * x).sum::<f64>().sqrt()
+        self.to_vec_f64().iter().map(|x| x * x).sum::<f64>().sqrt()
     }
 
     /// Compute the QR decomposition of the matrix.
@@ -131,23 +131,41 @@ impl Array {
     pub fn gram_matrix(&self) -> Self {
         let r = self.nrows();
         let c = self.ncols();
-        let mut out = vec![0.0; c * c];
-        let d = self.storage_slice();
-        let offset = self.offset;
-        let rs = self.strides[0];
-        let cs = self.strides[1];
-        
-        unsafe {
-            matrixmultiply::dgemm(
-                c, r, c,
-                1.0,
-                d[offset..].as_ptr(), cs, rs, // Transposed strides
-                d[offset..].as_ptr(), rs, cs, // Original strides
-                0.0,
-                out.as_mut_ptr(), c as isize, 1,
-            );
+        if self.is_f32() {
+            let mut out = vec![0.0f32; c * c];
+            let d = self.to_vec_f32();
+            let rs = self.strides[0];
+            let cs = self.strides[1];
+            
+            unsafe {
+                matrixmultiply::sgemm(
+                    c, r, c,
+                    1.0,
+                    d.as_ptr(), cs, rs,
+                    d.as_ptr(), rs, cs,
+                    0.0,
+                    out.as_mut_ptr(), c as isize, 1,
+                );
+            }
+            Self::from_flat_f32(out, vec![c, c])
+        } else {
+            let mut out = vec![0.0; c * c];
+            let d = self.to_vec_f64();
+            let rs = self.strides[0];
+            let cs = self.strides[1];
+            
+            unsafe {
+                matrixmultiply::dgemm(
+                    c, r, c,
+                    1.0,
+                    d.as_ptr(), cs, rs,
+                    d.as_ptr(), rs, cs,
+                    0.0,
+                    out.as_mut_ptr(), c as isize, 1,
+                );
+            }
+            Self::from_flat(out, vec![c, c])
         }
-        Self::from_flat(out, vec![c, c])
     }
 
     pub fn covariance(&self, py: Python<'_>) -> PyResult<Self> {
@@ -272,7 +290,7 @@ impl Array {
             Ok(_) => {
                 let n = self.nrows();
                 let mut l = Mat::<f64>::zeros(n, n);
-                let d = self.data();
+                let d = self.to_vec_f64();
                 for i in 0..n {
                     for j in 0..=i {
                         let mut sum = d[i * n + j];
@@ -283,7 +301,12 @@ impl Array {
                         } else { l[(i, j)] = sum / l[(j, j)]; }
                     }
                 }
-                Ok(Self::from_mat(l))
+                let res = Self::from_mat(l);
+                if self.is_f32() {
+                    res.astype("float32")
+                } else {
+                    Ok(res)
+                }
             }
             Err(_) => Err(pyo3::exceptions::PyValueError::new_err("Not PD"))
         }

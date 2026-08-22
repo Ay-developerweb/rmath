@@ -41,24 +41,49 @@ impl SGD {
             let grad_opt = param.grad();
             if let Some(grad) = grad_opt {
                 let mut p_lock = param.data_ptr.write().unwrap();
-                let p_data = p_lock.storage_slice_mut();
-                let g_data = grad.data(); // Contiguous copy if needed
-                
-                if momentum > 0.0 {
-                    if self.velocities[i].is_none() {
-                        self.velocities[i] = Some(Array::zeros_internal(&grad.shape));
-                    }
-                    let v_arr = self.velocities[i].as_mut().unwrap();
-                    let v_data = v_arr.storage_slice_mut();
+                let is_f32 = p_lock.is_f32();
+                if is_f32 {
+                    let g_data = grad.to_vec_f32();
+                    let p_data = p_lock.storage_slice_mut_f32();
+                    let lr_f32 = lr as f32;
+                    let mom_f32 = momentum as f32;
 
-                    p_data.par_iter_mut().zip(v_data.par_iter_mut()).zip(g_data.par_iter()).for_each(|((p, v), &g)| {
-                        *v = momentum * (*v) + lr * g;
-                        *p -= *v;
-                    });
+                    if momentum > 0.0 {
+                        if self.velocities[i].is_none() {
+                            self.velocities[i] = Some(Array::zeros_internal_f32(&grad.shape));
+                        }
+                        let v_arr = self.velocities[i].as_mut().unwrap();
+                        let v_data = v_arr.storage_slice_mut_f32();
+
+                        p_data.par_iter_mut().zip(v_data.par_iter_mut()).zip(g_data.par_iter()).for_each(|((p, v), &g)| {
+                            *v = mom_f32 * (*v) + lr_f32 * g;
+                            *p -= *v;
+                        });
+                    } else {
+                        p_data.par_iter_mut().zip(g_data.par_iter()).for_each(|(p, &g)| {
+                            *p -= lr_f32 * g;
+                        });
+                    }
                 } else {
-                    p_data.par_iter_mut().zip(g_data.par_iter()).for_each(|(p, &g)| {
-                        *p -= lr * g;
-                    });
+                    let g_data = grad.to_vec_f64();
+                    let p_data = p_lock.storage_slice_mut();
+
+                    if momentum > 0.0 {
+                        if self.velocities[i].is_none() {
+                            self.velocities[i] = Some(Array::zeros_internal(&grad.shape));
+                        }
+                        let v_arr = self.velocities[i].as_mut().unwrap();
+                        let v_data = v_arr.storage_slice_mut();
+
+                        p_data.par_iter_mut().zip(v_data.par_iter_mut()).zip(g_data.par_iter()).for_each(|((p, v), &g)| {
+                            *v = momentum * (*v) + lr * g;
+                            *p -= *v;
+                        });
+                    } else {
+                        p_data.par_iter_mut().zip(g_data.par_iter()).for_each(|(p, &g)| {
+                            *p -= lr * g;
+                        });
+                    }
                 }
             }
         }
@@ -96,8 +121,22 @@ impl Adam {
     #[new]
     #[pyo3(signature = (params, lr=0.001, beta1=0.9, beta2=0.999, eps=1e-8))]
     pub fn new(params: Vec<Tensor>, lr: f64, beta1: f64, beta2: f64, eps: f64) -> Self {
-        let m = params.iter().map(|p| Array::zeros_internal(&p.data().shape())).collect();
-        let v = params.iter().map(|p| Array::zeros_internal(&p.data().shape())).collect();
+        let m = params.iter().map(|p| {
+            let d = p.data();
+            if d.is_f32() {
+                Array::zeros_internal_f32(&d.shape)
+            } else {
+                Array::zeros_internal(&d.shape)
+            }
+        }).collect();
+        let v = params.iter().map(|p| {
+            let d = p.data();
+            if d.is_f32() {
+                Array::zeros_internal_f32(&d.shape)
+            } else {
+                Array::zeros_internal(&d.shape)
+            }
+        }).collect();
         Adam { params, lr, beta1, beta2, eps, m, v, t: 0 }
     }
 
@@ -119,25 +158,44 @@ impl Adam {
             let grad_opt = param.grad();
             if let Some(grad) = grad_opt {
                 let mut p_lock = param.data_ptr.write().unwrap();
-                let p_data = p_lock.storage_slice_mut();
-                let g_data = grad.data();
-                
-                let m_data = self.m[i].storage_slice_mut();
-                let v_data = self.v[i].storage_slice_mut();
+                let is_f32 = p_lock.is_f32();
+                if is_f32 {
+                    let g_data = grad.to_vec_f32();
+                    let p_data = p_lock.storage_slice_mut_f32();
+                    let m_data = self.m[i].storage_slice_mut_f32();
+                    let v_data = self.v[i].storage_slice_mut_f32();
 
-                // ONE PASS FUSION: m, v, and param update in one loop
-                p_data.par_iter_mut()
-                    .zip(m_data.par_iter_mut())
-                    .zip(v_data.par_iter_mut())
-                    .zip(g_data.par_iter())
-                    .for_each(|(((p, m), v), &g)| {
-                        // m = beta1 * m + (1 - beta1) * g
-                        *m = beta1 * (*m) + (1.0 - beta1) * g;
-                        // v = beta2 * v + (1 - beta2) * g^2
-                        *v = beta2 * (*v) + (1.0 - beta2) * g * g;
-                        // p = p - lr_t * m / (sqrt(v) + eps)
-                        *p -= lr_t * (*m) / ((*v).sqrt() + eps);
-                    });
+                    let b1 = beta1 as f32;
+                    let b2 = beta2 as f32;
+                    let ep = eps as f32;
+                    let lt = lr_t as f32;
+
+                    p_data.par_iter_mut()
+                        .zip(m_data.par_iter_mut())
+                        .zip(v_data.par_iter_mut())
+                        .zip(g_data.par_iter())
+                        .for_each(|(((p, m), v), &g)| {
+                            *m = b1 * (*m) + (1.0 - b1) * g;
+                            *v = b2 * (*v) + (1.0 - b2) * g * g;
+                            *p -= lt * (*m) / ((*v).sqrt() + ep);
+                        });
+                } else {
+                    let g_data = grad.to_vec_f64();
+                    let p_data = p_lock.storage_slice_mut();
+                    let m_data = self.m[i].storage_slice_mut();
+                    let v_data = self.v[i].storage_slice_mut();
+
+                    // ONE PASS FUSION: m, v, and param update in one loop
+                    p_data.par_iter_mut()
+                        .zip(m_data.par_iter_mut())
+                        .zip(v_data.par_iter_mut())
+                        .zip(g_data.par_iter())
+                        .for_each(|(((p, m), v), &g)| {
+                            *m = beta1 * (*m) + (1.0 - beta1) * g;
+                            *v = beta2 * (*v) + (1.0 - beta2) * g * g;
+                            *p -= lr_t * (*m) / ((*v).sqrt() + eps);
+                        });
+                }
             }
         }
         Ok(())

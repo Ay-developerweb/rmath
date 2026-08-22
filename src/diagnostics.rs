@@ -7,7 +7,10 @@ pub fn profile(py: Python<'_>, arr: &Array) -> PyResult<PyObject> {
     let storage_tier = match &arr.storage {
         ArrayStorage::Inline(_, _) => "inline",
         ArrayStorage::Heap(_) => "heap",
+        ArrayStorage::InlineF32(_, _) => "inline_f32",
+        ArrayStorage::HeapF32(_) => "heap_f32",
     };
+    let elem_bytes = if arr.is_f32() { 4usize } else { 8usize };
     let dict = pyo3::types::PyDict::new(py);
     dict.set_item("shape", arr.shape.clone())?;
     dict.set_item("ndim", arr.ndim())?;
@@ -15,7 +18,7 @@ pub fn profile(py: Python<'_>, arr: &Array) -> PyResult<PyObject> {
     dict.set_item("dtype", arr.dtype.clone())?;
     dict.set_item("is_contiguous", arr.is_contiguous())?;
     dict.set_item("storage_tier", storage_tier)?;
-    dict.set_item("memory_bytes", arr.len() * 8)?;
+    dict.set_item("memory_bytes", arr.len() * elem_bytes)?;
     Ok(dict.into_any().unbind())
 }
 

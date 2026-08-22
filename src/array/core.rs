@@ -8,27 +8,44 @@ use rayon::prelude::*;
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-pub const INLINE_MAX: usize = 32; // Zero-alloc threshold (32 * 8 bytes = 256 bytes)
+pub const INLINE_MAX: usize = 32; // Zero-alloc threshold for f64 (32 * 8 bytes = 256 bytes)
+pub const INLINE_MAX_F32: usize = 64; // Zero-alloc threshold for f32 (64 * 4 bytes = 256 bytes)
 pub const PAR_THRESHOLD: usize = 8_192; // Rayon crossover — unified with Vector
 
 // ─── Storage ────────────────────────────────────────────────────────────────
 
-/// High-performance storage with three-tier access:
-/// 1. Inline: Fixed stack array (32 elements) for zero-allocation hotspots.
-/// 2. Heap: Arc-backed flat Vec<f64> for shared ownership and GB-scale data.
-/// 3. Mmap: (Future) for out-of-core computation.
+/// High-performance storage with multi-precision access:
+/// 1. Inline / InlineF32: Fixed stack array (256 bytes) for zero-allocation hotspots.
+/// 2. Heap / HeapF32: Arc-backed flat Vec for shared ownership and GB-scale data.
 #[derive(Clone, Debug)]
 pub enum ArrayStorage {
     Inline([f64; INLINE_MAX], usize),
     Heap(std::sync::Arc<Vec<f64>>),
+    InlineF32([f32; INLINE_MAX_F32], usize),
+    HeapF32(std::sync::Arc<Vec<f32>>),
 }
 
 impl ArrayStorage {
+    #[inline]
+    pub fn is_f32(&self) -> bool {
+        matches!(self, ArrayStorage::InlineF32(_, _) | ArrayStorage::HeapF32(_))
+    }
+
     #[inline]
     pub fn as_slice(&self) -> &[f64] {
         match self {
             ArrayStorage::Inline(d, n) => &d[..*n],
             ArrayStorage::Heap(v) => v.as_slice(),
+            _ => panic!("Attempted to access float32 ArrayStorage with as_slice() (f64). Use as_slice_f32()."),
+        }
+    }
+
+    #[inline]
+    pub fn as_slice_f32(&self) -> &[f32] {
+        match self {
+            ArrayStorage::InlineF32(d, n) => &d[..*n],
+            ArrayStorage::HeapF32(v) => v.as_slice(),
+            _ => panic!("Attempted to access float64 ArrayStorage with as_slice_f32(). Use as_slice()."),
         }
     }
 
@@ -43,10 +60,23 @@ impl ArrayStorage {
         }
     }
 
+    pub fn from_vec_f32(v: Vec<f32>) -> Self {
+        let n = v.len();
+        if n <= INLINE_MAX_F32 {
+            let mut data = [0.0f32; INLINE_MAX_F32];
+            data[..n].copy_from_slice(&v);
+            ArrayStorage::InlineF32(data, n)
+        } else {
+            ArrayStorage::HeapF32(std::sync::Arc::new(v))
+        }
+    }
+
     pub fn is_writeable(&self) -> bool {
         match self {
             ArrayStorage::Inline(_, _) => true,
             ArrayStorage::Heap(_) => true,
+            ArrayStorage::InlineF32(_, _) => true,
+            ArrayStorage::HeapF32(_) => true,
         }
     }
 }
@@ -131,11 +161,32 @@ impl Array {
         }
     }
 
+    pub fn from_flat_f32(data: Vec<f32>, shape: Vec<usize>) -> Self {
+        let strides = Self::compute_strides(&shape);
+        Array {
+            storage: ArrayStorage::from_vec_f32(data),
+            shape,
+            strides,
+            offset: 0,
+            dtype: "float32".to_string(),
+        }
+    }
+
+    #[inline]
+    pub fn is_f32(&self) -> bool {
+        self.dtype == "float32" || self.storage.is_f32()
+    }
+
     #[inline]
     /// Access the underlying raw storage slice.
     /// WARNING: This ignores strides and offset. Use only for contiguous IO or copying.
     pub fn storage_slice(&self) -> &[f64] {
         self.storage.as_slice()
+    }
+
+    #[inline]
+    pub fn storage_slice_f32(&self) -> &[f32] {
+        self.storage.as_slice_f32()
     }
 
     /// Returns a flat slice of the data if the array is contiguous.
@@ -144,7 +195,48 @@ impl Array {
         if !self.is_contiguous() {
             panic!("Attempted to access non-contiguous Array as a flat slice. Call .to_contiguous() first.");
         }
-        &self.storage_slice()[self.offset..self.offset + self.len()]
+        match &self.storage {
+            ArrayStorage::Inline(d, n) => &d[self.offset..self.offset + self.len().min(*n)],
+            ArrayStorage::Heap(v) => &v[self.offset..self.offset + self.len()],
+            _ => panic!("Attempted to access float32 Array with data() (f64). Call .to_f64() or .data_f32()."),
+        }
+    }
+
+    pub fn data_f32(&self) -> &[f32] {
+        if !self.is_contiguous() {
+            panic!("Attempted to access non-contiguous Array as a flat slice. Call .to_contiguous() first.");
+        }
+        match &self.storage {
+            ArrayStorage::InlineF32(d, n) => &d[self.offset..self.offset + self.len().min(*n)],
+            ArrayStorage::HeapF32(v) => &v[self.offset..self.offset + self.len()],
+            _ => panic!("Attempted to access float64 Array with data_f32(). Call .to_f32() or .data()."),
+        }
+    }
+
+    pub fn to_vec_f64(&self) -> Vec<f64> {
+        if self.is_contiguous() {
+            if self.is_f32() {
+                self.data_f32().iter().map(|&x| x as f64).collect()
+            } else {
+                self.data().to_vec()
+            }
+        } else {
+            let contig = self.to_contiguous();
+            contig.to_vec_f64()
+        }
+    }
+
+    pub fn to_vec_f32(&self) -> Vec<f32> {
+        if self.is_contiguous() {
+            if self.is_f32() {
+                self.data_f32().to_vec()
+            } else {
+                self.data().iter().map(|&x| x as f32).collect()
+            }
+        } else {
+            let contig = self.to_contiguous();
+            contig.to_vec_f32()
+        }
     }
 
     #[inline]
@@ -170,12 +262,46 @@ impl Array {
     /// Get element at multi-index
     #[inline]
     pub fn get(&self, idx: &[usize]) -> f64 {
-        self.storage_slice()[self.flat_index(idx)]
+        match &self.storage {
+            ArrayStorage::Inline(d, _) => d[self.flat_index(idx)],
+            ArrayStorage::Heap(v) => v[self.flat_index(idx)],
+            ArrayStorage::InlineF32(d, _) => d[self.flat_index(idx)] as f64,
+            ArrayStorage::HeapF32(v) => v[self.flat_index(idx)] as f64,
+        }
+    }
+
+    #[inline]
+    pub fn get_f32(&self, idx: &[usize]) -> f32 {
+        match &self.storage {
+            ArrayStorage::InlineF32(d, _) => d[self.flat_index(idx)],
+            ArrayStorage::HeapF32(v) => v[self.flat_index(idx)],
+            ArrayStorage::Inline(d, _) => d[self.flat_index(idx)] as f32,
+            ArrayStorage::Heap(v) => v[self.flat_index(idx)] as f32,
+        }
+    }
+
+    #[inline]
+    pub fn get_f64_flat(&self, flat_idx: usize) -> f64 {
+        match &self.storage {
+            ArrayStorage::Inline(d, _) => d[flat_idx],
+            ArrayStorage::Heap(v) => v[flat_idx],
+            ArrayStorage::InlineF32(d, _) => d[flat_idx] as f64,
+            ArrayStorage::HeapF32(v) => v[flat_idx] as f64,
+        }
+    }
+
+    #[inline]
+    pub fn get_f32_flat(&self, flat_idx: usize) -> f32 {
+        match &self.storage {
+            ArrayStorage::InlineF32(d, _) => d[flat_idx],
+            ArrayStorage::HeapF32(v) => v[flat_idx],
+            ArrayStorage::Inline(d, _) => d[flat_idx] as f32,
+            ArrayStorage::Heap(v) => v[flat_idx] as f32,
+        }
     }
 
     pub fn to_mat(&self) -> Mat<f64> {
         let (r, c) = (self.nrows(), self.ncols());
-        // For efficiency, check if we're dealing with a 2D-friendly view
         if self.ndim() == 2 {
             Mat::from_fn(r, c, |i, j| self.get(&[i, j]))
         } else {
@@ -187,13 +313,33 @@ impl Array {
         let r = m.nrows();
         let c = m.ncols();
         let mut data = vec![0.0; r * c];
-        // Copy out in row-major order: faer is col-major in storage, but we can iterate rows
         for i in 0..r {
             for j in 0..c {
                 data[i * c + j] = m[(i, j)];
             }
         }
         Self::from_flat(data, vec![r, c])
+    }
+
+    pub fn to_mat_f32(&self) -> Mat<f32> {
+        let (r, c) = (self.nrows(), self.ncols());
+        if self.ndim() == 2 {
+            Mat::from_fn(r, c, |i, j| self.get_f32(&[i, j]))
+        } else {
+            panic!("to_mat_f32 only supported for 2D arrays");
+        }
+    }
+
+    pub fn from_mat_f32(m: Mat<f32>) -> Self {
+        let r = m.nrows();
+        let c = m.ncols();
+        let mut data = vec![0.0_f32; r * c];
+        for i in 0..r {
+            for j in 0..c {
+                data[i * c + j] = m[(i, j)];
+            }
+        }
+        Self::from_flat_f32(data, vec![r, c])
     }
 
     /// Sum array elements down to `target_shape` (for autograd gradient broadcasting reduction).
@@ -203,51 +349,77 @@ impl Array {
         }
         
         let contig = self.to_contiguous();
-        let src_data = contig.data();
-        let src_shape = &self.shape;
-        
         let target_len: usize = target_shape.iter().product();
         if target_len == 0 {
-            return Array::zeros_internal(target_shape);
+            return if contig.is_f32() {
+                Array::zeros_internal_f32(target_shape)
+            } else {
+                Array::zeros_internal(target_shape)
+            };
         }
 
+        let src_shape = &self.shape;
         let mut padded_target = vec![1usize; src_shape.len()];
         let offset = src_shape.len().saturating_sub(target_shape.len());
         for i in 0..target_shape.len() {
             padded_target[offset + i] = target_shape[i];
         }
         
-        let mut res_flat = vec![0.0f64; target_len];
         let target_strides = Array::compute_strides(target_shape);
-        
         let ndim = src_shape.len();
         let mut idx = vec![0usize; ndim];
-        let total_src = src_data.len();
-        
-        for elem_i in 0..total_src {
-            let val = src_data[elem_i];
+
+        if contig.is_f32() {
+            let src_data = contig.data_f32();
+            let mut res_flat = vec![0.0_f32; target_len];
+            let total_src = src_data.len();
             
-            let mut target_flat_idx = 0usize;
-            for d in 0..ndim {
-                let target_dim = padded_target[d];
-                let target_pos = if target_dim == 1 { 0 } else { idx[d] };
-                if d >= offset {
-                    target_flat_idx += target_pos * (target_strides[d - offset] as usize);
+            for elem_i in 0..total_src {
+                let val = src_data[elem_i];
+                let mut target_flat_idx = 0usize;
+                for d in 0..ndim {
+                    let target_dim = padded_target[d];
+                    let target_pos = if target_dim == 1 { 0 } else { idx[d] };
+                    if d >= offset {
+                        target_flat_idx += target_pos * (target_strides[d - offset] as usize);
+                    }
+                }
+                res_flat[target_flat_idx] += val;
+                for d in (0..ndim).rev() {
+                    idx[d] += 1;
+                    if idx[d] < src_shape[d] {
+                        break;
+                    }
+                    idx[d] = 0;
                 }
             }
+            Array::from_flat_f32(res_flat, target_shape.to_vec())
+        } else {
+            let src_data = contig.data();
+            let mut res_flat = vec![0.0_f64; target_len];
+            let total_src = src_data.len();
             
-            res_flat[target_flat_idx] += val;
-            
-            for d in (0..ndim).rev() {
-                idx[d] += 1;
-                if idx[d] < src_shape[d] {
-                    break;
+            for elem_i in 0..total_src {
+                let val = src_data[elem_i];
+                let mut target_flat_idx = 0usize;
+                for d in 0..ndim {
+                    let target_dim = padded_target[d];
+                    let target_pos = if target_dim == 1 { 0 } else { idx[d] };
+                    if d >= offset {
+                        target_flat_idx += target_pos * (target_strides[d - offset] as usize);
+                    }
                 }
-                idx[d] = 0;
+                res_flat[target_flat_idx] += val;
+                for d in (0..ndim).rev() {
+                    idx[d] += 1;
+                    if idx[d] < src_shape[d] {
+                        break;
+                    }
+                    idx[d] = 0;
+                }
             }
+            Array::from_flat(res_flat, target_shape.to_vec())
         }
-        
-        Array::from_flat(res_flat, target_shape.to_vec())
     }
 
     /// Mutable data — only when storage is uniquely owned (Heap with refcount=1)
@@ -255,23 +427,45 @@ impl Array {
         match &mut self.storage {
             ArrayStorage::Inline(d, n) => Some(&mut d[..*n]),
             ArrayStorage::Heap(arc) => std::sync::Arc::get_mut(arc).map(|v| v.as_mut_slice()),
+            _ => None,
+        }
+    }
+
+    pub fn data_mut_f32(&mut self) -> Option<&mut [f32]> {
+        match &mut self.storage {
+            ArrayStorage::InlineF32(d, n) => Some(&mut d[..*n]),
+            ArrayStorage::HeapF32(arc) => std::sync::Arc::get_mut(arc).map(|v| v.as_mut_slice()),
+            _ => None,
         }
     }
 
     /// Ensure we own the data (copy-on-write)
     pub fn make_owned(&mut self) {
-        if let ArrayStorage::Heap(arc) = &self.storage {
-            if std::sync::Arc::strong_count(arc) > 1 {
-                let v = arc.as_ref().clone();
-                self.storage = ArrayStorage::Heap(std::sync::Arc::new(v));
+        match &self.storage {
+            ArrayStorage::Heap(arc) => {
+                if std::sync::Arc::strong_count(arc) > 1 {
+                    let v = arc.as_ref().clone();
+                    self.storage = ArrayStorage::Heap(std::sync::Arc::new(v));
+                }
             }
+            ArrayStorage::HeapF32(arc) => {
+                if std::sync::Arc::strong_count(arc) > 1 {
+                    let v = arc.as_ref().clone();
+                    self.storage = ArrayStorage::HeapF32(std::sync::Arc::new(v));
+                }
+            }
+            _ => {}
         }
     }
     
     /// In-place addition: self += other (handles broadcasting)
     pub fn add_assign_array(&mut self, other: &Array) -> PyResult<()> {
+        if self.is_f32() || other.is_f32() {
+            let res = self.add_array(other)?;
+            *self = res;
+            return Ok(());
+        }
         if self.shape == other.shape {
-            // Fast path: same shape, no broadcasting needed
             self.make_owned();
             let n = self.len();
             let self_data = self.storage_slice_mut();
@@ -290,7 +484,6 @@ impl Array {
             }
             Ok(())
         } else {
-            // Slow path: broadcasting needed.
             let res = self.add_array(other)?;
             *self = res;
             Ok(())
@@ -299,6 +492,11 @@ impl Array {
 
     /// In-place subtraction: self -= other (handles broadcasting)
     pub fn sub_assign_array(&mut self, other: &Array) -> PyResult<()> {
+        if self.is_f32() || other.is_f32() {
+            let res = self.sub_array(other)?;
+            *self = res;
+            return Ok(());
+        }
         if self.shape == other.shape {
             self.make_owned();
             let n = self.len();
@@ -326,6 +524,11 @@ impl Array {
 
     /// In-place multiplication: self *= other (handles broadcasting)
     pub fn mul_assign_array(&mut self, other: &Array) -> PyResult<()> {
+        if self.is_f32() || other.is_f32() {
+            let res = self.mul_array_elementwise(other)?;
+            *self = res;
+            return Ok(());
+        }
         if self.shape == other.shape {
             self.make_owned();
             let n = self.len();
@@ -353,6 +556,11 @@ impl Array {
 
     /// In-place division: self /= other (handles broadcasting)
     pub fn div_assign_array(&mut self, other: &Array) -> PyResult<()> {
+        if self.is_f32() || other.is_f32() {
+            let res = self.div_array_elementwise(other)?;
+            *self = res;
+            return Ok(());
+        }
         if self.shape == other.shape {
             self.make_owned();
             let n = self.len();
@@ -384,23 +592,62 @@ impl Array {
         match &mut self.storage {
             ArrayStorage::Inline(d, n) => &mut d[..*n],
             ArrayStorage::Heap(arc) => std::sync::Arc::get_mut(arc).unwrap().as_mut_slice(),
+            _ => panic!("Attempted to access float32 ArrayStorage with storage_slice_mut() (f64)."),
+        }
+    }
+
+    pub fn storage_slice_mut_f32(&mut self) -> &mut [f32] {
+        self.make_owned();
+        match &mut self.storage {
+            ArrayStorage::InlineF32(d, n) => &mut d[..*n],
+            ArrayStorage::HeapF32(arc) => std::sync::Arc::get_mut(arc).unwrap().as_mut_slice(),
+            _ => panic!("Attempted to access float64 ArrayStorage with storage_slice_mut_f32()."),
         }
     }
 
     pub fn map_elements<F: Fn(f64) -> f64 + Sync + Send>(&self, f: F) -> Self {
         let contig = self.to_contiguous();
-        let sd = contig.storage_slice(); // Safe bypass! We know contig is offset 0 and perfectly ordered
-        let data: Vec<f64> = if contig.len() >= PAR_THRESHOLD {
-            sd[..contig.len()].par_iter().map(|&x| f(x)).collect()
+        if contig.is_f32() {
+            let sd = contig.data_f32();
+            let data: Vec<f32> = if contig.len() >= PAR_THRESHOLD {
+                sd.par_iter().map(|&x| f(x as f64) as f32).collect()
+            } else {
+                sd.iter().map(|&x| f(x as f64) as f32).collect()
+            };
+            Self::from_flat_f32(data, self.shape.clone())
         } else {
-            sd[..contig.len()].iter().map(|&x| f(x)).collect()
-        };
-        Self::from_flat(data, self.shape.clone())
+            let sd = contig.data();
+            let data: Vec<f64> = if contig.len() >= PAR_THRESHOLD {
+                sd.par_iter().map(|&x| f(x)).collect()
+            } else {
+                sd.iter().map(|&x| f(x)).collect()
+            };
+            Self::from_flat(data, self.shape.clone())
+        }
+    }
+
+    pub fn map_elements_f32<F: Fn(f32) -> f32 + Sync + Send>(&self, f: F) -> Self {
+        let contig = self.to_contiguous();
+        if contig.is_f32() {
+            let sd = contig.data_f32();
+            let data: Vec<f32> = if contig.len() >= PAR_THRESHOLD {
+                sd.par_iter().map(|&x| f(x)).collect()
+            } else {
+                sd.iter().map(|&x| f(x)).collect()
+            };
+            Self::from_flat_f32(data, self.shape.clone())
+        } else {
+            let sd = contig.data();
+            let data: Vec<f64> = if contig.len() >= PAR_THRESHOLD {
+                sd.par_iter().map(|&x| f(x as f32) as f64).collect()
+            } else {
+                sd.iter().map(|&x| f(x as f32) as f64).collect()
+            };
+            Self::from_flat(data, self.shape.clone())
+        }
     }
 
     /// Transpose the array (Zero-Copy View).
-    ///
-    /// This is an O(1) operation that simply swaps strides and shape metadata.
     pub fn transpose_internal(&self) -> Self {
         let nd = self.ndim();
         if nd < 2 {
@@ -431,45 +678,94 @@ impl Array {
     /// Ensure the array is contiguous, copying if necessary.
     pub fn to_contiguous(&self) -> Self {
         if self.is_contiguous() {
-            return self.clone();
+            if self.offset == 0 {
+                let matches_len = match &self.storage {
+                    ArrayStorage::Inline(_, n) => *n == self.len(),
+                    ArrayStorage::Heap(v) => v.len() == self.len(),
+                    ArrayStorage::InlineF32(_, n) => *n == self.len(),
+                    ArrayStorage::HeapF32(v) => v.len() == self.len(),
+                };
+                if matches_len {
+                    return self.clone();
+                }
+            }
+            if self.is_f32() {
+                return Self::from_flat_f32(self.data_f32().to_vec(), self.shape.clone());
+            } else {
+                return Self::from_flat(self.data().to_vec(), self.shape.clone());
+            }
         }
 
         let n = self.len();
-        let mut data = vec![0.0; n];
+        if self.is_f32() {
+            let mut data = vec![0.0_f32; n];
+            if self.ndim() == 2 {
+                let r = self.shape[0];
+                let c = self.shape[1];
+                let rs = self.strides[0];
+                let cs = self.strides[1];
+                let slice = match &self.storage {
+                    ArrayStorage::InlineF32(d, n) => &d[..*n],
+                    ArrayStorage::HeapF32(v) => v.as_slice(),
+                    _ => unreachable!(),
+                };
+                let offset = self.offset;
 
-        // Fast path: if the array is 2D, we can use a nested loop which is much faster than
-        // a general N-D walker.
-        if self.ndim() == 2 {
-            let r = self.shape[0];
-            let c = self.shape[1];
-            let rs = self.strides[0];
-            let cs = self.strides[1];
-            let slice = self.storage_slice();
-            let offset = self.offset;
-
-            for i in 0..r {
-                let row_offset = offset as isize + i as isize * rs;
-                for j in 0..c {
-                    data[i * c + j] = slice[(row_offset + j as isize * cs) as usize];
-                }
-            }
-        } else {
-            // General N-D fallback (still better than the recursive version by using a flat buffer for indices)
-            let mut idx = vec![0; self.ndim()];
-            for i in 0..n {
-                data[i] = self.get(&idx);
-                // Advance multi-index
-                for d in (0..self.ndim()).rev() {
-                    idx[d] += 1;
-                    if idx[d] < self.shape[d] {
-                        break;
+                for i in 0..r {
+                    let row_offset = offset as isize + i as isize * rs;
+                    for j in 0..c {
+                        data[i * c + j] = slice[(row_offset + j as isize * cs) as usize];
                     }
-                    idx[d] = 0;
+                }
+            } else {
+                let mut idx = vec![0; self.ndim()];
+                for i in 0..n {
+                    data[i] = self.get_f32(&idx);
+                    for d in (0..self.ndim()).rev() {
+                        idx[d] += 1;
+                        if idx[d] < self.shape[d] {
+                            break;
+                        }
+                        idx[d] = 0;
+                    }
                 }
             }
-        }
+            Self::from_flat_f32(data, self.shape.clone())
+        } else {
+            let mut data = vec![0.0_f64; n];
+            if self.ndim() == 2 {
+                let r = self.shape[0];
+                let c = self.shape[1];
+                let rs = self.strides[0];
+                let cs = self.strides[1];
+                let slice = match &self.storage {
+                    ArrayStorage::Inline(d, n) => &d[..*n],
+                    ArrayStorage::Heap(v) => v.as_slice(),
+                    _ => unreachable!(),
+                };
+                let offset = self.offset;
 
-        Self::from_flat(data, self.shape.clone())
+                for i in 0..r {
+                    let row_offset = offset as isize + i as isize * rs;
+                    for j in 0..c {
+                        data[i * c + j] = slice[(row_offset + j as isize * cs) as usize];
+                    }
+                }
+            } else {
+                let mut idx = vec![0; self.ndim()];
+                for i in 0..n {
+                    data[i] = self.get(&idx);
+                    for d in (0..self.ndim()).rev() {
+                        idx[d] += 1;
+                        if idx[d] < self.shape[d] {
+                            break;
+                        }
+                        idx[d] = 0;
+                    }
+                }
+            }
+            Self::from_flat(data, self.shape.clone())
+        }
     }
 
     // ── Internal Rust Builders ───────────────────────────────────────────
@@ -479,9 +775,19 @@ impl Array {
         Self::from_flat(vec![0.0; n], shape.to_vec())
     }
 
+    pub fn zeros_internal_f32(shape: &[usize]) -> Self {
+        let n: usize = shape.iter().product();
+        Self::from_flat_f32(vec![0.0_f32; n], shape.to_vec())
+    }
+
     pub fn ones_internal(shape: &[usize]) -> Self {
         let n: usize = shape.iter().product();
         Self::from_flat(vec![1.0; n], shape.to_vec())
+    }
+
+    pub fn ones_internal_f32(shape: &[usize]) -> Self {
+        let n: usize = shape.iter().product();
+        Self::from_flat_f32(vec![1.0_f32; n], shape.to_vec())
     }
 
     pub fn full_internal(shape: &[usize], val: f64) -> Self {
@@ -489,36 +795,43 @@ impl Array {
         Self::from_flat(vec![val; n], shape.to_vec())
     }
 
+    pub fn full_internal_f32(shape: &[usize], val: f32) -> Self {
+        let n: usize = shape.iter().product();
+        Self::from_flat_f32(vec![val; n], shape.to_vec())
+    }
+
     // Internal helper for dtype routing
-    pub fn apply_dtype(mut self, dtype: Option<&str>) -> PyResult<Self> {
+    pub fn apply_dtype(self, dtype: Option<&str>) -> PyResult<Self> {
         if let Some(dt) = dtype {
-            match dt {
-                "float64" | "f64" => self.dtype = "float64".to_string(),
-                "float32" | "f32" => self.dtype = "float32".to_string(),
-                "float16" | "f16" => self.dtype = "float16".to_string(),
-                _ => {
-                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                        "Unsupported dtype: '{}'",
-                        dt
-                    )))
-                }
-            }
+            self.astype(dt)
+        } else {
+            Ok(self)
         }
-        Ok(self)
     }
 
     /// Internal helper: select rows by index array, returning a new contiguous Array.
     fn take_rows(&self, indices: &[usize]) -> Array {
         let nrows = indices.len();
         let ncols = self.ncols();
-        let mut data = Vec::with_capacity(nrows * ncols);
-        let contig = self.to_contiguous();
-        let d = contig.data();
-        for &i in indices {
-            let row_start = i * ncols;
-            data.extend_from_slice(&d[row_start..row_start + ncols]);
+        if self.is_f32() {
+            let mut data = Vec::with_capacity(nrows * ncols);
+            let contig = self.to_contiguous();
+            let d = contig.data_f32();
+            for &i in indices {
+                let row_start = i * ncols;
+                data.extend_from_slice(&d[row_start..row_start + ncols]);
+            }
+            Array::from_flat_f32(data, vec![nrows, ncols])
+        } else {
+            let mut data = Vec::with_capacity(nrows * ncols);
+            let contig = self.to_contiguous();
+            let d = contig.data();
+            for &i in indices {
+                let row_start = i * ncols;
+                data.extend_from_slice(&d[row_start..row_start + ncols]);
+            }
+            Array::from_flat(data, vec![nrows, ncols])
         }
-        Array::from_flat(data, vec![nrows, ncols])
     }
 }
 
@@ -526,6 +839,49 @@ impl Array {
 
 #[pymethods]
 impl Array {
+    /// Cast this Array to another dtype ("float32" / "float64").
+    ///
+    /// Examples:
+    ///     >>> a = ra.ones(3, 3)
+    ///     >>> a32 = a.astype("float32")
+    ///     >>> a32.dtype
+    ///     'float32'
+    pub fn astype(&self, dtype: &str) -> PyResult<Self> {
+        let contig = self.to_contiguous();
+        match dtype {
+            "float64" | "f64" | "float" | "double" => {
+                if contig.dtype == "float64" && !contig.storage.is_f32() {
+                    Ok(contig)
+                } else {
+                    let data = contig.to_vec_f64();
+                    Ok(Self::from_flat(data, contig.shape.clone()))
+                }
+            }
+            "float32" | "f32" | "single" => {
+                if contig.dtype == "float32" && contig.storage.is_f32() {
+                    Ok(contig)
+                } else {
+                    let data = contig.to_vec_f32();
+                    Ok(Self::from_flat_f32(data, contig.shape.clone()))
+                }
+            }
+            _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Unsupported dtype: '{}'. Supported dtypes: 'float32', 'float64'",
+                dtype
+            ))),
+        }
+    }
+
+    /// Convert array to 64-bit double precision.
+    pub fn to_f64(&self) -> PyResult<Self> {
+        self.astype("float64")
+    }
+
+    /// Convert array to 32-bit single precision.
+    pub fn to_f32(&self) -> PyResult<Self> {
+        self.astype("float32")
+    }
+
     /// Unified Constructor: Detects shape automatically from nested Sequences.
     ///
     /// Examples:
@@ -542,6 +898,20 @@ impl Array {
         if let Ok(v) = data.extract::<PyRef<Vector>>() {
             let d = v.with_slice(|s| s.to_vec());
             let mut out = Self::from_flat(d, vec![v.len_internal()]);
+            if let Some(kw) = kwargs {
+                if let Ok(Some(dt)) = kw.get_item("dtype") {
+                    if let Ok(dt_str) = dt.extract::<String>() {
+                        out = out.apply_dtype(Some(&dt_str))?;
+                    }
+                }
+            }
+            return Ok(out);
+        }
+
+        // Handshake: If passing a Vector32, convert instantly to f32 Array
+        if let Ok(v32) = data.extract::<PyRef<crate::vector::Vector32>>() {
+            let d = v32.with_slice(|s| s.to_vec());
+            let mut out = Self::from_flat_f32(d, vec![v32.len_internal()]);
             if let Some(kw) = kwargs {
                 if let Ok(Some(dt)) = kw.get_item("dtype") {
                     if let Ok(dt_str) = dt.extract::<String>() {
@@ -1716,22 +2086,55 @@ impl Array {
 
         // Has fancy → copy-based Cartesian product, squeeze int dims
         let out_size: usize = out_shape.iter().product();
-        let mut data = Vec::with_capacity(out_size);
-        let mut nd_idx = vec![0usize; self.ndim()];
-        for flat in 0..out_size {
-            let mut remaining = flat;
-            for d in (0..self.ndim()).rev() {
-                nd_idx[d] = remaining % out_shape[d];
-                remaining /= out_shape[d];
+        if self.is_f32() {
+            let mut data = Vec::with_capacity(out_size);
+            let mut nd_idx = vec![0usize; self.ndim()];
+            for flat in 0..out_size {
+                let mut remaining = flat;
+                for d in (0..self.ndim()).rev() {
+                    nd_idx[d] = remaining % out_shape[d];
+                    remaining /= out_shape[d];
+                }
+                nd_idx = resolved.iter().enumerate().map(|(d, idxs)| idxs[nd_idx[d]]).collect();
+                data.push(self.get_f32(&nd_idx));
             }
-            nd_idx = resolved.iter().enumerate().map(|(d, idxs)| idxs[nd_idx[d]]).collect();
-            data.push(self.get(&nd_idx));
+            let squeezed: Vec<usize> = (0..self.ndim())
+                .filter(|&i| !is_int_dim[i])
+                .map(|i| out_shape[i])
+                .collect();
+            Ok(Array::from_flat_f32(data, squeezed).into_pyobject(py)?.into_any().unbind())
+        } else {
+            let mut data = Vec::with_capacity(out_size);
+            let mut nd_idx = vec![0usize; self.ndim()];
+            for flat in 0..out_size {
+                let mut remaining = flat;
+                for d in (0..self.ndim()).rev() {
+                    nd_idx[d] = remaining % out_shape[d];
+                    remaining /= out_shape[d];
+                }
+                nd_idx = resolved.iter().enumerate().map(|(d, idxs)| idxs[nd_idx[d]]).collect();
+                data.push(self.get(&nd_idx));
+            }
+            let squeezed: Vec<usize> = (0..self.ndim())
+                .filter(|&i| !is_int_dim[i])
+                .map(|i| out_shape[i])
+                .collect();
+            Ok(Array::from_flat(data, squeezed).into_pyobject(py)?.into_any().unbind())
         }
-        let squeezed: Vec<usize> = (0..self.ndim())
-            .filter(|&i| !is_int_dim[i])
-            .map(|i| out_shape[i])
-            .collect();
-        Ok(Array::from_flat(data, squeezed).into_pyobject(py)?.into_any().unbind())
+    }
+
+    #[inline]
+    pub fn set_element_flat(&mut self, fi: usize, val: f64) {
+        match &mut self.storage {
+            ArrayStorage::Inline(d, _) => d[fi] = val,
+            ArrayStorage::Heap(arc) => {
+                std::sync::Arc::get_mut(arc).unwrap()[fi] = val;
+            }
+            ArrayStorage::InlineF32(d, _) => d[fi] = val as f32,
+            ArrayStorage::HeapF32(arc) => {
+                std::sync::Arc::get_mut(arc).unwrap()[fi] = val as f32;
+            }
+        }
     }
 
     pub fn __setitem__(&mut self, key: Bound<'_, PyAny>, val: Bound<'_, PyAny>) -> PyResult<()> {
@@ -1763,12 +2166,7 @@ impl Array {
                         for &r in &row_indices {
                             for j in 0..self.ncols() {
                                 let fi = self.flat_index(&[r, j]);
-                                match &mut self.storage {
-                                    ArrayStorage::Inline(d, _) => d[fi] = scalar,
-                                    ArrayStorage::Heap(arc) => {
-                                        std::sync::Arc::get_mut(arc).unwrap()[fi] = scalar;
-                                    }
-                                }
+                                self.set_element_flat(fi, scalar);
                             }
                         }
                         return Ok(());
@@ -1786,12 +2184,7 @@ impl Array {
                             for j in 0..self.ncols() {
                                 let fi = self.flat_index(&[r, j]);
                                 let v = arr_val.get(&[k, j]);
-                                match &mut self.storage {
-                                    ArrayStorage::Inline(d, _) => d[fi] = v,
-                                    ArrayStorage::Heap(arc) => {
-                                        std::sync::Arc::get_mut(arc).unwrap()[fi] = v;
-                                    }
-                                }
+                                self.set_element_flat(fi, v);
                             }
                         }
                         return Ok(());
@@ -1826,12 +2219,7 @@ impl Array {
                         for &r in &row_indices {
                             for j in 0..self.ncols() {
                                 let fi = self.flat_index(&[r, j]);
-                                match &mut self.storage {
-                                    ArrayStorage::Inline(d, _) => d[fi] = scalar,
-                                    ArrayStorage::Heap(arc) => {
-                                        std::sync::Arc::get_mut(arc).unwrap()[fi] = scalar;
-                                    }
-                                }
+                                self.set_element_flat(fi, scalar);
                             }
                         }
                         return Ok(());
@@ -1849,12 +2237,7 @@ impl Array {
                             for j in 0..self.ncols() {
                                 let fi = self.flat_index(&[r, j]);
                                 let v = arr_val.get(&[k, j]);
-                                match &mut self.storage {
-                                    ArrayStorage::Inline(d, _) => d[fi] = v,
-                                    ArrayStorage::Heap(arc) => {
-                                        std::sync::Arc::get_mut(arc).unwrap()[fi] = v;
-                                    }
-                                }
+                                self.set_element_flat(fi, v);
                             }
                         }
                         return Ok(());
@@ -1876,12 +2259,7 @@ impl Array {
                 }
                 self.make_owned();
                 let fi = self.flat_index(&idx);
-                match &mut self.storage {
-                    ArrayStorage::Inline(d, _) => d[fi] = v,
-                    ArrayStorage::Heap(arc) => {
-                        std::sync::Arc::get_mut(arc).unwrap()[fi] = v;
-                    }
-                }
+                self.set_element_flat(fi, v);
                 return Ok(());
             }
         }
@@ -1998,8 +2376,7 @@ impl Array {
     /// Convert the 2D array to a nested Python list (Vec<Vec<f64>>).
     pub fn to_list(&self) -> Vec<Vec<f64>> {
         let (r, c) = (self.nrows(), self.ncols());
-        let contig = self.to_contiguous();
-        let d = contig.data();
+        let d = self.to_vec_f64();
         (0..r)
             .into_par_iter()
             .map(|i| d[i * c..(i + 1) * c].to_vec())
@@ -2012,8 +2389,7 @@ impl Array {
             return false;
         }
         let n = self.nrows();
-        let contig = self.to_contiguous();
-        let d = contig.data();
+        let d = self.to_vec_f64();
         for i in 0..n {
             for j in 0..i {
                 if (d[i * n + j] - d[j * n + i]).abs() > 1e-10 {
@@ -2035,8 +2411,7 @@ impl Array {
     }
 
     pub fn is_prime(&self) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|&x| {
                 let n = x.abs().round() as u64;
@@ -2060,7 +2435,7 @@ impl Array {
     }
 
     pub fn to_flat_list(&self) -> Vec<f64> {
-        self.to_contiguous().data().to_vec()
+        self.to_vec_f64()
     }
 
     /// From flat list + shape
@@ -2079,8 +2454,13 @@ impl Array {
 
     /// Create a deep copy of the array.
     pub fn copy(&self) -> Self {
-        let data = self.to_contiguous().data().to_vec();
-        Self::from_flat(data, self.shape.clone())
+        if self.is_f32() {
+            let data = self.to_vec_f32();
+            Self::from_flat_f32(data, self.shape.clone())
+        } else {
+            let data = self.to_vec_f64();
+            Self::from_flat(data, self.shape.clone())
+        }
     }
 
     /// Zero-copy conversion to Vector.
@@ -2115,33 +2495,63 @@ impl Array {
             }
         }
         // Inline or non-Heap fallback
-        Ok(Vector::new(self.data().to_vec()))
+        Ok(Vector::new(self.to_vec_f64()))
+    }
+
+    /// Conversion to Vector32 (float32).
+    pub fn into_vector32(&mut self) -> PyResult<crate::vector::Vector32> {
+        if self.ndim() > 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Cannot convert N-D array to Vector32",
+            ));
+        }
+        if !self.is_contiguous() {
+            let contig = self.to_contiguous();
+            *self = contig;
+        }
+        if matches!(self.storage, ArrayStorage::HeapF32(_)) {
+            let empty = Self::from_flat_f32(vec![], vec![0, 0]);
+            let taken = std::mem::replace(self, empty);
+            let n = taken.len();
+            if let ArrayStorage::HeapF32(arc) = taken.storage {
+                match std::sync::Arc::try_unwrap(arc) {
+                    Ok(v) => return Ok(crate::vector::Vector32::new(v)),
+                    Err(shared) => {
+                        return Ok(crate::vector::Vector32::new(shared[..n].to_vec()));
+                    }
+                }
+            }
+        }
+        Ok(crate::vector::Vector32::new(self.to_vec_f32()))
     }
 
     // ── Display ───────────────────────────────────────────────────────────
 
     pub fn __repr__(&self) -> String {
         let contig = self.to_contiguous();
-        let d = contig.data();
+        let d = contig.to_vec_f64();
         let shape = &self.shape;
+        let is_f32 = self.is_f32();
+        let dtype_suffix = if is_f32 { ", dtype=float32" } else { "" };
 
         if shape.is_empty() {
-            return format!("Array({})", d.first().unwrap_or(&0.0));
+            return format!("Array({}{})", d.first().unwrap_or(&0.0), dtype_suffix);
         }
 
         if shape.len() == 1 {
             let n = shape[0];
             if n <= 10 {
                 let formatted_vals: Vec<String> = d.iter().map(|v| format!("{v:.4}")).collect();
-                return format!("Array([{}])", formatted_vals.join(", "));
+                return format!("Array([{}]{})", formatted_vals.join(", "), dtype_suffix);
             } else {
                 return format!(
-                    "Array([{}, {}, ..., {}, {}], len={})",
+                    "Array([{}, {}, ..., {}, {}], len={}{})",
                     d[0],
                     d[1],
                     d[n - 2],
                     d[n - 1],
-                    n
+                    n,
+                    dtype_suffix
                 );
             }
         }
@@ -2188,12 +2598,16 @@ impl Array {
                     }
                 }
             }
-            s.push_str("])");
+            if is_f32 {
+                s.push_str("], dtype=float32)");
+            } else {
+                s.push_str("])");
+            }
             return s;
         }
 
         // Fallback for >2D or large arrays:
-        format!("Array(shape={:?}, type=float64)", shape)
+        format!("Array(shape={:?}, dtype={})", shape, self.dtype)
     }
 
     pub fn __len__(&self) -> usize {

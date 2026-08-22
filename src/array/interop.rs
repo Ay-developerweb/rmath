@@ -22,10 +22,17 @@ impl Array {
     ///     <class 'numpy.ndarray'>
     pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let contiguous = self.to_contiguous();
-        let vec = contiguous.data().to_vec();
-        let arr = vec.to_pyarray(py); 
-        let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
-        Ok(reshaped.into_any())
+        if contiguous.is_f32() {
+            let vec = contiguous.to_vec_f32();
+            let arr = vec.to_pyarray(py); 
+            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+            Ok(reshaped.into_any())
+        } else {
+            let vec = contiguous.to_vec_f64();
+            let arr = vec.to_pyarray(py); 
+            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+            Ok(reshaped.into_any())
+        }
     }
 
     /// Zero-copy export to NumPy (opt-in, consumes buffer).
@@ -38,6 +45,34 @@ impl Array {
             let contig = self.to_contiguous();
             *self = contig;
         }
+        if self.is_f32() {
+            if matches!(self.storage, super::core::ArrayStorage::HeapF32(_)) {
+                let empty = Self::from_flat_f32(vec![], vec![0, 0]);
+                let taken = std::mem::replace(self, empty);
+                let n = taken.len();
+                let shape = taken.shape.clone();
+                if let super::core::ArrayStorage::HeapF32(arc) = taken.storage {
+                    match std::sync::Arc::try_unwrap(arc) {
+                        Ok(v) => {
+                            let arr = v.to_pyarray(py);
+                            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
+                            return Ok(reshaped.into_any());
+                        }
+                        Err(shared) => {
+                            let v = shared[..n].to_vec();
+                            let arr = v.to_pyarray(py);
+                            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
+                            return Ok(reshaped.into_any());
+                        }
+                    }
+                }
+            }
+            let vec = self.to_vec_f32();
+            let arr = vec.to_pyarray(py);
+            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+            return Ok(reshaped.into_any());
+        }
+
         if matches!(self.storage, super::core::ArrayStorage::Heap(_)) {
             let empty = Self::from_flat(vec![], vec![0, 0]);
             let taken = std::mem::replace(self, empty);
@@ -59,7 +94,7 @@ impl Array {
                 }
             }
         }
-        let vec = self.data().to_vec();
+        let vec = self.to_vec_f64();
         let arr = vec.to_pyarray(py);
         let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
         Ok(reshaped.into_any())
@@ -68,9 +103,39 @@ impl Array {
     /// Import from numpy ndarray (optimized)
     #[staticmethod]
     pub fn from_numpy<'py>(arr: &Bound<'py, PyAny>) -> PyResult<Array> {
-        let np_arr: PyReadonlyArrayDyn<f64> = arr.extract()?;
+        // Check numpy dtype using Python attribute introspection
+        let is_f32 = arr
+            .getattr("dtype")
+            .ok()
+            .and_then(|dt| dt.getattr("str").ok())
+            .and_then(|s| s.extract::<String>().ok())
+            .map(|s| s.contains("float32") || s == "<f4" || s == ">f4" || s == "=f4")
+            .unwrap_or(false);
+
+        if is_f32 {
+            // Ensure it's a contiguous f32 array (copy if needed)
+            let np = arr.py().import("numpy")?;
+            let contig: Bound<'_, PyAny> = np.call_method1(
+                "ascontiguousarray",
+                (arr, np.call_method1("dtype", ("float32",))?)
+            ).unwrap_or_else(|_| arr.clone());
+            if let Ok(np_arr_f32) = contig.extract::<PyReadonlyArrayDyn<f32>>() {
+                let shape = np_arr_f32.shape().to_vec();
+                let slice = np_arr_f32.as_slice()
+                    .map_err(|_| pyo3::exceptions::PyValueError::new_err("NumPy array must be contiguous"))?;
+                return Ok(Array::from_flat_f32(slice.to_vec(), shape));
+            }
+        }
+
+        // Default: read as f64
+        let np = arr.py().import("numpy")?;
+        let contig: Bound<'_, PyAny> = np.call_method1(
+            "ascontiguousarray",
+            (arr, np.call_method1("dtype", ("float64",))?)
+        ).unwrap_or_else(|_| arr.clone());
+        let np_arr: PyReadonlyArrayDyn<f64> = contig.extract()
+            .or_else(|_| arr.extract())?;
         let shape = np_arr.shape().to_vec();
-        // Extract data as slice, then to_vec (copies)
         let slice = np_arr.as_slice()
             .map_err(|_| pyo3::exceptions::PyValueError::new_err("NumPy array must be contiguous"))?;
         Ok(Array::from_flat(slice.to_vec(), shape))

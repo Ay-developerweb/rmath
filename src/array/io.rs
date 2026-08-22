@@ -34,8 +34,8 @@ impl Array {
             w.write_all(&(s as u64).to_le_bytes()).unwrap();
         }
 
-        // Data: flat f64 LE
-        for &x in self.data() {
+        // Data: flat f64 LE (upcast f32 -> f64 for portability)
+        for x in self.to_vec_f64() {
             w.write_all(&x.to_le_bytes()).unwrap();
         }
         w.flush().map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
@@ -71,7 +71,7 @@ impl Array {
         let f = File::create(path).map_err(|e|
             pyo3::exceptions::PyIOError::new_err(format!("Cannot create {}: {}", path, e)))?;
         let mut w = BufWriter::new(f);
-        for &x in self.data() {
+        for x in self.to_vec_f64() {
             w.write_all(&x.to_le_bytes()).unwrap();
         }
         w.flush().map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
@@ -92,7 +92,7 @@ impl Array {
         }
 
         let (r, c) = (self.nrows(), self.ncols());
-        let d = self.data();
+        let d = self.to_vec_f64();
         for i in 0..r {
             let row: Vec<String> = (0..c).map(|j| format!("{}", d[i*c+j])).collect();
             writeln!(w, "{}", row.join(",")).unwrap();
@@ -154,27 +154,38 @@ impl Array {
     // ── Safetensors ───────────────────────────────────────────────────────
     // Industry standard zero-copy persistence.
 
-    /// Save array to a safetensors file with a specific key
+    /// Save array to a safetensors file with a specific key (dtype-aware: F32 or F64)
     pub fn save_safetensors(&self, path: &str, key: &str) -> PyResult<()> {
-        let d = self.data();
-        let bytes: &[u8] = unsafe {
-            std::slice::from_raw_parts(d.as_ptr() as *const u8, d.len() * 8)
-        };
-        
         let mut tensors = std::collections::HashMap::new();
-        let view = safetensors::tensor::TensorView::new(
-            safetensors::Dtype::F64,
-            self.shape.clone(),
-            bytes
-        ).map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-        
-        tensors.insert(key.to_string(), view);
+        if self.is_f32() {
+            let d = self.to_vec_f32();
+            let bytes: &[u8] = unsafe {
+                std::slice::from_raw_parts(d.as_ptr() as *const u8, d.len() * 4)
+            };
+            let view = safetensors::tensor::TensorView::new(
+                safetensors::Dtype::F32,
+                self.shape.clone(),
+                bytes
+            ).map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
+            tensors.insert(key.to_string(), view);
+        } else {
+            let d = self.to_vec_f64();
+            let bytes: &[u8] = unsafe {
+                std::slice::from_raw_parts(d.as_ptr() as *const u8, d.len() * 8)
+            };
+            let view = safetensors::tensor::TensorView::new(
+                safetensors::Dtype::F64,
+                self.shape.clone(),
+                bytes
+            ).map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
+            tensors.insert(key.to_string(), view);
+        }
         safetensors::tensor::serialize_to_file(tensors, &None, std::path::Path::new(path))
             .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
         Ok(())
     }
 
-    /// Load a specific key from a safetensors file
+    /// Load a specific key from a safetensors file (preserves F32/F64 dtype)
     #[staticmethod]
     pub fn load_safetensors(path: &str, key: &str) -> PyResult<Self> {
         let buffer = std::fs::read(path).map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
@@ -185,22 +196,34 @@ impl Array {
         let shape = view.shape().to_vec();
         let data_bytes = view.data();
         
-        let n = data_bytes.len() / 8;
-        let data: Vec<f64> = (0..n).map(|i| {
-            f64::from_le_bytes(data_bytes[i*8..(i+1)*8].try_into().unwrap())
-        }).collect();
-        
-        Ok(Self::from_flat(data, shape))
+        match view.dtype() {
+            safetensors::Dtype::F32 => {
+                let n = data_bytes.len() / 4;
+                let data: Vec<f32> = (0..n).map(|i| {
+                    f32::from_le_bytes(data_bytes[i*4..(i+1)*4].try_into().unwrap())
+                }).collect();
+                Ok(Self::from_flat_f32(data, shape))
+            }
+            _ => {
+                let n = data_bytes.len() / 8;
+                let data: Vec<f64> = (0..n).map(|i| {
+                    f64::from_le_bytes(data_bytes[i*8..(i+1)*8].try_into().unwrap())
+                }).collect();
+                Ok(Self::from_flat(data, shape))
+            }
+        }
     }
 
     // ── Info ──────────────────────────────────────────────────────────────
 
     /// File size in bytes that save() would write
     pub fn estimated_bytes(&self) -> usize {
-        7 + self.shape.len() * 8 + self.len() * 8
+        let bytes_per_elem = if self.is_f32() { 4 } else { 8 };
+        7 + self.shape.len() * 8 + self.len() * bytes_per_elem
     }
 
     pub fn memory_bytes(&self) -> usize {
-        self.len() * 8
+        let bytes_per_elem = if self.is_f32() { 4 } else { 8 };
+        self.len() * bytes_per_elem
     }
 }

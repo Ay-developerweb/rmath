@@ -190,7 +190,7 @@ impl Array {
     ///     Array([[0.0900, 0.2447, 0.6652]])
     pub fn softmax(&self) -> Self {
         let (r, c) = (self.nrows(), self.ncols());
-        let d = self.data();
+        let d = self.to_vec_f64();
         let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
             let row = &d[i*c..(i+1)*c];
             let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
@@ -198,12 +198,13 @@ impl Array {
             let sum: f64 = exps.iter().sum();
             exps.into_iter().map(move |e| e / sum).collect::<Vec<f64>>()
         }).flatten().collect();
-        Self::from_flat(out, vec![r, c])
+        let res = Self::from_flat(out, vec![r, c]);
+        if self.is_f32() { res.to_f32().unwrap() } else { res }
     }
 
     pub fn log_softmax(&self) -> Self {
         let (r, c) = (self.nrows(), self.ncols());
-        let d = self.data();
+        let d = self.to_vec_f64();
         let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
             let row = &d[i*c..(i+1)*c];
             let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
@@ -211,7 +212,8 @@ impl Array {
             let log_sum = sum_exp.ln();
             row.iter().map(move |&x| (x - max_val) - log_sum).collect::<Vec<f64>>()
         }).flatten().collect();
-        Self::from_flat(out, vec![r, c])
+        let res = Self::from_flat(out, vec![r, c]);
+        if self.is_f32() { res.to_f32().unwrap() } else { res }
     }
 
     pub fn hardswish(&self) -> Self {
@@ -226,7 +228,9 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
         }
         let n = self.len() as f64;
-        let loss: f64 = self.data().par_iter().zip(target.data().par_iter())
+        let s_d = self.to_vec_f64();
+        let t_d = target.to_vec_f64();
+        let loss: f64 = s_d.par_iter().zip(t_d.par_iter())
             .map(|(&p, &t)| (p - t).powi(2)).sum::<f64>() / n;
         Ok(loss)
     }
@@ -237,7 +241,9 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
         }
         let n = self.len() as f64;
-        let loss: f64 = self.data().par_iter().zip(target.data().par_iter())
+        let s_d = self.to_vec_f64();
+        let t_d = target.to_vec_f64();
+        let loss: f64 = s_d.par_iter().zip(t_d.par_iter())
             .map(|(&p, &t)| (p - t).abs()).sum::<f64>() / n;
         Ok(loss)
     }
@@ -248,7 +254,9 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
         }
         let n = self.len() as f64;
-        let loss: f64 = self.data().par_iter().zip(target.data().par_iter()).map(|(&p, &t)| {
+        let s_d = self.to_vec_f64();
+        let t_d = target.to_vec_f64();
+        let loss: f64 = s_d.par_iter().zip(t_d.par_iter()).map(|(&p, &t)| {
             let e = (p - t).abs();
             if e <= delta { 0.5 * e * e } else { delta * (e - 0.5 * delta) }
         }).sum::<f64>() / n;
@@ -262,7 +270,9 @@ impl Array {
         }
         let eps = 1e-15;
         let n = self.len() as f64;
-        let loss: f64 = self.data().par_iter().zip(target.data().par_iter()).map(|(&p, &t)| {
+        let s_d = self.to_vec_f64();
+        let t_d = target.to_vec_f64();
+        let loss: f64 = s_d.par_iter().zip(t_d.par_iter()).map(|(&p, &t)| {
             let p = p.clamp(eps, 1.0 - eps);
             -(t * p.ln() + (1.0 - t) * (1.0 - p).ln())
         }).sum::<f64>() / n;
@@ -285,7 +295,7 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("labels len mismatch"));
         }
         let c = self.ncols();
-        let d = self.data();
+        let d = self.to_vec_f64();
         // self should be log_softmax output
         let loss: f64 = labels.iter().enumerate()
             .map(|(i, &lbl)| -d[i*c + lbl]).sum::<f64>() / r as f64;
@@ -302,7 +312,7 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Param dim mismatch"));
         }
         let (r, _) = (self.nrows(), c);
-        let d = self.data();
+        let d = self.to_vec_f64();
         let data: Vec<f64> = mu.with_slice(|ms| {
             sigma.with_slice(|ss| {
                 gamma.with_slice(|gs| {
@@ -315,13 +325,14 @@ impl Array {
                 })
             })
         });
-        Ok(Self::from_flat(data, vec![r, c]))
+        let res = Self::from_flat(data, vec![r, c]);
+        if self.is_f32() { Ok(res.to_f32().unwrap()) } else { Ok(res) }
     }
 
     /// Layer normalization (normalize each row independently)
     pub fn layer_norm(&self, eps: f64) -> Self {
         let (r, c) = (self.nrows(), self.ncols());
-        let d = self.data();
+        let d = self.to_vec_f64();
         let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
             let row = &d[i*c..(i+1)*c];
             let mu: f64 = row.iter().sum::<f64>() / c as f64;
@@ -329,7 +340,8 @@ impl Array {
             let std = (var + eps).sqrt();
             row.iter().map(move |&x| (x - mu) / std).collect::<Vec<f64>>()
         }).flatten().collect();
-        Self::from_flat(out, vec![r, c])
+        let res = Self::from_flat(out, vec![r, c]);
+        if self.is_f32() { res.to_f32().unwrap() } else { res }
     }
 
     // ── Dropout ───────────────────────────────────────────────────────────
@@ -343,10 +355,17 @@ impl Array {
         }
         use rand::Rng;
         let scale = 1.0 / (1.0 - p);
-        let data: Vec<f64> = self.data().par_iter()
-            .map_init(rand::thread_rng, |rng, &x| if rng.r#gen::<f64>() > p { x * scale } else { 0.0 })
-            .collect();
-        Ok(Self::from_flat(data, self.shape.clone()))
+        if self.is_f32() {
+            let data: Vec<f32> = self.to_vec_f32().into_par_iter()
+                .map_init(rand::thread_rng, |rng, x| if rng.r#gen::<f32>() > p as f32 { x * scale as f32 } else { 0.0 })
+                .collect();
+            Ok(Self::from_flat_f32(data, self.shape.clone()))
+        } else {
+            let data: Vec<f64> = self.to_vec_f64().into_par_iter()
+                .map_init(rand::thread_rng, |rng, x| if rng.r#gen::<f64>() > p { x * scale } else { 0.0 })
+                .collect();
+            Ok(Self::from_flat(data, self.shape.clone()))
+        }
     }
 
     // ── Padding ───────────────────────────────────────────────────────────
@@ -356,14 +375,15 @@ impl Array {
         let (r, c) = (self.nrows(), self.ncols());
         let new_r = r + top + bottom;
         let new_c = c + left + right;
-        let d = self.data();
+        let d = self.to_vec_f64();
         let mut out = vec![val; new_r * new_c];
         for i in 0..r {
             for j in 0..c {
                 out[(i+top)*new_c + (j+left)] = d[i*c+j];
             }
         }
-        Self::from_flat(out, vec![new_r, new_c])
+        let res = Self::from_flat(out, vec![new_r, new_c]);
+        if self.is_f32() { res.to_f32().unwrap() } else { res }
     }
 
     // ── Pooling (for 2-D feature maps) ────────────────────────────────────
@@ -380,7 +400,7 @@ impl Array {
         }
         let out_r = r / kernel_size;
         let out_c = c / kernel_size;
-        let d = self.data();
+        let d = self.to_vec_f64();
         let out: Vec<f64> = (0..out_r).into_par_iter().map(|oi| {
             let mut row = Vec::with_capacity(out_c);
             for oj in 0..out_c {
@@ -393,7 +413,8 @@ impl Array {
             }
             row
         }).flatten().collect();
-        Ok(Self::from_flat(out, vec![out_r, out_c]))
+        let res = Self::from_flat(out, vec![out_r, out_c]);
+        if self.is_f32() { Ok(res.to_f32().unwrap()) } else { Ok(res) }
     }
 
     /// Average pooling with kernel_size × kernel_size, stride = kernel_size
@@ -406,7 +427,7 @@ impl Array {
         let out_r = r / kernel_size;
         let out_c = c / kernel_size;
         let k2 = (kernel_size * kernel_size) as f64;
-        let d = self.data();
+        let d = self.to_vec_f64();
         let out: Vec<f64> = (0..out_r).into_par_iter().map(|oi| {
             let mut row = Vec::with_capacity(out_c);
             for oj in 0..out_c {
@@ -418,7 +439,8 @@ impl Array {
             }
             row
         }).flatten().collect();
-        Ok(Self::from_flat(out, vec![out_r, out_c]))
+        let res = Self::from_flat(out, vec![out_r, out_c]);
+        if self.is_f32() { Ok(res.to_f32().unwrap()) } else { Ok(res) }
     }
 
     // ── Gradient helpers ─────────────────────────────────────────────────
@@ -429,9 +451,12 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
         }
         let n = self.len() as f64;
-        let data: Vec<f64> = self.data().par_iter().zip(target.data().par_iter())
+        let s_d = self.to_vec_f64();
+        let t_d = target.to_vec_f64();
+        let data: Vec<f64> = s_d.par_iter().zip(t_d.par_iter())
             .map(|(&p, &t)| 2.0 * (p - t) / n).collect();
-        Ok(Self::from_flat(data, self.shape.clone()))
+        let res = Self::from_flat(data, self.shape.clone());
+        if self.is_f32() { Ok(res.to_f32().unwrap()) } else { Ok(res) }
     }
 
     /// Softmax + cross-entropy combined gradient: softmax(x) - one_hot(labels)
@@ -450,6 +475,13 @@ impl Array {
             super::core::ArrayStorage::Heap(arc) => {
                 let data = std::sync::Arc::get_mut(arc).unwrap();
                 for (i, &lbl) in labels.iter().enumerate() { data[i*c+lbl] -= 1.0; }
+            }
+            super::core::ArrayStorage::InlineF32(d, _) => {
+                for (i, &lbl) in labels.iter().enumerate() { d[i*c+lbl] -= 1.0_f32; }
+            }
+            super::core::ArrayStorage::HeapF32(arc) => {
+                let data = std::sync::Arc::get_mut(arc).unwrap();
+                for (i, &lbl) in labels.iter().enumerate() { data[i*c+lbl] -= 1.0_f32; }
             }
         }
         Ok(sm)

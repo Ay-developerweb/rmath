@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 use super::core::Array;
+use crate::vector::Vector;
 use std::sync::{Arc, Mutex, RwLock};
 use std::cell::Cell;
 
@@ -155,10 +156,36 @@ impl Tensor {
         self.data_ptr.read().unwrap().dtype.clone()
     }
 
+    /// Cast this Tensor to another dtype ("float32" / "float64").
+    pub fn astype(&self, dtype: &str) -> PyResult<Self> {
+        let arr = self.data_ptr.read().unwrap().astype(dtype)?;
+        Ok(Tensor::from_array(arr, self.requires_grad))
+    }
+
+    /// Convert Tensor to 32-bit single precision.
+    pub fn to_f32(&self) -> PyResult<Self> {
+        self.astype("float32")
+    }
+
+    /// Convert Tensor to 64-bit double precision.
+    pub fn to_f64(&self) -> PyResult<Self> {
+        self.astype("float64")
+    }
+
     #[getter]
     #[pyo3(name = "ndim")]
     pub fn ndim_py(&self) -> usize {
         self.data_ptr.read().unwrap().shape.len()
+    }
+
+    /// Return the scalar value of a single-element Tensor (like PyTorch's `.item()`).
+    pub fn item(&self) -> f64 {
+        self.data_ptr.read().unwrap().to_vec_f64()[0]
+    }
+
+    /// Support float(tensor) for single-element tensors.
+    pub fn __float__(&self) -> f64 {
+        self.item()
     }
 
     pub fn __getitem__(&self, py: Python<'_>, index: Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -202,8 +229,15 @@ impl Tensor {
         {
             let mut g = self.grad.lock().unwrap();
             if g.is_none() {
-                let shape = self.data_ptr.read().unwrap().shape.clone();
-                *g = Some(Array::full_internal(&shape, 1.0));
+                let d = self.data_ptr.read().unwrap();
+                let shape = d.shape.clone();
+                let is_f32 = d.is_f32();
+                drop(d);
+                *g = Some(if is_f32 {
+                    Array::full_internal_f32(&shape, 1.0)
+                } else {
+                    Array::full_internal(&shape, 1.0)
+                });
             }
         }
         
@@ -670,10 +704,16 @@ impl Tensor {
             Ok(t.clone())
         } else if let Ok(arr) = other.extract::<PyRef<Array>>() {
             Ok(Tensor::from_array(arr.clone(), false))
+        } else if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            let d = v.with_slice(|s| s.to_vec());
+            Ok(Tensor::from_array(Array::from_flat(d, vec![v.len_internal()]), false))
+        } else if let Ok(v32) = other.extract::<PyRef<crate::vector::Vector32>>() {
+            let d = v32.with_slice(|s| s.to_vec());
+            Ok(Tensor::from_array(Array::from_flat_f32(d, vec![v32.len_internal()]), false))
         } else if let Ok(s) = other.extract::<f64>() {
             Ok(Tensor::from_array(Array::from_flat(vec![s], vec![1]), false))
         } else {
-            Err(pyo3::exceptions::PyTypeError::new_err("Expected Tensor, Array, or scalar"))
+            Err(pyo3::exceptions::PyTypeError::new_err("Expected Tensor, Array, Vector, Vector32, or scalar"))
         }
     }
 
@@ -787,19 +827,33 @@ impl Tensor {
             OpType::Sum => {
                 let input = &node.inputs[0];
                 if input.requires_grad {
-                    let grad_val = grad.data()[0];
-                    let shape = input.data_ptr.read().unwrap().shape.clone();
-                    let ig = Array::full_internal(&shape, grad_val);
+                    let grad_val = grad.to_vec_f64()[0];
+                    let d = input.data_ptr.read().unwrap();
+                    let shape = d.shape.clone();
+                    let is_f32 = d.is_f32();
+                    drop(d);
+                    let ig = if is_f32 {
+                        Array::full_internal_f32(&shape, grad_val as f32)
+                    } else {
+                        Array::full_internal(&shape, grad_val)
+                    };
                     input.accumulate_grad(&ig);
                 }
             }
             OpType::Mean => {
                 let input = &node.inputs[0];
                 if input.requires_grad {
-                    let n = input.data_ptr.read().unwrap().len() as f64;
-                    let grad_val = grad.data()[0] / n;
-                    let shape = input.data_ptr.read().unwrap().shape.clone();
-                    let ig = Array::full_internal(&shape, grad_val);
+                    let d = input.data_ptr.read().unwrap();
+                    let n = d.len() as f64;
+                    let shape = d.shape.clone();
+                    let is_f32 = d.is_f32();
+                    drop(d);
+                    let grad_val = grad.to_vec_f64()[0] / n;
+                    let ig = if is_f32 {
+                        Array::full_internal_f32(&shape, grad_val as f32)
+                    } else {
+                        Array::full_internal(&shape, grad_val)
+                    };
                     input.accumulate_grad(&ig);
                 }
             }

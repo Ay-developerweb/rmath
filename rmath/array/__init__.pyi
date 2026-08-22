@@ -18,7 +18,7 @@ Key Features:
 """
 
 from typing import List, Sequence, Union, Tuple, Optional, Any, Iterator, Dict
-from rmath.vector import Vector
+from rmath.vector import Vector, Vector32
 
 class Array:
     """High-performance N-dimensional array engine for numerical computing.
@@ -27,8 +27,18 @@ class Array:
     and zero-copy interop with NumPy, PyTorch, and JAX.
     """
 
-    def __init__(self, data: Union[Sequence, Vector, float], dtype: Optional[str] = None) -> None:
-        """Create an Array from a nested list, Vector, or scalar."""
+    def __init__(self, data: Union[Sequence, Vector, Vector32, float, Any], dtype: Optional[str] = None) -> None:
+        """Create an Array from a nested list, Vector, Vector32, or scalar."""
+        ...
+
+    def astype(self, dtype: str) -> "Array":
+        """Cast Array to 'float32' or 'float64'."""
+        ...
+    def to_f32(self) -> "Array":
+        """Convert Array to 32-bit single precision."""
+        ...
+    def to_f64(self) -> "Array":
+        """Convert Array to 64-bit double precision."""
         ...
 
     # --- Constructors (Static Methods) ---
@@ -580,6 +590,12 @@ class Array:
     def to_series(self, name: Optional[str] = None) -> Any:
         """Convert to a pandas Series (1D only)."""
         ...
+    def into_vector(self) -> Vector:
+        """Zero-copy conversion to 64-bit Vector."""
+        ...
+    def into_vector32(self) -> Vector32:
+        """Zero-copy conversion to 32-bit Vector32."""
+        ...
     def to_flat_py(self) -> List[float]:
         """Flatten to a Python list of floats."""
         ...
@@ -612,9 +628,19 @@ class Tensor:
         """Create a Tensor from an Array, list, or scalar."""
         ...
     
-    @staticmethod
-    def from_array(arr: Array, requires_grad: bool = False) -> "Tensor":
-        """Create a Tensor from an existing Array."""
+    def astype(self, dtype: str) -> "Tensor":
+        """Cast Tensor to 'float32' or 'float64'."""
+        ...
+    def to_f32(self) -> "Tensor":
+        """Convert Tensor to 32-bit single precision."""
+        ...
+    def to_f64(self) -> "Tensor":
+        """Convert Tensor to 64-bit double precision."""
+        ...
+
+    @property
+    def dtype(self) -> str:
+        """Data type string ('float32' / 'float64')."""
         ...
 
     @property

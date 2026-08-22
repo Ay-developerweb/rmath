@@ -415,61 +415,116 @@ impl Array {
     /// of elements.
     pub fn sum_all(&self) -> f64 {
         let contig = self.to_contiguous();
-        let s = contig.data();
-        if s.is_empty() {
-            return 0.0;
-        }
-        if s.len() >= PAR_THRESHOLD {
-            // Parallel: chunk → Kahan per chunk → Kahan-merge
-            let chunk_size = (s.len() / rayon::current_num_threads()).max(1024);
-            let partials: Vec<(f64, f64)> = s
-                .par_chunks(chunk_size)
-                .map(|chunk| {
-                    let mut sum = 0.0_f64;
-                    let mut comp = 0.0_f64;
-                    for &x in chunk {
-                        let y = x - comp;
-                        let t = sum + y;
-                        comp = (t - sum) - y;
-                        sum = t;
-                    }
-                    (sum, comp)
-                })
-                .collect();
-            let mut total = 0.0_f64;
-            let mut comp = 0.0_f64;
-            for (ps, pc) in partials {
-                // merge partial sum (subtract its residual compensation)
-                let y = (ps - pc) - comp;
-                let t = total + y;
-                comp = (t - total) - y;
-                total = t;
+        if contig.is_f32() {
+            let s = contig.data_f32();
+            if s.is_empty() {
+                return 0.0;
             }
-            total
+            if s.len() >= PAR_THRESHOLD {
+                let chunk_size = (s.len() / rayon::current_num_threads()).max(1024);
+                let partials: Vec<(f64, f64)> = s
+                    .par_chunks(chunk_size)
+                    .map(|chunk| {
+                        let mut sum = 0.0_f64;
+                        let mut comp = 0.0_f64;
+                        for &x in chunk {
+                            let y = (x as f64) - comp;
+                            let t = sum + y;
+                            comp = (t - sum) - y;
+                            sum = t;
+                        }
+                        (sum, comp)
+                    })
+                    .collect();
+                let mut total = 0.0_f64;
+                let mut comp = 0.0_f64;
+                for (ps, pc) in partials {
+                    let y = (ps - pc) - comp;
+                    let t = total + y;
+                    comp = (t - total) - y;
+                    total = t;
+                }
+                total
+            } else {
+                let mut sum = 0.0_f64;
+                let mut comp = 0.0_f64;
+                for &x in s.iter() {
+                    let y = (x as f64) - comp;
+                    let t = sum + y;
+                    comp = (t - sum) - y;
+                    sum = t;
+                }
+                sum
+            }
         } else {
-            let mut sum = 0.0_f64;
-            let mut comp = 0.0_f64;
-            for &x in s.iter() {
-                let y = x - comp;
-                let t = sum + y;
-                comp = (t - sum) - y;
-                sum = t;
+            let s = contig.data();
+            if s.is_empty() {
+                return 0.0;
             }
-            sum
+            if s.len() >= PAR_THRESHOLD {
+                let chunk_size = (s.len() / rayon::current_num_threads()).max(1024);
+                let partials: Vec<(f64, f64)> = s
+                    .par_chunks(chunk_size)
+                    .map(|chunk| {
+                        let mut sum = 0.0_f64;
+                        let mut comp = 0.0_f64;
+                        for &x in chunk {
+                            let y = x - comp;
+                            let t = sum + y;
+                            comp = (t - sum) - y;
+                            sum = t;
+                        }
+                        (sum, comp)
+                    })
+                    .collect();
+                let mut total = 0.0_f64;
+                let mut comp = 0.0_f64;
+                for (ps, pc) in partials {
+                    let y = (ps - pc) - comp;
+                    let t = total + y;
+                    comp = (t - total) - y;
+                    total = t;
+                }
+                total
+            } else {
+                let mut sum = 0.0_f64;
+                let mut comp = 0.0_f64;
+                for &x in s.iter() {
+                    let y = x - comp;
+                    let t = sum + y;
+                    comp = (t - sum) - y;
+                    sum = t;
+                }
+                sum
+            }
         }
     }
+
     pub fn prod(&self) -> f64 {
         let contig = self.to_contiguous();
-        let d = contig.data();
-        if d.is_empty() {
-            return 1.0;
-        }
-        if d.len() >= 131072 {
-            d.par_iter().cloned().product()
+        if contig.is_f32() {
+            let d = contig.data_f32();
+            if d.is_empty() {
+                return 1.0;
+            }
+            if d.len() >= 65536 {
+                d.par_iter().map(|&x| x as f64).product()
+            } else {
+                d.iter().map(|&x| x as f64).product()
+            }
         } else {
-            d.iter().cloned().product()
+            let d = contig.data();
+            if d.is_empty() {
+                return 1.0;
+            }
+            if d.len() >= 65536 {
+                d.par_iter().cloned().product()
+            } else {
+                d.iter().cloned().product()
+            }
         }
     }
+
     /// Calculate the arithmetic mean of all elements in the array.
     pub fn mean(&self) -> f64 {
         let n = self.len();
@@ -478,6 +533,7 @@ impl Array {
         }
         self.sum_all() / n as f64
     }
+
     /// Calculate the sample variance of all elements in the array.
     ///
     /// Uses Welford's single-pass algorithm for numerical stability.
@@ -487,91 +543,133 @@ impl Array {
             return f64::NAN;
         }
         let contig = self.to_contiguous();
-        let sd = contig.data();
         let mut mean = 0.0_f64;
         let mut m2 = 0.0_f64;
-        for (i, &x) in sd.iter().enumerate() {
-            let delta = x - mean;
-            mean += delta / (i + 1) as f64;
-            let delta2 = x - mean;
-            m2 += delta * delta2;
+        if contig.is_f32() {
+            let sd = contig.data_f32();
+            for (i, &x) in sd.iter().enumerate() {
+                let x = x as f64;
+                let delta = x - mean;
+                mean += delta / (i + 1) as f64;
+                let delta2 = x - mean;
+                m2 += delta * delta2;
+            }
+        } else {
+            let sd = contig.data();
+            for (i, &x) in sd.iter().enumerate() {
+                let delta = x - mean;
+                mean += delta / (i + 1) as f64;
+                let delta2 = x - mean;
+                m2 += delta * delta2;
+            }
         }
         m2 / (n - 1) as f64
     }
+
     /// Calculate the sample standard deviation of all elements in the array.
     pub fn std_dev(&self) -> f64 {
         self.variance().sqrt()
     }
+
     /// Find the minimum element in the array.
     pub fn min(&self) -> f64 {
         let contig = self.to_contiguous();
-        let d = contig.data();
-        if d.is_empty() {
-            return f64::INFINITY;
-        }
-        if d.len() >= 131072 {
-            d.par_iter()
-                .cloned()
-                .min_by(|a, b| a.partial_cmp(b).unwrap())
-                .unwrap()
+        if contig.is_f32() {
+            let d = contig.data_f32();
+            if d.is_empty() {
+                return f64::INFINITY;
+            }
+            if d.len() >= 65536 {
+                d.par_iter().cloned().reduce(|| f32::INFINITY, f32::min) as f64
+            } else {
+                d.iter().cloned().fold(f32::INFINITY, f32::min) as f64
+            }
         } else {
-            d.iter().cloned().fold(f64::INFINITY, f64::min)
+            let d = contig.data();
+            if d.is_empty() {
+                return f64::INFINITY;
+            }
+            if d.len() >= 65536 {
+                d.par_iter().cloned().reduce(|| f64::INFINITY, f64::min)
+            } else {
+                d.iter().cloned().fold(f64::INFINITY, f64::min)
+            }
         }
     }
+
     /// Find the maximum element in the array.
     pub fn max(&self) -> f64 {
         let contig = self.to_contiguous();
-        let d = contig.data();
-        if d.is_empty() {
-            return f64::NEG_INFINITY;
-        }
-        if d.len() >= 131072 {
-            d.par_iter()
-                .cloned()
-                .max_by(|a, b| a.partial_cmp(b).unwrap())
-                .unwrap()
+        if contig.is_f32() {
+            let d = contig.data_f32();
+            if d.is_empty() {
+                return f64::NEG_INFINITY;
+            }
+            if d.len() >= 65536 {
+                d.par_iter().cloned().reduce(|| f32::NEG_INFINITY, f32::max) as f64
+            } else {
+                d.iter().cloned().fold(f32::NEG_INFINITY, f32::max) as f64
+            }
         } else {
-            d.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+            let d = contig.data();
+            if d.is_empty() {
+                return f64::NEG_INFINITY;
+            }
+            if d.len() >= 65536 {
+                d.par_iter().cloned().reduce(|| f64::NEG_INFINITY, f64::max)
+            } else {
+                d.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+            }
         }
     }
+
     pub fn argmin(&self) -> usize {
         let contig = self.to_contiguous();
-        let d = contig.data();
-        if d.is_empty() {
-            return 0;
-        }
-        if d.len() >= 131072 {
-            d.par_iter()
-                .enumerate()
-                .min_by(|a, b| a.1.partial_cmp(b.1).unwrap())
-                .map(|(i, _)| i)
-                .unwrap()
-        } else {
+        if contig.is_f32() {
+            let d = contig.data_f32();
+            if d.is_empty() {
+                return 0;
+            }
             d.iter()
                 .enumerate()
-                .min_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+                .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
                 .map(|(i, _)| i)
-                .unwrap()
+                .unwrap_or(0)
+        } else {
+            let d = contig.data();
+            if d.is_empty() {
+                return 0;
+            }
+            d.iter()
+                .enumerate()
+                .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(i, _)| i)
+                .unwrap_or(0)
         }
     }
+
     pub fn argmax(&self) -> usize {
         let contig = self.to_contiguous();
-        let d = contig.data();
-        if d.is_empty() {
-            return 0;
-        }
-        if d.len() >= 131072 {
-            d.par_iter()
-                .enumerate()
-                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
-                .map(|(i, _)| i)
-                .unwrap()
-        } else {
+        if contig.is_f32() {
+            let d = contig.data_f32();
+            if d.is_empty() {
+                return 0;
+            }
             d.iter()
                 .enumerate()
-                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap())
+                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
                 .map(|(i, _)| i)
-                .unwrap()
+                .unwrap_or(0)
+        } else {
+            let d = contig.data();
+            if d.is_empty() {
+                return 0;
+            }
+            d.iter()
+                .enumerate()
+                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                .map(|(i, _)| i)
+                .unwrap_or(0)
         }
     }
 
@@ -593,13 +691,22 @@ impl Array {
             Some(0) => {
                 let (r, c) = (self.nrows(), self.ncols());
                 let contig = self.to_contiguous();
-                let d = contig.data();
-                // Cache-friendly: iterate row-major, accumulate into column sums
                 let mut sums = vec![0.0f64; c];
-                for i in 0..r {
-                    let row = &d[i * c..(i + 1) * c];
-                    for j in 0..c {
-                        sums[j] += row[j];
+                if contig.is_f32() {
+                    let d = contig.data_f32();
+                    for i in 0..r {
+                        let row = &d[i * c..(i + 1) * c];
+                        for j in 0..c {
+                            sums[j] += row[j] as f64;
+                        }
+                    }
+                } else {
+                    let d = contig.data();
+                    for i in 0..r {
+                        let row = &d[i * c..(i + 1) * c];
+                        for j in 0..c {
+                            sums[j] += row[j];
+                        }
                     }
                 }
                 Ok(Vector::new(sums).into_pyobject(py)?.into_any())
@@ -607,8 +714,13 @@ impl Array {
             Some(1) => {
                 let (r, c) = (self.nrows(), self.ncols());
                 let contig = self.to_contiguous();
-                let d = contig.data();
-                let sums: Vec<f64> = (0..r).map(|i| d[i * c..(i + 1) * c].iter().sum()).collect();
+                let sums: Vec<f64> = if contig.is_f32() {
+                    let d = contig.data_f32();
+                    (0..r).map(|i| d[i * c..(i + 1) * c].iter().map(|&x| x as f64).sum()).collect()
+                } else {
+                    let d = contig.data();
+                    (0..r).map(|i| d[i * c..(i + 1) * c].iter().sum()).collect()
+                };
                 Ok(Vector::new(sums).into_pyobject(py)?.into_any())
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err(
@@ -623,13 +735,22 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Empty array"));
         }
         let contig = self.to_contiguous();
-        let d = contig.data();
-        // Cache-friendly: iterate row-major
         let mut sums = vec![0.0f64; c];
-        for i in 0..r {
-            let row = &d[i * c..(i + 1) * c];
-            for j in 0..c {
-                sums[j] += row[j];
+        if contig.is_f32() {
+            let d = contig.data_f32();
+            for i in 0..r {
+                let row = &d[i * c..(i + 1) * c];
+                for j in 0..c {
+                    sums[j] += row[j] as f64;
+                }
+            }
+        } else {
+            let d = contig.data();
+            for i in 0..r {
+                let row = &d[i * c..(i + 1) * c];
+                for j in 0..c {
+                    sums[j] += row[j];
+                }
             }
         }
         let inv = 1.0 / r as f64;
@@ -645,10 +766,17 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Empty array"));
         }
         let contig = self.to_contiguous();
-        let d = contig.data();
-        let sums: Vec<f64> = (0..r)
-            .map(|i| d[i * c..(i + 1) * c].iter().sum::<f64>() / c as f64)
-            .collect();
+        let sums: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            (0..r)
+                .map(|i| d[i * c..(i + 1) * c].iter().map(|&x| x as f64).sum::<f64>() / c as f64)
+                .collect()
+        } else {
+            let d = contig.data();
+            (0..r)
+                .map(|i| d[i * c..(i + 1) * c].iter().sum::<f64>() / c as f64)
+                .collect()
+        };
         Ok(Vector::new(sums))
     }
 
@@ -661,16 +789,29 @@ impl Array {
         }
         let mu = self.mean_axis0()?;
         let contig = self.to_contiguous();
-        let d = contig.data();
-        let stds: Vec<f64> = mu.with_slice(|s| {
-            (0..c)
-                .map(|j| {
-                    let var: f64 =
-                        (0..r).map(|i| (d[i * c + j] - s[j]).powi(2)).sum::<f64>() / (r - 1) as f64;
-                    var.sqrt() + 1e-8
-                })
-                .collect()
-        });
+        let stds: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            mu.with_slice(|s| {
+                (0..c)
+                    .map(|j| {
+                        let var: f64 =
+                            (0..r).map(|i| ((d[i * c + j] as f64) - s[j]).powi(2)).sum::<f64>() / (r - 1) as f64;
+                        var.sqrt() + 1e-8
+                    })
+                    .collect()
+            })
+        } else {
+            let d = contig.data();
+            mu.with_slice(|s| {
+                (0..c)
+                    .map(|j| {
+                        let var: f64 =
+                            (0..r).map(|i| (d[i * c + j] - s[j]).powi(2)).sum::<f64>() / (r - 1) as f64;
+                        var.sqrt() + 1e-8
+                    })
+                    .collect()
+            })
+        };
         Ok(Vector::new(stds))
     }
 
@@ -682,87 +823,93 @@ impl Array {
             ));
         }
         let contig = self.to_contiguous();
-        let d = contig.data();
-
-        // Parallel Welford for each column
-        let vars: Vec<f64> = (0..c)
-            .into_par_iter()
-            .map(|j| {
-                let mut mean = 0.0;
-                let mut m2 = 0.0;
-                for i in 0..r {
-                    let x = d[i * c + j];
-                    let delta = x - mean;
-                    mean += delta / (i + 1) as f64;
-                    m2 += delta * (x - mean);
-                }
-                m2 / (r - 1) as f64
-            })
-            .collect();
-
+        let vars: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let mut mean = 0.0;
+                    let mut m2 = 0.0;
+                    for i in 0..r {
+                        let x = d[i * c + j] as f64;
+                        let delta = x - mean;
+                        mean += delta / (i + 1) as f64;
+                        m2 += delta * (x - mean);
+                    }
+                    m2 / (r - 1) as f64
+                })
+                .collect()
+        } else {
+            let d = contig.data();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let mut mean = 0.0;
+                    let mut m2 = 0.0;
+                    for i in 0..r {
+                        let x = d[i * c + j];
+                        let delta = x - mean;
+                        mean += delta / (i + 1) as f64;
+                        m2 += delta * (x - mean);
+                    }
+                    m2 / (r - 1) as f64
+                })
+                .collect()
+        };
         Ok(Vector::new(vars))
     }
     // ── Comparison / mask ops ─────────────────────────────────────────────
 
     pub fn gt(&self, val: f64) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|&x| x > val)
             .collect()
     }
     pub fn lt(&self, val: f64) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|&x| x < val)
             .collect()
     }
     pub fn ge(&self, val: f64) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|&x| x >= val)
             .collect()
     }
     pub fn le(&self, val: f64) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|&x| x <= val)
             .collect()
     }
     pub fn eq_scalar(&self, val: f64) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|&x| x == val)
             .collect()
     }
     pub fn ne_scalar(&self, val: f64) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|&x| x != val)
             .collect()
     }
     pub fn isnan(&self) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|x| x.is_nan())
             .collect()
     }
     pub fn isfinite(&self) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|x| x.is_finite())
             .collect()
     }
     pub fn isinf(&self) -> Vec<bool> {
-        self.to_contiguous()
-            .data()
+        self.to_vec_f64()
             .iter()
             .map(|x| x.is_infinite())
             .collect()
@@ -772,14 +919,25 @@ impl Array {
         if mask.len() != self.len() {
             return Err(pyo3::exceptions::PyValueError::new_err("Mask len mismatch"));
         }
-        let contig = self.to_contiguous();
-        let data: Vec<f64> = contig
-            .data()
-            .iter()
-            .zip(mask.iter())
-            .map(|(&x, &m)| if m { x } else { other })
-            .collect();
-        Ok(Self::from_flat(data, self.shape.clone()))
+        if self.is_f32() {
+            let contig = self.to_contiguous();
+            let data: Vec<f32> = contig
+                .to_vec_f32()
+                .iter()
+                .zip(mask.iter())
+                .map(|(&x, &m)| if m { x } else { other as f32 })
+                .collect();
+            Ok(Self::from_flat_f32(data, self.shape.clone()))
+        } else {
+            let contig = self.to_contiguous();
+            let data: Vec<f64> = contig
+                .to_vec_f64()
+                .iter()
+                .zip(mask.iter())
+                .map(|(&x, &m)| if m { x } else { other })
+                .collect();
+            Ok(Self::from_flat(data, self.shape.clone()))
+        }
     }
 
     /// Compute the Pearson correlation matrix (rows = variables).
@@ -812,7 +970,7 @@ impl Array {
                 ));
             }
             let contig = self.to_contiguous();
-            let d = contig.data();
+            let d = contig.to_vec_f64();
             let distances: Vec<f64> = v.with_slice(|vs| {
                 if r >= PAR_THRESHOLD {
                     (0..r)
@@ -908,11 +1066,131 @@ impl Array {
         _op: &str,
     ) -> PyResult<Self> {
         let res_shape = Array::broadcast_shapes(&self.shape, &other.shape)?;
+        let is_both_f32 = self.is_f32() && other.is_f32();
+
+        if is_both_f32 {
+            let s_contig = self.to_contiguous();
+            let o_contig = other.to_contiguous();
+            let s_data = s_contig.data_f32();
+            let o_data = o_contig.data_f32();
+
+            // Tier 1: Identical Shapes
+            if self.shape == other.shape {
+                let n = s_data.len();
+                let data: Vec<f32> = if n >= PAR_THRESHOLD {
+                    s_data
+                        .par_iter()
+                        .zip(o_data.par_iter())
+                        .map(|(&a, &b)| f(a as f64, b as f64) as f32)
+                        .collect()
+                } else {
+                    s_data
+                        .iter()
+                        .zip(o_data.iter())
+                        .map(|(&a, &b)| f(a as f64, b as f64) as f32)
+                        .collect()
+                };
+                return Ok(Self::from_flat_f32(data, self.shape.clone()));
+            }
+
+            // Tier 2: 2D Broadcasting
+            if self.ndim() <= 2 && other.ndim() <= 2 {
+                fn get_rc(s: &[usize]) -> (usize, usize) {
+                    match s.len() {
+                        0 => (1, 1),
+                        1 => (1, s[0]),
+                        _ => (s[0], s[1]),
+                    }
+                }
+                let (r1, c1) = get_rc(&self.shape);
+                let (r2, c2) = get_rc(&other.shape);
+                let rout = res_shape[0];
+                let cout = if res_shape.len() > 1 { res_shape[1] } else { 1 };
+                let total = rout * cout;
+
+                let d1 = &s_data;
+                let d2 = &o_data;
+
+                if total >= PAR_THRESHOLD {
+                    let out: Vec<f32> = (0..total)
+                        .into_par_iter()
+                        .map(|k| {
+                            let i = k / cout;
+                            let j = k % cout;
+                            let row1_idx = if r1 == 1 { 0 } else { i * c1 };
+                            let row2_idx = if r2 == 1 { 0 } else { i * c2 };
+                            let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
+                            let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
+                            f(v1 as f64, v2 as f64) as f32
+                        })
+                        .collect();
+                    return Ok(Self::from_flat_f32(out, res_shape));
+                } else {
+                    let mut out = Vec::with_capacity(total);
+                    for i in 0..rout {
+                        let row1_idx = if r1 == 1 { 0 } else { i * c1 };
+                        let row2_idx = if r2 == 1 { 0 } else { i * c2 };
+                        for j in 0..cout {
+                            let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
+                            let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
+                            out.push(f(v1 as f64, v2 as f64) as f32);
+                        }
+                    }
+                    return Ok(Self::from_flat_f32(out, res_shape));
+                }
+            }
+
+            // Tier 3: General ND
+            let n: usize = res_shape.iter().product();
+            let res_strides = Array::compute_strides(&res_shape);
+            let s1 = &self.shape;
+            let s2 = &other.shape;
+            let st1 = &self.strides;
+            let st2 = &other.strides;
+            let res_ndim = res_shape.len();
+            let off1 = self.offset as isize;
+            let off2 = other.offset as isize;
+
+            let compute_element = |i: usize| -> f32 {
+                let mut idx1 = off1;
+                let mut idx2 = off2;
+                let mut rem = i;
+                for d in 0..res_ndim {
+                    let res_stride_d = res_strides[d] as usize;
+                    let coord = rem / res_stride_d;
+                    rem %= res_stride_d;
+                    if d >= res_ndim - s1.len() {
+                        let s_d = d - (res_ndim - s1.len());
+                        if s1[s_d] > 1 {
+                            idx1 += coord as isize * st1[s_d];
+                        }
+                    }
+                    if d >= res_ndim - s2.len() {
+                        let s_d = d - (res_ndim - s2.len());
+                        if s2[s_d] > 1 {
+                            idx2 += coord as isize * st2[s_d];
+                        }
+                    }
+                }
+                f(self.get_f32_flat(idx1 as usize) as f64, other.get_f32_flat(idx2 as usize) as f64) as f32
+            };
+
+            let out_data: Vec<f32> = if n >= PAR_THRESHOLD {
+                (0..n).into_par_iter().map(compute_element).collect()
+            } else {
+                (0..n).map(compute_element).collect()
+            };
+            return Ok(Self::from_flat_f32(out_data, res_shape));
+        }
+
+        // f64 path or mixed f32/f64 (promoted to f64)
+        let s_contig = self.to_contiguous();
+        let o_contig = other.to_contiguous();
+        let s_data = s_contig.data();
+        let o_data = o_contig.data();
 
         // Tier 1: Identical Shapes (Hot Path)
-        if self.shape == other.shape && self.is_contiguous() && other.is_contiguous() {
-            let s_data = self.data();
-            let o_data = other.data();
+        if self.shape == other.shape {
             let n = s_data.len();
             let data: Vec<f64> = if n >= PAR_THRESHOLD {
                 s_data
@@ -931,7 +1209,7 @@ impl Array {
         }
 
         // Tier 2: 2D Broadcasting Fast-Path (Parallelized)
-        if self.ndim() <= 2 && other.ndim() <= 2 && self.is_contiguous() && other.is_contiguous() {
+        if self.ndim() <= 2 && other.ndim() <= 2 {
             fn get_rc(s: &[usize]) -> (usize, usize) {
                 match s.len() {
                     0 => (1, 1),
@@ -944,8 +1222,8 @@ impl Array {
             let rout = res_shape[0];
             let cout = if res_shape.len() > 1 { res_shape[1] } else { 1 };
 
-            let d1 = self.data();
-            let d2 = other.data();
+            let d1 = &s_data;
+            let d2 = &o_data;
             let total = rout * cout;
 
             if total >= PAR_THRESHOLD {
@@ -981,8 +1259,6 @@ impl Array {
         // Tier 3: General N-D Broadcasting (Stride-Aware, Parallelized)
         let n: usize = res_shape.iter().product();
         let res_strides = Array::compute_strides(&res_shape);
-        let d1 = self.storage_slice();
-        let d2 = other.storage_slice();
         let s1 = &self.shape;
         let s2 = &other.shape;
         let st1 = &self.strides;
@@ -1012,7 +1288,7 @@ impl Array {
                     }
                 }
             }
-            f(d1[idx1 as usize], d2[idx2 as usize])
+            f(self.get_f64_flat(idx1 as usize), other.get_f64_flat(idx2 as usize))
         };
 
         let out_data: Vec<f64> = if n >= PAR_THRESHOLD {
@@ -1071,6 +1347,17 @@ impl Array {
                         *x = f(*x, s);
                     }
                 }
+                super::core::ArrayStorage::InlineF32(d, _) => {
+                    for i in 0..n {
+                        d[i] = f(d[i] as f64, s) as f32;
+                    }
+                }
+                super::core::ArrayStorage::HeapF32(arc) => {
+                    let v = std::sync::Arc::get_mut(arc).unwrap();
+                    for x in v.iter_mut() {
+                        *x = f(*x as f64, s) as f32;
+                    }
+                }
             }
             return Ok(());
         }
@@ -1096,19 +1383,207 @@ impl Array {
                         }
                     }
                 }
+                super::core::ArrayStorage::InlineF32(d, _) => {
+                    for i in 0..r {
+                        for j in 0..c {
+                            d[i * c + j] = f(d[i * c + j] as f64, vs[j]) as f32;
+                        }
+                    }
+                }
+                super::core::ArrayStorage::HeapF32(arc) => {
+                    let data = std::sync::Arc::get_mut(arc).unwrap();
+                    for i in 0..r {
+                        for j in 0..c {
+                            data[i * c + j] = f(data[i * c + j] as f64, vs[j]) as f32;
+                        }
+                    }
+                }
+            });
+            return Ok(());
+        }
+        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::Vector32>>() {
+            if v32.len_internal() != self.ncols() {
+                return Err(pyo3::exceptions::PyValueError::new_err("Len mismatch"));
+            }
+            self.make_owned();
+            let (r, c) = (self.nrows(), self.ncols());
+            v32.with_slice(|vs| match &mut self.storage {
+                super::core::ArrayStorage::InlineF32(d, _) => {
+                    for i in 0..r {
+                        for j in 0..c {
+                            d[i * c + j] = f(d[i * c + j] as f64, vs[j] as f64) as f32;
+                        }
+                    }
+                }
+                super::core::ArrayStorage::HeapF32(arc) => {
+                    let data = std::sync::Arc::get_mut(arc).unwrap();
+                    for i in 0..r {
+                        for j in 0..c {
+                            data[i * c + j] = f(data[i * c + j] as f64, vs[j] as f64) as f32;
+                        }
+                    }
+                }
+                super::core::ArrayStorage::Inline(d, _) => {
+                    for i in 0..r {
+                        for j in 0..c {
+                            d[i * c + j] = f(d[i * c + j], vs[j] as f64);
+                        }
+                    }
+                }
+                super::core::ArrayStorage::Heap(arc) => {
+                    let data = std::sync::Arc::get_mut(arc).unwrap();
+                    for i in 0..r {
+                        for j in 0..c {
+                            data[i * c + j] = f(data[i * c + j], vs[j] as f64);
+                        }
+                    }
+                }
             });
             return Ok(());
         }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, or Vector32",
         ))
     }
 
     pub fn matmul_array(&self, other: &Array) -> Array {
         let nd1 = self.ndim();
         let nd2 = other.ndim();
+        let is_both_f32 = self.is_f32() && other.is_f32();
 
-        // 2D Fast Path using matrixmultiply (Zero-copy layout aware)
+        if is_both_f32 {
+            // 2D Fast Path using matrixmultiply sgemm (single precision)
+            if nd1 == 2 && nd2 == 2 {
+                let m = self.nrows();
+                let k = self.ncols();
+                let n = other.ncols();
+                if k != other.nrows() {
+                    panic!("MatMul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n);
+                }
+
+                let mut out = vec![0.0_f32; m * n];
+                let rsa = self.strides[0];
+                let csa = self.strides[1];
+                let rsb = other.strides[0];
+                let csb = other.strides[1];
+
+                let s_contig = self.to_contiguous();
+                let o_contig = other.to_contiguous();
+                let s_slice = s_contig.data_f32();
+                let o_slice = o_contig.data_f32();
+
+                unsafe {
+                    matrixmultiply::sgemm(
+                        m,
+                        k,
+                        n,
+                        1.0,
+                        s_slice.as_ptr(),
+                        rsa,
+                        csa,
+                        o_slice.as_ptr(),
+                        rsb,
+                        csb,
+                        0.0,
+                        out.as_mut_ptr(),
+                        n as isize,
+                        1,
+                    );
+                }
+                return Self::from_flat_f32(out, vec![m, n]);
+            }
+
+            // Batch MatMul f32 (Rank 3+)
+            let batch_shape1 = if nd1 > 2 { &self.shape[..nd1 - 2] } else { &[] };
+            let batch_shape2 = if nd2 > 2 {
+                &other.shape[..nd2 - 2]
+            } else {
+                &[]
+            };
+
+            let res_batch = Array::broadcast_shapes(batch_shape1, batch_shape2).unwrap();
+            let m = self.shape[nd1 - 2];
+            let k = self.shape[nd1 - 1];
+            let n = other.shape[nd2 - 1];
+
+            let mut res_shape = res_batch.clone();
+            res_shape.push(m);
+            res_shape.push(n);
+
+            let batch_count: usize = res_batch.iter().product();
+            let slice_size = m * n;
+            let mut out_data = vec![0.0_f32; batch_count * slice_size];
+
+            let rsa = self.strides[nd1 - 2];
+            let csa = self.strides[nd1 - 1];
+            let rsb = other.strides[nd2 - 2];
+            let csb = other.strides[nd2 - 1];
+
+            let s_contig = self.to_contiguous();
+            let o_contig = other.to_contiguous();
+            let s_slice = s_contig.to_vec_f32();
+            let o_slice = o_contig.to_vec_f32();
+
+            let res_batch_strides = Array::compute_strides(&res_batch);
+            let b_st1 = if nd1 > 2 {
+                &self.strides[..nd1 - 2]
+            } else {
+                &[]
+            };
+            let b_st2 = if nd2 > 2 {
+                &other.strides[..nd2 - 2]
+            } else {
+                &[]
+            };
+
+            for i in 0..batch_count {
+                let mut offset1 = 0isize;
+                let mut offset2 = 0isize;
+                let mut rem = i;
+
+                for d in 0..res_batch.len() {
+                    let stride = res_batch_strides[d] as usize;
+                    let coord = rem / stride;
+                    rem %= stride;
+
+                    if d >= res_batch.len() - batch_shape1.len() {
+                        let sd = d - (res_batch.len() - batch_shape1.len());
+                        if batch_shape1[sd] > 1 {
+                            offset1 += coord as isize * b_st1[sd];
+                        }
+                    }
+                    if d >= res_batch.len() - batch_shape2.len() {
+                        let sd = d - (res_batch.len() - batch_shape2.len());
+                        if batch_shape2[sd] > 1 {
+                            offset2 += coord as isize * b_st2[sd];
+                        }
+                    }
+                }
+
+                unsafe {
+                    matrixmultiply::sgemm(
+                        m,
+                        k,
+                        n,
+                        1.0,
+                        s_slice.as_ptr().offset(offset1),
+                        rsa,
+                        csa,
+                        o_slice.as_ptr().offset(offset2),
+                        rsb,
+                        csb,
+                        0.0,
+                        out_data.as_mut_ptr().add(i * slice_size),
+                        n as isize,
+                        1,
+                    );
+                }
+            }
+
+            return Self::from_flat_f32(out_data, res_shape);
+        }
+
+        // 2D Fast Path using matrixmultiply dgemm (double precision)
         if nd1 == 2 && nd2 == 2 {
             let m = self.nrows();
             let k = self.ncols();
@@ -1123,16 +1598,21 @@ impl Array {
             let rsb = other.strides[0];
             let csb = other.strides[1];
 
+            let s_contig = self.to_contiguous();
+            let o_contig = other.to_contiguous();
+            let s_slice = s_contig.data();
+            let o_slice = o_contig.data();
+
             unsafe {
                 matrixmultiply::dgemm(
                     m,
                     k,
                     n,
                     1.0,
-                    self.storage_slice()[self.offset..].as_ptr(),
+                    s_slice.as_ptr(),
                     rsa,
                     csa,
-                    other.storage_slice()[other.offset..].as_ptr(),
+                    o_slice.as_ptr(),
                     rsb,
                     csb,
                     0.0,
@@ -1156,7 +1636,6 @@ impl Array {
         let m = self.shape[nd1 - 2];
         let k = self.shape[nd1 - 1];
         let n = other.shape[nd2 - 1];
-        // Note: inner dim k matching is checked in the 2D path or already verified
 
         let mut res_shape = res_batch.clone();
         res_shape.push(m);
@@ -1166,17 +1645,16 @@ impl Array {
         let slice_size = m * n;
         let mut out_data = vec![0.0; batch_count * slice_size];
 
-        // Strides for the 2D MatMul part
         let rsa = self.strides[nd1 - 2];
         let csa = self.strides[nd1 - 1];
         let rsb = other.strides[nd2 - 2];
         let csb = other.strides[nd2 - 1];
 
-        // Shared slices
-        let s_slice = self.storage_slice();
-        let o_slice = other.storage_slice();
+        let s_contig = self.to_contiguous();
+        let o_contig = other.to_contiguous();
+        let s_slice = s_contig.to_vec_f64();
+        let o_slice = o_contig.to_vec_f64();
 
-        // Stride-aware batch walker
         let res_batch_strides = Array::compute_strides(&res_batch);
         let b_st1 = if nd1 > 2 {
             &self.strides[..nd1 - 2]
@@ -1190,9 +1668,8 @@ impl Array {
         };
 
         for i in 0..batch_count {
-            // Calculate base offsets for this batch slice
-            let mut offset1 = self.offset as isize;
-            let mut offset2 = other.offset as isize;
+            let mut offset1 = 0isize;
+            let mut offset2 = 0isize;
             let mut rem = i;
 
             for d in 0..res_batch.len() {
@@ -1200,7 +1677,6 @@ impl Array {
                 let coord = rem / stride;
                 rem %= stride;
 
-                // Handle broadcasting for batch dimensions
                 if d >= res_batch.len() - batch_shape1.len() {
                     let sd = d - (res_batch.len() - batch_shape1.len());
                     if batch_shape1[sd] > 1 {
@@ -1215,7 +1691,6 @@ impl Array {
                 }
             }
 
-            // Direct dgemm call on this slice
             unsafe {
                 matrixmultiply::dgemm(
                     m,

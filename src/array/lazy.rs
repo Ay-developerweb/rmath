@@ -187,15 +187,26 @@ impl LazyArray {
             return Ok(base_arr);
         }
 
-        // Apply fusion
-        let data = base_arr.data();
-        let n = data.len();
-        let out_data: Vec<f64> = if n >= crate::array::core::PAR_THRESHOLD {
-            data.par_iter().map(|&x| self.apply_recipe(x)).collect()
+        // Apply fusion — preserve dtype
+        if base_arr.is_f32() {
+            let data = base_arr.to_vec_f32();
+            let n = data.len();
+            let out_data: Vec<f32> = if n >= crate::array::core::PAR_THRESHOLD {
+                data.par_iter().map(|&x| self.apply_recipe(x as f64) as f32).collect()
+            } else {
+                data.iter().map(|&x| self.apply_recipe(x as f64) as f32).collect()
+            };
+            Ok(Array::from_flat_f32(out_data, base_arr.shape.clone()))
         } else {
-            data.iter().map(|&x| self.apply_recipe(x)).collect()
-        };
-        Ok(Array::from_flat(out_data, base_arr.shape.clone()))
+            let data = base_arr.to_vec_f64();
+            let n = data.len();
+            let out_data: Vec<f64> = if n >= crate::array::core::PAR_THRESHOLD {
+                data.par_iter().map(|&x| self.apply_recipe(x)).collect()
+            } else {
+                data.iter().map(|&x| self.apply_recipe(x)).collect()
+            };
+            Ok(Array::from_flat(out_data, base_arr.shape.clone()))
+        }
     }
 
     /// Execute the fused pipeline and return the result as an Array.
