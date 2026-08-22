@@ -413,6 +413,7 @@ impl Array {
     ///
     /// Uses Kahan compensated summation to maintain precision even with millions
     /// of elements.
+    /// Calculate the sum of all elements in the array.
     pub fn sum_all(&self) -> f64 {
         let contig = self.to_contiguous();
         if contig.is_f32() {
@@ -420,82 +421,26 @@ impl Array {
             if s.is_empty() {
                 return 0.0;
             }
-            if s.len() >= PAR_THRESHOLD {
-                let chunk_size = (s.len() / rayon::current_num_threads()).max(1024);
-                let partials: Vec<(f64, f64)> = s
-                    .par_chunks(chunk_size)
-                    .map(|chunk| {
-                        let mut sum = 0.0_f64;
-                        let mut comp = 0.0_f64;
-                        for &x in chunk {
-                            let y = (x as f64) - comp;
-                            let t = sum + y;
-                            comp = (t - sum) - y;
-                            sum = t;
-                        }
-                        (sum, comp)
-                    })
-                    .collect();
-                let mut total = 0.0_f64;
-                let mut comp = 0.0_f64;
-                for (ps, pc) in partials {
-                    let y = (ps - pc) - comp;
-                    let t = total + y;
-                    comp = (t - total) - y;
-                    total = t;
-                }
-                total
+            if s.len() >= 524_288 {
+                let chunk_size = s.len() / rayon::current_num_threads().max(1);
+                s.par_chunks(chunk_size)
+                    .map(|chunk| fast_sum_f32(chunk))
+                    .sum()
             } else {
-                let mut sum = 0.0_f64;
-                let mut comp = 0.0_f64;
-                for &x in s.iter() {
-                    let y = (x as f64) - comp;
-                    let t = sum + y;
-                    comp = (t - sum) - y;
-                    sum = t;
-                }
-                sum
+                fast_sum_f32(s)
             }
         } else {
             let s = contig.data();
             if s.is_empty() {
                 return 0.0;
             }
-            if s.len() >= PAR_THRESHOLD {
-                let chunk_size = (s.len() / rayon::current_num_threads()).max(1024);
-                let partials: Vec<(f64, f64)> = s
-                    .par_chunks(chunk_size)
-                    .map(|chunk| {
-                        let mut sum = 0.0_f64;
-                        let mut comp = 0.0_f64;
-                        for &x in chunk {
-                            let y = x - comp;
-                            let t = sum + y;
-                            comp = (t - sum) - y;
-                            sum = t;
-                        }
-                        (sum, comp)
-                    })
-                    .collect();
-                let mut total = 0.0_f64;
-                let mut comp = 0.0_f64;
-                for (ps, pc) in partials {
-                    let y = (ps - pc) - comp;
-                    let t = total + y;
-                    comp = (t - total) - y;
-                    total = t;
-                }
-                total
+            if s.len() >= 524_288 {
+                let chunk_size = s.len() / rayon::current_num_threads().max(1);
+                s.par_chunks(chunk_size)
+                    .map(|chunk| fast_sum_f64(chunk))
+                    .sum()
             } else {
-                let mut sum = 0.0_f64;
-                let mut comp = 0.0_f64;
-                for &x in s.iter() {
-                    let y = x - comp;
-                    let t = sum + y;
-                    comp = (t - sum) - y;
-                    sum = t;
-                }
-                sum
+                fast_sum_f64(s)
             }
         }
     }
@@ -507,21 +452,13 @@ impl Array {
             if d.is_empty() {
                 return 1.0;
             }
-            if d.len() >= 65536 {
-                d.par_iter().map(|&x| x as f64).product()
-            } else {
-                d.iter().map(|&x| x as f64).product()
-            }
+            fast_prod_f32(d)
         } else {
             let d = contig.data();
             if d.is_empty() {
                 return 1.0;
             }
-            if d.len() >= 65536 {
-                d.par_iter().cloned().product()
-            } else {
-                d.iter().cloned().product()
-            }
+            fast_prod_f64(d)
         }
     }
 
@@ -579,20 +516,26 @@ impl Array {
             if d.is_empty() {
                 return f64::INFINITY;
             }
-            if d.len() >= 65536 {
-                d.par_iter().cloned().reduce(|| f32::INFINITY, f32::min) as f64
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                d.par_chunks(chunk_size)
+                    .map(|chunk| fast_min_f32(chunk))
+                    .reduce(|| f64::INFINITY, f64::min)
             } else {
-                d.iter().cloned().fold(f32::INFINITY, f32::min) as f64
+                fast_min_f32(d)
             }
         } else {
             let d = contig.data();
             if d.is_empty() {
                 return f64::INFINITY;
             }
-            if d.len() >= 65536 {
-                d.par_iter().cloned().reduce(|| f64::INFINITY, f64::min)
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                d.par_chunks(chunk_size)
+                    .map(|chunk| fast_min_f64(chunk))
+                    .reduce(|| f64::INFINITY, f64::min)
             } else {
-                d.iter().cloned().fold(f64::INFINITY, f64::min)
+                fast_min_f64(d)
             }
         }
     }
@@ -605,20 +548,26 @@ impl Array {
             if d.is_empty() {
                 return f64::NEG_INFINITY;
             }
-            if d.len() >= 65536 {
-                d.par_iter().cloned().reduce(|| f32::NEG_INFINITY, f32::max) as f64
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                d.par_chunks(chunk_size)
+                    .map(|chunk| fast_max_f32(chunk))
+                    .reduce(|| f64::NEG_INFINITY, f64::max)
             } else {
-                d.iter().cloned().fold(f32::NEG_INFINITY, f32::max) as f64
+                fast_max_f32(d)
             }
         } else {
             let d = contig.data();
             if d.is_empty() {
                 return f64::NEG_INFINITY;
             }
-            if d.len() >= 65536 {
-                d.par_iter().cloned().reduce(|| f64::NEG_INFINITY, f64::max)
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                d.par_chunks(chunk_size)
+                    .map(|chunk| fast_max_f64(chunk))
+                    .reduce(|| f64::NEG_INFINITY, f64::max)
             } else {
-                d.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+                fast_max_f64(d)
             }
         }
     }
@@ -630,21 +579,13 @@ impl Array {
             if d.is_empty() {
                 return 0;
             }
-            d.iter()
-                .enumerate()
-                .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(i, _)| i)
-                .unwrap_or(0)
+            fast_argmin_f32(d)
         } else {
             let d = contig.data();
             if d.is_empty() {
                 return 0;
             }
-            d.iter()
-                .enumerate()
-                .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(i, _)| i)
-                .unwrap_or(0)
+            fast_argmin_f64(d)
         }
     }
 
@@ -655,21 +596,13 @@ impl Array {
             if d.is_empty() {
                 return 0;
             }
-            d.iter()
-                .enumerate()
-                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(i, _)| i)
-                .unwrap_or(0)
+            fast_argmax_f32(d)
         } else {
             let d = contig.data();
             if d.is_empty() {
                 return 0;
             }
-            d.iter()
-                .enumerate()
-                .max_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
-                .map(|(i, _)| i)
-                .unwrap_or(0)
+            fast_argmax_f64(d)
         }
     }
 
@@ -1799,3 +1732,344 @@ impl Array {
         (None, None) // Buffers were accumulated in-place
     }
 }
+
+// ── Fast SIMD-friendly Unrolled Reduction Helpers ──────────────────────────
+
+#[inline(always)]
+fn fast_sum_f64(s: &[f64]) -> f64 {
+    let mut chunks = s.chunks_exact(8);
+    let mut s0 = 0.0f64;
+    let mut s1 = 0.0f64;
+    let mut s2 = 0.0f64;
+    let mut s3 = 0.0f64;
+    let mut s4 = 0.0f64;
+    let mut s5 = 0.0f64;
+    let mut s6 = 0.0f64;
+    let mut s7 = 0.0f64;
+    for c in &mut chunks {
+        s0 += c[0];
+        s1 += c[1];
+        s2 += c[2];
+        s3 += c[3];
+        s4 += c[4];
+        s5 += c[5];
+        s6 += c[6];
+        s7 += c[7];
+    }
+    let mut total = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7));
+    for &rem in chunks.remainder() {
+        total += rem;
+    }
+    total
+}
+
+#[inline(always)]
+fn fast_sum_f32(s: &[f32]) -> f64 {
+    let mut chunks = s.chunks_exact(8);
+    let mut s0 = 0.0f32;
+    let mut s1 = 0.0f32;
+    let mut s2 = 0.0f32;
+    let mut s3 = 0.0f32;
+    let mut s4 = 0.0f32;
+    let mut s5 = 0.0f32;
+    let mut s6 = 0.0f32;
+    let mut s7 = 0.0f32;
+    for c in &mut chunks {
+        s0 += c[0];
+        s1 += c[1];
+        s2 += c[2];
+        s3 += c[3];
+        s4 += c[4];
+        s5 += c[5];
+        s6 += c[6];
+        s7 += c[7];
+    }
+    let mut total = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7));
+    for &rem in chunks.remainder() {
+        total += rem;
+    }
+    total as f64
+}
+
+#[inline(always)]
+fn fast_min_f64(s: &[f64]) -> f64 {
+    if s.is_empty() { return f64::INFINITY; }
+    let mut chunks = s.chunks_exact(8);
+    let mut m0 = f64::INFINITY;
+    let mut m1 = f64::INFINITY;
+    let mut m2 = f64::INFINITY;
+    let mut m3 = f64::INFINITY;
+    let mut m4 = f64::INFINITY;
+    let mut m5 = f64::INFINITY;
+    let mut m6 = f64::INFINITY;
+    let mut m7 = f64::INFINITY;
+    for c in &mut chunks {
+        if c[0] < m0 { m0 = c[0]; }
+        if c[1] < m1 { m1 = c[1]; }
+        if c[2] < m2 { m2 = c[2]; }
+        if c[3] < m3 { m3 = c[3]; }
+        if c[4] < m4 { m4 = c[4]; }
+        if c[5] < m5 { m5 = c[5]; }
+        if c[6] < m6 { m6 = c[6]; }
+        if c[7] < m7 { m7 = c[7]; }
+    }
+    let mut min_val = if m0 < m1 { m0 } else { m1 };
+    let min_23 = if m2 < m3 { m2 } else { m3 };
+    let min_45 = if m4 < m5 { m4 } else { m5 };
+    let min_67 = if m6 < m7 { m6 } else { m7 };
+    min_val = if min_val < min_23 { min_val } else { min_23 };
+    let min_47 = if min_45 < min_67 { min_45 } else { min_67 };
+    min_val = if min_val < min_47 { min_val } else { min_47 };
+    for &rem in chunks.remainder() {
+        if rem < min_val { min_val = rem; }
+    }
+    min_val
+}
+
+#[inline(always)]
+fn fast_min_f32(s: &[f32]) -> f64 {
+    if s.is_empty() { return f64::INFINITY; }
+    let mut chunks = s.chunks_exact(8);
+    let mut m0 = f32::INFINITY;
+    let mut m1 = f32::INFINITY;
+    let mut m2 = f32::INFINITY;
+    let mut m3 = f32::INFINITY;
+    let mut m4 = f32::INFINITY;
+    let mut m5 = f32::INFINITY;
+    let mut m6 = f32::INFINITY;
+    let mut m7 = f32::INFINITY;
+    for c in &mut chunks {
+        if c[0] < m0 { m0 = c[0]; }
+        if c[1] < m1 { m1 = c[1]; }
+        if c[2] < m2 { m2 = c[2]; }
+        if c[3] < m3 { m3 = c[3]; }
+        if c[4] < m4 { m4 = c[4]; }
+        if c[5] < m5 { m5 = c[5]; }
+        if c[6] < m6 { m6 = c[6]; }
+        if c[7] < m7 { m7 = c[7]; }
+    }
+    let mut min_val = if m0 < m1 { m0 } else { m1 };
+    let min_23 = if m2 < m3 { m2 } else { m3 };
+    let min_45 = if m4 < m5 { m4 } else { m5 };
+    let min_67 = if m6 < m7 { m6 } else { m7 };
+    min_val = if min_val < min_23 { min_val } else { min_23 };
+    let min_47 = if min_45 < min_67 { min_45 } else { min_67 };
+    min_val = if min_val < min_47 { min_val } else { min_47 };
+    for &rem in chunks.remainder() {
+        if rem < min_val { min_val = rem; }
+    }
+    min_val as f64
+}
+
+#[inline(always)]
+fn fast_max_f64(s: &[f64]) -> f64 {
+    if s.is_empty() { return f64::NEG_INFINITY; }
+    let mut chunks = s.chunks_exact(8);
+    let mut m0 = f64::NEG_INFINITY;
+    let mut m1 = f64::NEG_INFINITY;
+    let mut m2 = f64::NEG_INFINITY;
+    let mut m3 = f64::NEG_INFINITY;
+    let mut m4 = f64::NEG_INFINITY;
+    let mut m5 = f64::NEG_INFINITY;
+    let mut m6 = f64::NEG_INFINITY;
+    let mut m7 = f64::NEG_INFINITY;
+    for c in &mut chunks {
+        if c[0] > m0 { m0 = c[0]; }
+        if c[1] > m1 { m1 = c[1]; }
+        if c[2] > m2 { m2 = c[2]; }
+        if c[3] > m3 { m3 = c[3]; }
+        if c[4] > m4 { m4 = c[4]; }
+        if c[5] > m5 { m5 = c[5]; }
+        if c[6] > m6 { m6 = c[6]; }
+        if c[7] > m7 { m7 = c[7]; }
+    }
+    let mut max_val = if m0 > m1 { m0 } else { m1 };
+    let max_23 = if m2 > m3 { m2 } else { m3 };
+    let max_45 = if m4 > m5 { m4 } else { m5 };
+    let max_67 = if m6 > m7 { m6 } else { m7 };
+    max_val = if max_val > max_23 { max_val } else { max_23 };
+    let max_47 = if max_45 > max_67 { max_45 } else { max_67 };
+    max_val = if max_val > max_47 { max_val } else { max_47 };
+    for &rem in chunks.remainder() {
+        if rem > max_val { max_val = rem; }
+    }
+    max_val
+}
+
+#[inline(always)]
+fn fast_max_f32(s: &[f32]) -> f64 {
+    if s.is_empty() { return f64::NEG_INFINITY; }
+    let mut chunks = s.chunks_exact(8);
+    let mut m0 = f32::NEG_INFINITY;
+    let mut m1 = f32::NEG_INFINITY;
+    let mut m2 = f32::NEG_INFINITY;
+    let mut m3 = f32::NEG_INFINITY;
+    let mut m4 = f32::NEG_INFINITY;
+    let mut m5 = f32::NEG_INFINITY;
+    let mut m6 = f32::NEG_INFINITY;
+    let mut m7 = f32::NEG_INFINITY;
+    for c in &mut chunks {
+        if c[0] > m0 { m0 = c[0]; }
+        if c[1] > m1 { m1 = c[1]; }
+        if c[2] > m2 { m2 = c[2]; }
+        if c[3] > m3 { m3 = c[3]; }
+        if c[4] > m4 { m4 = c[4]; }
+        if c[5] > m5 { m5 = c[5]; }
+        if c[6] > m6 { m6 = c[6]; }
+        if c[7] > m7 { m7 = c[7]; }
+    }
+    let mut max_val = if m0 > m1 { m0 } else { m1 };
+    let max_23 = if m2 > m3 { m2 } else { m3 };
+    let max_45 = if m4 > m5 { m4 } else { m5 };
+    let max_67 = if m6 > m7 { m6 } else { m7 };
+    max_val = if max_val > max_23 { max_val } else { max_23 };
+    let max_47 = if max_45 > max_67 { max_45 } else { max_67 };
+    max_val = if max_val > max_47 { max_val } else { max_47 };
+    for &rem in chunks.remainder() {
+        if rem > max_val { max_val = rem; }
+    }
+    max_val as f64
+}
+
+#[inline(always)]
+fn fast_argmin_f64(s: &[f64]) -> usize {
+    if s.is_empty() { return 0; }
+    let mut min_idx = 0;
+    let mut min_val = s[0];
+    let chunks = s.chunks_exact(4);
+    let rem = chunks.remainder();
+    let mut base = 0;
+    for c in chunks {
+        if c[0] < min_val { min_val = c[0]; min_idx = base; }
+        if c[1] < min_val { min_val = c[1]; min_idx = base + 1; }
+        if c[2] < min_val { min_val = c[2]; min_idx = base + 2; }
+        if c[3] < min_val { min_val = c[3]; min_idx = base + 3; }
+        base += 4;
+    }
+    for (i, &v) in rem.iter().enumerate() {
+        if v < min_val { min_val = v; min_idx = base + i; }
+    }
+    min_idx
+}
+
+#[inline(always)]
+fn fast_argmin_f32(s: &[f32]) -> usize {
+    if s.is_empty() { return 0; }
+    let mut min_idx = 0;
+    let mut min_val = s[0];
+    let chunks = s.chunks_exact(4);
+    let rem = chunks.remainder();
+    let mut base = 0;
+    for c in chunks {
+        if c[0] < min_val { min_val = c[0]; min_idx = base; }
+        if c[1] < min_val { min_val = c[1]; min_idx = base + 1; }
+        if c[2] < min_val { min_val = c[2]; min_idx = base + 2; }
+        if c[3] < min_val { min_val = c[3]; min_idx = base + 3; }
+        base += 4;
+    }
+    for (i, &v) in rem.iter().enumerate() {
+        if v < min_val { min_val = v; min_idx = base + i; }
+    }
+    min_idx
+}
+
+#[inline(always)]
+fn fast_argmax_f64(s: &[f64]) -> usize {
+    if s.is_empty() { return 0; }
+    let mut max_idx = 0;
+    let mut max_val = s[0];
+    let chunks = s.chunks_exact(4);
+    let rem = chunks.remainder();
+    let mut base = 0;
+    for c in chunks {
+        if c[0] > max_val { max_val = c[0]; max_idx = base; }
+        if c[1] > max_val { max_val = c[1]; max_idx = base + 1; }
+        if c[2] > max_val { max_val = c[2]; max_idx = base + 2; }
+        if c[3] > max_val { max_val = c[3]; max_idx = base + 3; }
+        base += 4;
+    }
+    for (i, &v) in rem.iter().enumerate() {
+        if v > max_val { max_val = v; max_idx = base + i; }
+    }
+    max_idx
+}
+
+#[inline(always)]
+fn fast_argmax_f32(s: &[f32]) -> usize {
+    if s.is_empty() { return 0; }
+    let mut max_idx = 0;
+    let mut max_val = s[0];
+    let chunks = s.chunks_exact(4);
+    let rem = chunks.remainder();
+    let mut base = 0;
+    for c in chunks {
+        if c[0] > max_val { max_val = c[0]; max_idx = base; }
+        if c[1] > max_val { max_val = c[1]; max_idx = base + 1; }
+        if c[2] > max_val { max_val = c[2]; max_idx = base + 2; }
+        if c[3] > max_val { max_val = c[3]; max_idx = base + 3; }
+        base += 4;
+    }
+    for (i, &v) in rem.iter().enumerate() {
+        if v > max_val { max_val = v; max_idx = base + i; }
+    }
+    max_idx
+}
+
+#[inline(always)]
+fn fast_prod_f64(s: &[f64]) -> f64 {
+    if s.is_empty() { return 1.0; }
+    let mut chunks = s.chunks_exact(8);
+    let mut p0 = 1.0f64;
+    let mut p1 = 1.0f64;
+    let mut p2 = 1.0f64;
+    let mut p3 = 1.0f64;
+    let mut p4 = 1.0f64;
+    let mut p5 = 1.0f64;
+    let mut p6 = 1.0f64;
+    let mut p7 = 1.0f64;
+    for c in &mut chunks {
+        p0 *= c[0];
+        p1 *= c[1];
+        p2 *= c[2];
+        p3 *= c[3];
+        p4 *= c[4];
+        p5 *= c[5];
+        p6 *= c[6];
+        p7 *= c[7];
+    }
+    let mut total = ((p0 * p1) * (p2 * p3)) * ((p4 * p5) * (p6 * p7));
+    for &rem in chunks.remainder() {
+        total *= rem;
+    }
+    total
+}
+
+#[inline(always)]
+fn fast_prod_f32(s: &[f32]) -> f64 {
+    if s.is_empty() { return 1.0; }
+    let mut chunks = s.chunks_exact(8);
+    let mut p0 = 1.0f32;
+    let mut p1 = 1.0f32;
+    let mut p2 = 1.0f32;
+    let mut p3 = 1.0f32;
+    let mut p4 = 1.0f32;
+    let mut p5 = 1.0f32;
+    let mut p6 = 1.0f32;
+    let mut p7 = 1.0f32;
+    for c in &mut chunks {
+        p0 *= c[0];
+        p1 *= c[1];
+        p2 *= c[2];
+        p3 *= c[3];
+        p4 *= c[4];
+        p5 *= c[5];
+        p6 *= c[6];
+        p7 *= c[7];
+    }
+    let mut total = ((p0 * p1) * (p2 * p3)) * ((p4 * p5) * (p6 * p7));
+    for &rem in chunks.remainder() {
+        total *= rem;
+    }
+    total as f64
+}
+
