@@ -143,3 +143,30 @@ def test_type_promotion():
     assert isinstance(res, Vector)
     assert res.dtype == "float64"
     assert np.allclose(res.to_list(), [11.0, 22.0, 33.0])
+
+def test_rmath_stats_f32_compatibility():
+    import rmath.stats as rs
+    v32 = rm.Vector32([1.0, 2.0, 3.0, 4.0, 5.0])
+    v32_b = rm.Vector32([2.0, 4.0, 6.0, 8.0, 10.0])
+
+    assert rs.mean(v32) == 3.0
+    assert rs.median(v32) == 3.0
+    assert rs.mode(v32) == 1.0
+    assert np.isclose(rs.std_dev(v32), 1.5811388300841898)
+    assert np.isclose(rs.variance(v32), 2.5)
+    assert np.isclose(rs.iqr(v32), 2.0)
+    assert np.isclose(rs.mad(v32), 1.0)
+    assert np.isclose(rs.kurtosis(v32), -1.3)
+    assert np.isclose(rs.skewness(v32), 0.0)
+    assert np.isclose(rs.correlation(v32, v32_b), 1.0)
+    assert np.isclose(rs.spearman_correlation(v32, v32_b), 1.0)
+    assert np.isclose(rs.covariance(v32, v32_b), 5.0)
+    
+    reg = rs.linear_regression(v32, v32_b)
+    assert np.isclose(reg["slope"], 2.0)
+    assert np.isclose(reg["intercept"], 0.0)
+    assert np.isclose(reg["r_squared"], 1.0)
+
+    desc = rs.describe(v32)
+    assert desc["count"] == 5.0
+    assert desc["mean"] == 3.0

@@ -4,6 +4,23 @@ pub mod regression;
 pub mod distributions;
 
 use pyo3::prelude::*;
+use crate::vector::{Vector, Vector32};
+
+pub fn extract_to_vector(obj: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    if let Ok(v) = obj.extract::<PyRef<Vector>>() {
+        Ok((*v).clone())
+    } else if let Ok(v32) = obj.extract::<PyRef<Vector32>>() {
+        Ok(v32.to_f64())
+    } else if let Ok(list) = obj.extract::<Vec<f64>>() {
+        Ok(Vector::new(list))
+    } else if let Ok(arr) = obj.extract::<PyRef<crate::array::core::Array>>() {
+        Ok(Vector::new(arr.data().to_vec()))
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err(
+            "Expected Vector, Vector32, Array, or Sequence[float]"
+        ))
+    }
+}
 
 pub fn register_stats(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.setattr("__doc__", "rmath.stats — high-performance parallelized statistical analysis.

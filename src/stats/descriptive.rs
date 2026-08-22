@@ -62,15 +62,10 @@ impl WelfordState {
 }
 
 macro_rules! dispatch_stats_op {
-    ($data:expr, $slice:ident, $body:block) => {
-        if let Ok(v) = $data.extract::<PyRef<Vector>>() {
-            v.with_slice(|$slice| $body)
-        } else {
-            let owned: Vec<f64> = $data.extract()?;
-            let $slice = &owned;
-            $body
-        }
-    };
+    ($data:expr, $slice:ident, $body:block) => {{
+        let __v = super::extract_to_vector(&$data)?;
+        __v.with_slice(|$slice| $body)
+    }};
 }
 
 /// Generate a summary report of descriptive statistics for a dataset.
@@ -229,7 +224,7 @@ pub fn mode(data: Bound<'_, PyAny>) -> PyResult<f64> {
 ///     4.5
 #[pyfunction]
 pub fn iqr(data: Bound<'_, PyAny>) -> PyResult<f64> {
-    let v: PyRef<Vector> = data.extract()?;
+    let v = super::extract_to_vector(&data)?;
     if v.is_empty() { return Ok(f64::NAN); }
     
     // Custom sort-once logic for IQR
@@ -257,7 +252,7 @@ pub fn iqr(data: Bound<'_, PyAny>) -> PyResult<f64> {
 /// quantitative data.
 #[pyfunction]
 pub fn mad(data: Bound<'_, PyAny>) -> PyResult<f64> {
-    let v: PyRef<Vector> = data.extract()?;
+    let v = super::extract_to_vector(&data)?;
     if v.is_empty() { return Ok(f64::NAN); }
     let m = v.median();
     let abs_dev = v.sub_scalar(m).abs();
