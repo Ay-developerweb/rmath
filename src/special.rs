@@ -6,7 +6,7 @@ use statrs::function::erf as s_erf_internal;
 
 /// Helper to map a special function across a Vector or list (Standard Vec).
 fn map_special<'py, F>(data: Bound<'py, PyAny>, op: F) -> PyResult<Bound<'py, PyAny>> 
-where F: Fn(f64) -> f64 + Sync + Send + 'static
+where F: Fn(f64) -> f64 + Sync + Send + Copy + 'static
 {
     let py = data.py();
 

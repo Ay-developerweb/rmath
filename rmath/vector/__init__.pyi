@@ -19,7 +19,7 @@ Example:
     >>> result = (v.sin() * 2.0).sum()
 """
 
-from typing import List, Sequence, Union, Tuple, Optional, Any
+from typing import Callable, List, Sequence, Union, Tuple, Optional, Any
 
 # ── Vector class ──────────────────────────────────────────────────────────────
 
@@ -163,6 +163,15 @@ class Vector:
     def __le__(self, other: Union[float, "Vector"]) -> List[bool]: ...
     def __gt__(self, other: Union[float, "Vector"]) -> List[bool]: ...
     def __ge__(self, other: Union[float, "Vector"]) -> List[bool]: ...
+
+    # --- Functional ops (Python callbacks) ---
+    def map(self, f: Callable[[float], float]) -> "Vector":
+        """Apply a Python callable elementwise; returns a new Vector."""
+        ...
+
+    def zip_map(self, other: Union["Vector", Sequence[float]], f: Callable[[float, float], float]) -> "Vector":
+        """Pairwise binary map ``f(a[i], b[i])``; raises ValueError on length mismatch."""
+        ...
 
     # --- Conversion ---
     def to_list(self) -> List[float]:
@@ -697,6 +706,21 @@ def sum_range(start: float, stop: Optional[float] = None, step: float = 1.0) -> 
 def zeros(n: int) -> Vector: ...
 def ones(n: int) -> Vector: ...
 def full(n: int, val: float) -> Vector: ...
+def from_numpy(arr: Any) -> Vector:
+    """Create a Vector directly from a NumPy ndarray without Python iteration."""
+    ...
+def sort(v: Vector) -> Vector:
+    """Return a new Vector sorted ascending."""
+    ...
+def argsort(v: Vector) -> List[int]:
+    """Indices that would sort ``v`` ascending."""
+    ...
+def unique(v: Vector, sorted: bool = True) -> Vector:
+    """Distinct values, optionally sorted."""
+    ...
+def topk(v: Vector, k: int, largest: bool = True) -> Tuple[Vector, List[int]]:
+    """Top-k values and their indices."""
+    ...
 
 def sin(v: Vector)  -> Vector: ...
 def cos(v: Vector)  -> Vector: ...
@@ -1068,6 +1092,15 @@ class Vector32:
         ...
     def where_(self, mask: List[bool], other: "Vector32") -> "Vector32": ...
 
+    # ── Functional ops (Python callbacks) ────────────────────────────────────
+    def map(self, f: Callable[[float], float]) -> "Vector32":
+        """Apply a Python callable elementwise; returns a new Vector32."""
+        ...
+
+    def zip_map(self, other: Union["Vector32", Sequence[float]], f: Callable[[float, float], float]) -> "Vector32":
+        """Pairwise binary map ``f(a[i], b[i])``; raises ValueError on length mismatch."""
+        ...
+
     # ── Sorting & Reordering ─────────────────────────────────────────────────
     def sort(self) -> "Vector32": ...
     def sort_desc(self) -> "Vector32": ...
@@ -1118,4 +1151,6 @@ __all__ = [
     "clamp",
     "add_vec", "sub_vec", "mul_vec", "div_vec",
     "isnan", "isfinite", "isinf", "is_integer", "is_prime",
+    "from_numpy",
+    "sort", "argsort", "unique", "topk",
 ]

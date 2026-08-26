@@ -1374,6 +1374,53 @@ impl Vector32 {
     // Sorting, Dedup & Reordering
     // -----------------------------------------------------------------------
 
+    /// Apply a Python callable elementwise: ``out[i] = f(self[i])``.
+    ///
+    /// Slower than native kernels (re-enters Python per element) but flexible;
+    /// intended for small/medium vectors and ad-hoc transforms.
+    pub fn map(&self, _py: Python<'_>, f: &Bound<'_, PyAny>) -> PyResult<Vector32> {
+        let data: Vec<f32> = self.to_list();
+        let mut out = Vec::with_capacity(data.len());
+        for &x in &data {
+            out.push(f.call1((x as f64,))?.extract::<f64>()? as f32);
+        }
+        Ok(Vector32::new(out))
+    }
+
+    /// Apply a binary Python callable pairwise: ``out[i] = f(a[i], b[i])``.
+    ///
+    /// Accepts a Vector32, Vector, or any float sequence as ``other``. Raises
+    /// ``ValueError`` on length mismatch.
+    pub fn zip_map(
+        &self,
+        _py: Python<'_>,
+        other: &Bound<'_, PyAny>,
+        f: &Bound<'_, PyAny>,
+    ) -> PyResult<Vector32> {
+        let b: Vec<f32> = if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            v.to_list()
+        } else if let Ok(seq) = other.extract::<Vec<f64>>() {
+            seq.iter().map(|&x| x as f32).collect()
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "Expected Vector32 or Sequence[float]",
+            ));
+        };
+        let a: Vec<f32> = self.to_list();
+        if a.len() != b.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Vectors must have the same length: {} vs {}",
+                a.len(),
+                b.len()
+            )));
+        }
+        let mut out = Vec::with_capacity(a.len());
+        for i in 0..a.len() {
+            out.push(f.call1((a[i] as f64, b[i] as f64))?.extract::<f64>()? as f32);
+        }
+        Ok(Vector32::new(out))
+    }
+
     pub fn sort(&self) -> Vector32 {
         let mut out = self.to_list();
         if out.len() >= PAR_THRESHOLD_F32 {

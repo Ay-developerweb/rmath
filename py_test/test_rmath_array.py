@@ -8,7 +8,8 @@ def test_array_creation():
     data = [[1.0, 2.0], [3.0, 4.0]]
     arr = Array(data)
     assert arr.to_list() == data
-    assert arr.shape() == (2, 2)
+    # `shape` is a property (list) on Array, not a method
+    assert list(arr.shape) == [2, 2]
 
 def test_array_factory_methods():
     z = Array.zeros(3, 3)
@@ -59,17 +60,18 @@ def test_array_tools():
     m = Array([[1.0, 2.0], [3.0, 4.0]])
     assert m.transpose().to_list() == [[1.0, 3.0], [2.0, 4.0]]
     
-    # Sum axis=0 (across rows -> cols)
-    assert m.sum(axis=0) == pytest.approx([4.0, 6.0])
+    # Sum axis=0 (across rows -> cols); sum(axis) returns a Vector
+    assert m.sum(axis=0).tolist() == pytest.approx([4.0, 6.0])
     # Sum axis=1 (across columns -> rows)
-    assert m.sum(axis=1) == pytest.approx([3.0, 7.0])
+    assert m.sum(axis=1).tolist() == pytest.approx([3.0, 7.0])
     # Sum axis=None (total)
     assert m.sum() == pytest.approx(10.0)
 
 def test_array_from_numpy():
     data = np.random.rand(10, 10)
     ra_arr = Array.from_numpy(data)
-    assert ra_arr.shape() == (10, 10)
+    # `shape` is a property (list) on Array, not a method
+    assert list(ra_arr.shape) == [10] * 2
     assert ra_arr.to_list()[0][0] == pytest.approx(data[0, 0])
 
 def test_array_sigmoid():

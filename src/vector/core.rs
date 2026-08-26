@@ -430,7 +430,7 @@ impl Vector {
         let n = self.len_internal();
         if n != other.len_internal() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "length mismatch: {} vs {}",
+                "Vectors must have the same length: {} vs {}",
                 n,
                 other.len_internal()
             )));
@@ -632,7 +632,7 @@ impl Vector {
         let n = self.len_internal();
         if n != other.len_internal() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "length mismatch: {} vs {}",
+                "Vectors must have the same length: {} vs {}",
                 n,
                 other.len_internal()
             )));
@@ -701,7 +701,7 @@ impl Vector {
         let n = self.len_internal();
         if n != other.len_internal() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "length mismatch: {} vs {}",
+                "Vectors must have the same length: {} vs {}",
                 n,
                 other.len_internal()
             )));
@@ -770,7 +770,7 @@ impl Vector {
         let n = self.len_internal();
         if n != other.len_internal() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "length mismatch: {} vs {}",
+                "Vectors must have the same length: {} vs {}",
                 n,
                 other.len_internal()
             )));
@@ -839,7 +839,7 @@ impl Vector {
         let n = self.len_internal();
         if n != other.len_internal() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "length mismatch: {} vs {}",
+                "Vectors must have the same length: {} vs {}",
                 n,
                 other.len_internal()
             )));
@@ -1500,7 +1500,7 @@ impl Vector {
         let n = self.len_internal();
         if n != other.len_internal() {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "dot: length mismatch {} vs {}",
+                "dot: Vectors must have the same length: {} vs {}",
                 n,
                 other.len_internal()
             )));
@@ -2171,9 +2171,71 @@ impl Vector {
                 v.with_slice(|s2| s1.iter().zip(s2.iter()).map(|(a, b)| a == b).collect())
             }));
         }
+        // Duck-typed sequence branch (plain Python lists/tuples), matching the
+        // extract_to_vector chain used across the functional API.
+        if let Ok(seq) = other.extract::<Vec<f64>>() {
+            let n = self.len_internal();
+            if n != seq.len() {
+                return Err(pyo3::exceptions::PyValueError::new_err("length mismatch"));
+            }
+            return Ok(self.with_slice(|s1| {
+                s1.iter().zip(seq.iter()).map(|(a, b)| a == b).collect()
+            }));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
             "Expected float or Vector",
         ))
+    }
+
+    // -----------------------------------------------------------------------
+    // Functional ops (Python callbacks)
+    // -----------------------------------------------------------------------
+
+    /// Apply a Python callable elementwise: ``out[i] = f(self[i])``.
+    ///
+    /// Slower than native kernels (re-enters Python per element) but flexible;
+    /// intended for small/medium vectors and ad-hoc transforms.
+    pub fn map(&self, _py: Python<'_>, f: &Bound<'_, PyAny>) -> PyResult<Vector> {
+        let data: Vec<f64> = self.with_slice(|sl| sl.to_vec());
+        let mut out = Vec::with_capacity(data.len());
+        for &x in &data {
+            out.push(f.call1((x,))?.extract::<f64>()?);
+        }
+        Ok(Vector::from_arc(Arc::new(out)))
+    }
+
+    /// Apply a binary Python callable pairwise: ``out[i] = f(a[i], b[i])``.
+    ///
+    /// Accepts a Vector or any float sequence as ``other``. Raises
+    /// ``ValueError`` on length mismatch.
+    pub fn zip_map(
+        &self,
+        _py: Python<'_>,
+        other: &Bound<'_, PyAny>,
+        f: &Bound<'_, PyAny>,
+    ) -> PyResult<Vector> {
+        let b: Vec<f64> = if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            v.with_slice(|sl| sl.to_vec())
+        } else if let Ok(seq) = other.extract::<Vec<f64>>() {
+            seq
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "Expected Vector or Sequence[float]",
+            ));
+        };
+        let a: Vec<f64> = self.with_slice(|sl| sl.to_vec());
+        if a.len() != b.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Vectors must have the same length: {} vs {}",
+                a.len(),
+                b.len()
+            )));
+        }
+        let mut out = Vec::with_capacity(a.len());
+        for i in 0..a.len() {
+            out.push(f.call1((a[i], b[i]))?.extract::<f64>()?);
+        }
+        Ok(Vector::from_arc(Arc::new(out)))
     }
 
     // -----------------------------------------------------------------------

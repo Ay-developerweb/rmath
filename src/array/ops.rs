@@ -1,4 +1,7 @@
 use super::core::{Array, PAR_THRESHOLD};
+use crate::vector::kernels::{
+    map_kernel, map_kernel_f32, zip_kernel, zip_kernel_f32, KERNEL_SERIAL_MAX,
+};
 use crate::vector::Vector;
 use pyo3::prelude::*;
 use rayon::prelude::*;
@@ -995,7 +998,7 @@ impl Array {
     fn broadcast_op(
         &self,
         other: &Array,
-        f: impl Fn(f64, f64) -> f64 + Sync + Copy,
+        f: impl Fn(f64, f64) -> f64 + Sync + Send + Copy,
         _op: &str,
     ) -> PyResult<Self> {
         let res_shape = Array::broadcast_shapes(&self.shape, &other.shape)?;
@@ -1010,13 +1013,12 @@ impl Array {
             // Tier 1: Identical Shapes
             if self.shape == other.shape {
                 let n = s_data.len();
-                let data: Vec<f32> = if n >= PAR_THRESHOLD {
-                    s_data
-                        .par_iter()
-                        .zip(o_data.par_iter())
-                        .map(|(&a, &b)| f(a as f64, b as f64) as f32)
-                        .collect()
+                let data: Vec<f32> = if n > KERNEL_SERIAL_MAX {
+                    let mut out = vec![0.0_f32; n];
+                    zip_kernel_f32(s_data, o_data, &mut out, |a, b| f(a as f64, b as f64) as f32);
+                    out
                 } else {
+                    // Exact-size collect: one allocation, no memset, auto-vectorized.
                     s_data
                         .iter()
                         .zip(o_data.iter())
@@ -1116,21 +1118,33 @@ impl Array {
             return Ok(Self::from_flat_f32(out_data, res_shape));
         }
 
-        // f64 path or mixed f32/f64 (promoted to f64)
+        // f64 path or mixed f32/f64 (promoted to f64).
+        // data() panics on f32 storage, which aborts the whole interpreter under
+        // panic="abort" — so promote any f32 operand to owned f64 storage first.
         let s_contig = self.to_contiguous();
         let o_contig = other.to_contiguous();
-        let s_data = s_contig.data();
-        let o_data = o_contig.data();
+        let s_buf: Vec<f64>;
+        let o_buf: Vec<f64>;
+        let s_data: &[f64] = if s_contig.is_f32() {
+            s_buf = s_contig.data_f32().iter().map(|&x| x as f64).collect();
+            &s_buf
+        } else {
+            s_contig.data()
+        };
+        let o_data: &[f64] = if o_contig.is_f32() {
+            o_buf = o_contig.data_f32().iter().map(|&x| x as f64).collect();
+            &o_buf
+        } else {
+            o_contig.data()
+        };
 
         // Tier 1: Identical Shapes (Hot Path)
         if self.shape == other.shape {
             let n = s_data.len();
-            let data: Vec<f64> = if n >= PAR_THRESHOLD {
-                s_data
-                    .par_iter()
-                    .zip(o_data.par_iter())
-                    .map(|(&a, &b)| f(a, b))
-                    .collect()
+            let data: Vec<f64> = if n > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f64; n];
+                zip_kernel(s_data, o_data, &mut out, f);
+                out
             } else {
                 s_data
                     .iter()
@@ -1533,8 +1547,22 @@ impl Array {
 
             let s_contig = self.to_contiguous();
             let o_contig = other.to_contiguous();
-            let s_slice = s_contig.data();
-            let o_slice = o_contig.data();
+            // data() panics on f32 storage (process abort under panic="abort");
+            // mixed f32/f64 operands are promoted to owned f64 buffers here.
+            let s_buf: Vec<f64>;
+            let o_buf: Vec<f64>;
+            let s_slice: &[f64] = if s_contig.is_f32() {
+                s_buf = s_contig.data_f32().iter().map(|&x| x as f64).collect();
+                &s_buf
+            } else {
+                s_contig.data()
+            };
+            let o_slice: &[f64] = if o_contig.is_f32() {
+                o_buf = o_contig.data_f32().iter().map(|&x| x as f64).collect();
+                &o_buf
+            } else {
+                o_contig.data()
+            };
 
             unsafe {
                 matrixmultiply::dgemm(

@@ -605,20 +605,26 @@ impl Array {
         }
     }
 
-    pub fn map_elements<F: Fn(f64) -> f64 + Sync + Send>(&self, f: F) -> Self {
+    pub fn map_elements<F: Fn(f64) -> f64 + Sync + Send + Copy>(&self, f: F) -> Self {
+        use crate::vector::kernels::{map_kernel, map_kernel_f32, KERNEL_SERIAL_MAX};
         let contig = self.to_contiguous();
         if contig.is_f32() {
             let sd = contig.data_f32();
-            let data: Vec<f32> = if contig.len() >= PAR_THRESHOLD {
-                sd.par_iter().map(|&x| f(x as f64) as f32).collect()
+            let data: Vec<f32> = if sd.len() > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f32; sd.len()];
+                map_kernel_f32(sd, &mut out, |x| f(x as f64) as f32);
+                out
             } else {
+                // Exact-size collect: one allocation, no memset, auto-vectorized.
                 sd.iter().map(|&x| f(x as f64) as f32).collect()
             };
             Self::from_flat_f32(data, self.shape.clone())
         } else {
             let sd = contig.data();
-            let data: Vec<f64> = if contig.len() >= PAR_THRESHOLD {
-                sd.par_iter().map(|&x| f(x)).collect()
+            let data: Vec<f64> = if sd.len() > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f64; sd.len()];
+                map_kernel(sd, &mut out, f);
+                out
             } else {
                 sd.iter().map(|&x| f(x)).collect()
             };
@@ -626,20 +632,25 @@ impl Array {
         }
     }
 
-    pub fn map_elements_f32<F: Fn(f32) -> f32 + Sync + Send>(&self, f: F) -> Self {
+    pub fn map_elements_f32<F: Fn(f32) -> f32 + Sync + Send + Copy>(&self, f: F) -> Self {
+        use crate::vector::kernels::{map_kernel, map_kernel_f32, KERNEL_SERIAL_MAX};
         let contig = self.to_contiguous();
         if contig.is_f32() {
             let sd = contig.data_f32();
-            let data: Vec<f32> = if contig.len() >= PAR_THRESHOLD {
-                sd.par_iter().map(|&x| f(x)).collect()
+            let data: Vec<f32> = if sd.len() > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f32; sd.len()];
+                map_kernel_f32(sd, &mut out, f);
+                out
             } else {
                 sd.iter().map(|&x| f(x)).collect()
             };
             Self::from_flat_f32(data, self.shape.clone())
         } else {
             let sd = contig.data();
-            let data: Vec<f64> = if contig.len() >= PAR_THRESHOLD {
-                sd.par_iter().map(|&x| f(x as f32) as f64).collect()
+            let data: Vec<f64> = if sd.len() > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f64; sd.len()];
+                map_kernel(sd, &mut out, |x| f(x as f32) as f64);
+                out
             } else {
                 sd.iter().map(|&x| f(x as f32) as f64).collect()
             };

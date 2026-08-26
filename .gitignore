@@ -23,6 +23,7 @@ __pycache__/
 *.dll
 *.lib
 *.exe
+*.txt
 
 # IDEs & System
 .vscode/

@@ -9,14 +9,22 @@ use rayon::prelude::*;
 
 const PAR_THRESHOLD: usize = 8_192;
 
+// Target 2 (see target.md): elementwise Array kernels stay single-threaded up
+// to this size — the workload is memory-bound there and Rayon task
+// synchronization costs more than it saves. Above it we fall back to chunked
+// parallel execution.
+pub const KERNEL_SERIAL_MAX: usize = 500_000;
+
 // Cody-Waite constants for exp(x)
-const LOG2E: f64 = 1.442695040888963407359924681001892137;
+// LOG2E is bit-identical to the std constant (verified); the HI/LO split parts
+// below are deliberately truncated so that k * HI is exactly representable.
+const LOG2E: f64 = std::f64::consts::LOG2_E;
 const LN2_HI: f64 = 0.69314718036912381649017333984375;
 const LN2_LO: f64 = 1.90821492927058770002e-10;
 
 // Cody-Waite constants for sin/cos
-const TWO_OVER_PI: f64 = 0.636619772367581343075535053490057448;
-const PI_2_HI: f64 = 1.570796326794896557998981734272092581;
+const TWO_OVER_PI: f64 = std::f64::consts::FRAC_2_PI;
+const PI_2_HI: f64 = std::f64::consts::FRAC_PI_2;
 const PI_2_LO: f64 = 6.123233995736765886130329661375003507e-17;
 
 /// High-precision double-precision polynomial for sin(r) where |r| <= pi/4
@@ -317,11 +325,14 @@ where
 // Single-Precision (f32) High-Performance SIMD Mathematical Kernels
 // ============================================================================
 
-const LOG2E_F32: f32 = 1.4426950408889634_f32;
+const LOG2E_F32: f32 = std::f32::consts::LOG2_E;
+// Cody-Waite high part — deliberately truncated (NOT equal to f32::consts::LN_2)
+// so that k * LN2_HI_F32 stays exact in f32 range reduction.
+#[allow(clippy::approx_constant)]
 const LN2_HI_F32: f32 = 0.69314718056_f32;
 const LN2_LO_F32: f32 = 1.9082149e-9_f32;
-const TWO_OVER_PI_F32: f32 = 0.63661977236758_f32;
-const PI_2_HI_F32: f32 = 1.57079632679_f32;
+const TWO_OVER_PI_F32: f32 = std::f32::consts::FRAC_2_PI;
+const PI_2_HI_F32: f32 = std::f32::consts::FRAC_PI_2;
 const PI_2_LO_F32: f32 = 6.123234e-17_f32;
 
 #[inline(always)]
@@ -581,5 +592,274 @@ where
             }
             i += 1;
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Target 2 kernels: contiguous elementwise binary/unary loops with a high
+// serial cutoff. Identical iteration order to the scalar expression, so
+// results are bit-identical to the previous par_iter paths.
+// ---------------------------------------------------------------------------
+
+/// `dst[i] = f(a[i], b[i])` — serial unrolled loop up to KERNEL_SERIAL_MAX,
+/// chunked Rayon beyond. Monomorphic per call site; LLVM auto-vectorizes the
+/// straight-line unrolled body (AVX2 where available).
+pub fn zip_kernel<F>(a: &[f64], b: &[f64], dst: &mut [f64], f: F)
+where
+    F: Fn(f64, f64) -> f64 + Sync + Send + Copy,
+{
+    let n = a.len();
+    debug_assert_eq!(n, b.len());
+    debug_assert_eq!(n, dst.len());
+    if n > KERNEL_SERIAL_MAX {
+        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+        dst.par_chunks_mut(chunk_size)
+            .zip(a.par_chunks(chunk_size))
+            .zip(b.par_chunks(chunk_size))
+            .for_each(|((d_chunk, a_chunk), b_chunk)| {
+                let len = d_chunk.len();
+                let p_d = d_chunk.as_mut_ptr();
+                let p_a = a_chunk.as_ptr();
+                let p_b = b_chunk.as_ptr();
+                let mut i = 0;
+                while i + 8 <= len {
+                    unsafe {
+                        *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                        *p_d.add(i + 1) = f(*p_a.add(i + 1), *p_b.add(i + 1));
+                        *p_d.add(i + 2) = f(*p_a.add(i + 2), *p_b.add(i + 2));
+                        *p_d.add(i + 3) = f(*p_a.add(i + 3), *p_b.add(i + 3));
+                        *p_d.add(i + 4) = f(*p_a.add(i + 4), *p_b.add(i + 4));
+                        *p_d.add(i + 5) = f(*p_a.add(i + 5), *p_b.add(i + 5));
+                        *p_d.add(i + 6) = f(*p_a.add(i + 6), *p_b.add(i + 6));
+                        *p_d.add(i + 7) = f(*p_a.add(i + 7), *p_b.add(i + 7));
+                    }
+                    i += 8;
+                }
+                while i < len {
+                    unsafe {
+                        *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                    }
+                    i += 1;
+                }
+            });
+    } else {
+        let p_d = dst.as_mut_ptr();
+        let p_a = a.as_ptr();
+        let p_b = b.as_ptr();
+        let mut i = 0;
+        while i + 8 <= n {
+            unsafe {
+                *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                *p_d.add(i + 1) = f(*p_a.add(i + 1), *p_b.add(i + 1));
+                *p_d.add(i + 2) = f(*p_a.add(i + 2), *p_b.add(i + 2));
+                *p_d.add(i + 3) = f(*p_a.add(i + 3), *p_b.add(i + 3));
+                *p_d.add(i + 4) = f(*p_a.add(i + 4), *p_b.add(i + 4));
+                *p_d.add(i + 5) = f(*p_a.add(i + 5), *p_b.add(i + 5));
+                *p_d.add(i + 6) = f(*p_a.add(i + 6), *p_b.add(i + 6));
+                *p_d.add(i + 7) = f(*p_a.add(i + 7), *p_b.add(i + 7));
+            }
+            i += 8;
+        }
+        while i < n {
+            unsafe {
+                *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+            }
+            i += 1;
+        }
+    }
+}
+
+/// `dst[i] = f(src[i])` with the Target-2 serial cutoff.
+pub fn map_kernel<F>(src: &[f64], dst: &mut [f64], f: F)
+where
+    F: Fn(f64) -> f64 + Sync + Send + Copy,
+{
+    let n = src.len();
+    debug_assert_eq!(n, dst.len());
+    if n > KERNEL_SERIAL_MAX {
+        apply_kernel(src, dst, f);
+        return;
+    }
+    let p_d = dst.as_mut_ptr();
+    let p_s = src.as_ptr();
+    let mut i = 0;
+    while i + 8 <= n {
+        unsafe {
+            *p_d.add(i) = f(*p_s.add(i));
+            *p_d.add(i + 1) = f(*p_s.add(i + 1));
+            *p_d.add(i + 2) = f(*p_s.add(i + 2));
+            *p_d.add(i + 3) = f(*p_s.add(i + 3));
+            *p_d.add(i + 4) = f(*p_s.add(i + 4));
+            *p_d.add(i + 5) = f(*p_s.add(i + 5));
+            *p_d.add(i + 6) = f(*p_s.add(i + 6));
+            *p_d.add(i + 7) = f(*p_s.add(i + 7));
+        }
+        i += 8;
+    }
+    while i < n {
+        unsafe {
+            *p_d.add(i) = f(*p_s.add(i));
+        }
+        i += 1;
+    }
+}
+
+/// f32 twin of [`zip_kernel`] (16-way unrolled).
+pub fn zip_kernel_f32<F>(a: &[f32], b: &[f32], dst: &mut [f32], f: F)
+where
+    F: Fn(f32, f32) -> f32 + Sync + Send + Copy,
+{
+    let n = a.len();
+    debug_assert_eq!(n, b.len());
+    debug_assert_eq!(n, dst.len());
+    if n > KERNEL_SERIAL_MAX {
+        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+        dst.par_chunks_mut(chunk_size)
+            .zip(a.par_chunks(chunk_size))
+            .zip(b.par_chunks(chunk_size))
+            .for_each(|((d_chunk, a_chunk), b_chunk)| {
+                let len = d_chunk.len();
+                let p_d = d_chunk.as_mut_ptr();
+                let p_a = a_chunk.as_ptr();
+                let p_b = b_chunk.as_ptr();
+                let mut i = 0;
+                while i + 16 <= len {
+                    unsafe {
+                        *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                        *p_d.add(i + 1) = f(*p_a.add(i + 1), *p_b.add(i + 1));
+                        *p_d.add(i + 2) = f(*p_a.add(i + 2), *p_b.add(i + 2));
+                        *p_d.add(i + 3) = f(*p_a.add(i + 3), *p_b.add(i + 3));
+                        *p_d.add(i + 4) = f(*p_a.add(i + 4), *p_b.add(i + 4));
+                        *p_d.add(i + 5) = f(*p_a.add(i + 5), *p_b.add(i + 5));
+                        *p_d.add(i + 6) = f(*p_a.add(i + 6), *p_b.add(i + 6));
+                        *p_d.add(i + 7) = f(*p_a.add(i + 7), *p_b.add(i + 7));
+                        *p_d.add(i + 8) = f(*p_a.add(i + 8), *p_b.add(i + 8));
+                        *p_d.add(i + 9) = f(*p_a.add(i + 9), *p_b.add(i + 9));
+                        *p_d.add(i + 10) = f(*p_a.add(i + 10), *p_b.add(i + 10));
+                        *p_d.add(i + 11) = f(*p_a.add(i + 11), *p_b.add(i + 11));
+                        *p_d.add(i + 12) = f(*p_a.add(i + 12), *p_b.add(i + 12));
+                        *p_d.add(i + 13) = f(*p_a.add(i + 13), *p_b.add(i + 13));
+                        *p_d.add(i + 14) = f(*p_a.add(i + 14), *p_b.add(i + 14));
+                        *p_d.add(i + 15) = f(*p_a.add(i + 15), *p_b.add(i + 15));
+                    }
+                    i += 16;
+                }
+                while i < len {
+                    unsafe {
+                        *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                    }
+                    i += 1;
+                }
+            });
+    } else {
+        let p_d = dst.as_mut_ptr();
+        let p_a = a.as_ptr();
+        let p_b = b.as_ptr();
+        let mut i = 0;
+        while i + 16 <= n {
+            unsafe {
+                *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                *p_d.add(i + 1) = f(*p_a.add(i + 1), *p_b.add(i + 1));
+                *p_d.add(i + 2) = f(*p_a.add(i + 2), *p_b.add(i + 2));
+                *p_d.add(i + 3) = f(*p_a.add(i + 3), *p_b.add(i + 3));
+                *p_d.add(i + 4) = f(*p_a.add(i + 4), *p_b.add(i + 4));
+                *p_d.add(i + 5) = f(*p_a.add(i + 5), *p_b.add(i + 5));
+                *p_d.add(i + 6) = f(*p_a.add(i + 6), *p_b.add(i + 6));
+                *p_d.add(i + 7) = f(*p_a.add(i + 7), *p_b.add(i + 7));
+                *p_d.add(i + 8) = f(*p_a.add(i + 8), *p_b.add(i + 8));
+                *p_d.add(i + 9) = f(*p_a.add(i + 9), *p_b.add(i + 9));
+                *p_d.add(i + 10) = f(*p_a.add(i + 10), *p_b.add(i + 10));
+                *p_d.add(i + 11) = f(*p_a.add(i + 11), *p_b.add(i + 11));
+                *p_d.add(i + 12) = f(*p_a.add(i + 12), *p_b.add(i + 12));
+                *p_d.add(i + 13) = f(*p_a.add(i + 13), *p_b.add(i + 13));
+                *p_d.add(i + 14) = f(*p_a.add(i + 14), *p_b.add(i + 14));
+                *p_d.add(i + 15) = f(*p_a.add(i + 15), *p_b.add(i + 15));
+            }
+            i += 16;
+        }
+        while i < n {
+            unsafe {
+                *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+            }
+            i += 1;
+        }
+    }
+}
+
+/// f32 twin of [`map_kernel`] (16-way unrolled).
+pub fn map_kernel_f32<F>(src: &[f32], dst: &mut [f32], f: F)
+where
+    F: Fn(f32) -> f32 + Sync + Send + Copy,
+{
+    let n = src.len();
+    debug_assert_eq!(n, dst.len());
+    if n > KERNEL_SERIAL_MAX {
+        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+        dst.par_chunks_mut(chunk_size)
+            .zip(src.par_chunks(chunk_size))
+            .for_each(|(d_chunk, s_chunk)| {
+                let len = d_chunk.len();
+                let p_d = d_chunk.as_mut_ptr();
+                let p_s = s_chunk.as_ptr();
+                let mut i = 0;
+                while i + 16 <= len {
+                    unsafe {
+                        *p_d.add(i) = f(*p_s.add(i));
+                        *p_d.add(i + 1) = f(*p_s.add(i + 1));
+                        *p_d.add(i + 2) = f(*p_s.add(i + 2));
+                        *p_d.add(i + 3) = f(*p_s.add(i + 3));
+                        *p_d.add(i + 4) = f(*p_s.add(i + 4));
+                        *p_d.add(i + 5) = f(*p_s.add(i + 5));
+                        *p_d.add(i + 6) = f(*p_s.add(i + 6));
+                        *p_d.add(i + 7) = f(*p_s.add(i + 7));
+                        *p_d.add(i + 8) = f(*p_s.add(i + 8));
+                        *p_d.add(i + 9) = f(*p_s.add(i + 9));
+                        *p_d.add(i + 10) = f(*p_s.add(i + 10));
+                        *p_d.add(i + 11) = f(*p_s.add(i + 11));
+                        *p_d.add(i + 12) = f(*p_s.add(i + 12));
+                        *p_d.add(i + 13) = f(*p_s.add(i + 13));
+                        *p_d.add(i + 14) = f(*p_s.add(i + 14));
+                        *p_d.add(i + 15) = f(*p_s.add(i + 15));
+                    }
+                    i += 16;
+                }
+                while i < len {
+                    unsafe {
+                        *p_d.add(i) = f(*p_s.add(i));
+                    }
+                    i += 1;
+                }
+            });
+        return;
+    }
+    let p_d = dst.as_mut_ptr();
+    let p_s = src.as_ptr();
+    let mut i = 0;
+    while i + 16 <= n {
+        unsafe {
+            *p_d.add(i) = f(*p_s.add(i));
+            *p_d.add(i + 1) = f(*p_s.add(i + 1));
+            *p_d.add(i + 2) = f(*p_s.add(i + 2));
+            *p_d.add(i + 3) = f(*p_s.add(i + 3));
+            *p_d.add(i + 4) = f(*p_s.add(i + 4));
+            *p_d.add(i + 5) = f(*p_s.add(i + 5));
+            *p_d.add(i + 6) = f(*p_s.add(i + 6));
+            *p_d.add(i + 7) = f(*p_s.add(i + 7));
+            *p_d.add(i + 8) = f(*p_s.add(i + 8));
+            *p_d.add(i + 9) = f(*p_s.add(i + 9));
+            *p_d.add(i + 10) = f(*p_s.add(i + 10));
+            *p_d.add(i + 11) = f(*p_s.add(i + 11));
+            *p_d.add(i + 12) = f(*p_s.add(i + 12));
+            *p_d.add(i + 13) = f(*p_s.add(i + 13));
+            *p_d.add(i + 14) = f(*p_s.add(i + 14));
+            *p_d.add(i + 15) = f(*p_s.add(i + 15));
+        }
+        i += 16;
+    }
+    while i < n {
+        unsafe {
+            *p_d.add(i) = f(*p_s.add(i));
+        }
+        i += 1;
     }
 }

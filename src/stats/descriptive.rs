@@ -162,7 +162,19 @@ pub fn std_dev(data: Bound<'_, PyAny>) -> PyResult<f64> {
 #[pyfunction]
 pub fn median(data: Bound<'_, PyAny>) -> PyResult<f64> {
     dispatch_stats_op!(data, slice, {
-        if slice.is_empty() { return Ok(f64::NAN); }
+        // Named-method policy: domain errors raise instead of propagating NaN
+        // (and never panic — a partial_cmp().unwrap() here aborted the whole
+        // interpreter on NaN input under panic="abort").
+        if slice.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "median requires at least one element",
+            ));
+        }
+        if slice.iter().any(|x| x.is_nan()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "median does not support NaN",
+            ));
+        }
         let mut v = slice.to_vec();
         let mid = v.len() / 2;
         v.select_nth_unstable_by(mid, |a, b| a.partial_cmp(b).unwrap());
@@ -229,7 +241,7 @@ pub fn iqr(data: Bound<'_, PyAny>) -> PyResult<f64> {
     
     // Custom sort-once logic for IQR
     let mut sorted = v.with_slice(|s| s.to_vec());
-    sorted.par_sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
+    sorted.par_sort_unstable_by(f64::total_cmp);
 
     let n = sorted.len() as f64;
     let get_p = |p: f64| {
