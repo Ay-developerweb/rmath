@@ -164,10 +164,12 @@ pub fn cos(v: &Vector) -> Vector {
 pub fn tan(v: &Vector) -> Vector {
     v.tan()
 }
+/// Element-wise inverse sine.
 #[pyfunction]
 pub fn asin(v: &Vector) -> Vector {
     v.asin()
 }
+/// Element-wise inverse cosine.
 #[pyfunction]
 pub fn acos(v: &Vector) -> Vector {
     v.acos()
@@ -176,10 +178,12 @@ pub fn acos(v: &Vector) -> Vector {
 pub fn atan(v: &Vector) -> Vector {
     v.atan()
 }
+/// Element-wise hyperbolic sine.
 #[pyfunction]
 pub fn sinh(v: &Vector) -> Vector {
     v.sinh()
 }
+/// Element-wise hyperbolic cosine.
 #[pyfunction]
 pub fn cosh(v: &Vector) -> Vector {
     v.cosh()
@@ -192,10 +196,12 @@ pub fn tanh(v: &Vector) -> Vector {
 pub fn exp(v: &Vector) -> Vector {
     v.exp()
 }
+/// Element-wise base-2 exponential: 2^x.
 #[pyfunction]
 pub fn exp2(v: &Vector) -> Vector {
     v.exp2()
 }
+/// Element-wise e^x - 1 (accurate near x=0).
 #[pyfunction]
 pub fn expm1(v: &Vector) -> Vector {
     v.expm1()
@@ -204,14 +210,17 @@ pub fn expm1(v: &Vector) -> Vector {
 pub fn log(v: &Vector) -> Vector {
     v.log()
 }
+/// Element-wise base-2 logarithm.
 #[pyfunction]
 pub fn log2(v: &Vector) -> Vector {
     v.log2()
 }
+/// Element-wise base-10 logarithm.
 #[pyfunction]
 pub fn log10(v: &Vector) -> Vector {
     v.log10()
 }
+/// Element-wise ln(1 + x) (accurate near x=0).
 #[pyfunction]
 pub fn log1p(v: &Vector) -> Vector {
     v.log1p()
@@ -224,6 +233,7 @@ pub fn sqrt(v: &Vector) -> Vector {
 pub fn cbrt(v: &Vector) -> Vector {
     v.cbrt()
 }
+/// Element-wise absolute value.
 #[pyfunction]
 pub fn abs(v: &Vector) -> Vector {
     v.abs()
@@ -244,14 +254,17 @@ pub fn round(v: &Vector) -> Vector {
 pub fn trunc(v: &Vector) -> Vector {
     v.trunc()
 }
+/// Element-wise fractional part: x - floor(x).
 #[pyfunction]
 pub fn fract(v: &Vector) -> Vector {
     v.fract()
 }
+/// Element-wise signum: -1, 0, or +1.
 #[pyfunction]
 pub fn signum(v: &Vector) -> Vector {
     v.signum()
 }
+/// Element-wise reciprocal: 1/x.
 #[pyfunction]
 pub fn recip(v: &Vector) -> Vector {
     v.recip()
@@ -268,6 +281,7 @@ pub fn recip(v: &Vector) -> Vector {
 pub fn vsum(v: &Vector) -> f64 {
     v.sum()
 }
+/// Product of all elements. Returns `1.0` for an empty vector.
 #[pyfunction]
 pub fn prod(v: &Vector) -> f64 {
     v.prod()
@@ -377,18 +391,22 @@ pub fn dot(v1: &Vector, v2: &Vector) -> PyResult<f64> {
 // Free-function arithmetic
 // ---------------------------------------------------------------------------
 
+/// Add a scalar to every element.
 #[pyfunction]
 pub fn add_scalar(v: &Vector, s: f64) -> Vector {
     v.map_internal(move |x| x + s)
 }
+/// Subtract a scalar from every element.
 #[pyfunction]
 pub fn sub_scalar(v: &Vector, s: f64) -> Vector {
     v.map_internal(move |x| x - s)
 }
+/// Multiply every element by a scalar.
 #[pyfunction]
 pub fn mul_scalar(v: &Vector, s: f64) -> Vector {
     v.map_internal(move |x| x * s)
 }
+/// Divide every element by a scalar. Raises `ZeroDivisionError` on zero.
 #[pyfunction]
 pub fn div_scalar(v: &Vector, s: f64) -> PyResult<Vector> {
     if s == 0.0 {
@@ -398,27 +416,33 @@ pub fn div_scalar(v: &Vector, s: f64) -> PyResult<Vector> {
     }
     Ok(v.map_internal(move |x| x / s))
 }
+/// Element-wise power with a scalar exponent.
 #[pyfunction]
 pub fn pow_scalar(v: &Vector, e: f64) -> Vector {
     v.pow_scalar(e)
 }
+/// Clamp each element to [lo, hi].
 #[pyfunction]
 pub fn clamp(v: &Vector, lo: f64, hi: f64) -> Vector {
     v.clamp(lo, hi)
 }
 
+/// Element-wise addition of two vectors.
 #[pyfunction]
 pub fn add_vec(v1: &Vector, v2: &Vector) -> PyResult<Vector> {
     v1.zip_map_internal(v2, move |a, b| a + b)
 }
+/// Element-wise subtraction of two vectors.
 #[pyfunction]
 pub fn sub_vec(v1: &Vector, v2: &Vector) -> PyResult<Vector> {
     v1.zip_map_internal(v2, move |a, b| a - b)
 }
+/// Element-wise multiplication of two vectors.
 #[pyfunction]
 pub fn mul_vec(v1: &Vector, v2: &Vector) -> PyResult<Vector> {
     v1.zip_map_internal(v2, move |a, b| a * b)
 }
+/// Element-wise division of two vectors.
 #[pyfunction]
 pub fn div_vec(v1: &Vector, v2: &Vector) -> PyResult<Vector> {
     // Documents IEEE behaviour: 0-divisors yield INFINITY, not an error.

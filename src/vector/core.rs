@@ -1694,11 +1694,24 @@ impl Vector {
         Ok(Vector::new(d))
     }
 
+    /// Data type of vector elements (always `"float64"`).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2, 3]).dtype
+    ///     'float64'
     #[getter]
     pub fn dtype(&self) -> &str {
         "float64"
     }
 
+    /// Convert to float32 (Vector32). Data is narrowed with possible precision loss.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([1.5, 2.5]).to_f32()
+    ///     >>> v.dtype
+    ///     'float32'
     pub fn to_f32(&self) -> super::vector32::Vector32 {
         self.with_slice(|s| {
             let f32_vec: Vec<f32> = s.iter().map(|&x| x as f32).collect();
@@ -1706,6 +1719,14 @@ impl Vector {
         })
     }
 
+    /// Cast vector to a different dtype.
+    ///
+    /// Supported dtypes: `"float64"` / `"f64"` / `"float"` and `"float32"` / `"f32"`.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2]).astype("float32").dtype
+    ///     'float32'
     pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
         Python::with_gil(|py| {
             match dtype.to_lowercase().as_str() {
@@ -1764,16 +1785,34 @@ impl Vector {
         Vector::full_internal(n, val)
     }
 
+    /// Create a Vector of `n` uniform random values in [0, 1).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> len(Vector.random(5))
+    ///     5
     #[staticmethod]
     pub fn random(n: usize) -> Self {
         super::ops::vector_rand(n)
     }
 
+    /// Create a Vector of `n` standard-normal (Z ~ N(0,1)) samples.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> len(Vector.randn(5))
+    ///     5
     #[staticmethod]
     pub fn randn(n: usize) -> Self {
         super::ops::vector_randn(n)
     }
 
+    /// Create a reproducible uniform-random Vector using a fixed seed.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector.rand_seeded(3, 42)
+    ///     Vector([0.52655741, 0.54272521, 0.6364651], dtype=float64)
     #[staticmethod]
     pub fn rand_seeded(n: usize, seed: u64) -> Self {
         super::ops::vector_rand_seeded(n, seed)
@@ -1823,6 +1862,14 @@ impl Vector {
         Vector::new(data)
     }
 
+    /// Create a range Vector: `range(stop)` or `range(start, stop, step)`.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector.range(5)
+    ///     Vector([0.0, 1.0, 2.0, 3.0, 4.0], dtype=float64)
+    ///     >>> Vector.range(0, 10, 2)
+    ///     Vector([0.0, 2.0, 4.0, 6.0, 8.0], dtype=float64)
     #[staticmethod]
     #[pyo3(name = "range", signature = (start, stop = None, step = 1.0))]
     pub fn range_py(start: f64, stop: Option<f64>, step: f64) -> Self {
@@ -1889,17 +1936,35 @@ impl Vector {
     // Python sequence protocol
     // -----------------------------------------------------------------------
 
+    /// Shape of the vector as a list (always `[n]`).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2, 3]).shape
+    ///     [3]
     #[getter]
     pub fn shape(&self) -> Vec<usize> {
         vec![self.len_internal()]
     }
 
+    /// Number of dimensions (always 1).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2, 3]).ndim
+    ///     1
     #[getter]
     #[pyo3(name = "ndim")]
     pub fn ndim_py(&self) -> usize {
         1
     }
 
+    /// Total number of elements.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2, 3]).size
+    ///     3
     #[getter]
     pub fn size(&self) -> usize {
         self.len_internal()
@@ -2464,6 +2529,14 @@ impl Vector {
         ))
     }
 
+    /// Element-wise power: self^exp.
+    ///
+    /// Accepts a float exponent or a Vector of per-element exponents.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([2, 3]).pow(2)
+    ///     Vector([4.0, 9.0], dtype=float64)
     pub fn pow(&self, exp: &Bound<'_, PyAny>) -> PyResult<Vector> {
         self.__pow__(exp, None)
     }
@@ -2512,28 +2585,78 @@ impl Vector {
         Ok(arr)
     }
 
+    /// Element-wise addition. Accepts a Vector, Vector32, or scalar.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2]).add(Vector([3, 4]))
+    ///     Vector([4.0, 6.0], dtype=float64)
+    ///     >>> Vector([1, 2]).add(10)
+    ///     Vector([11.0, 12.0], dtype=float64)
     pub fn add(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
         self.__add__(other)
     }
+    /// Element-wise subtraction. Accepts a Vector, Vector32, or scalar.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([5, 7]).sub(Vector([1, 2]))
+    ///     Vector([4.0, 5.0], dtype=float64)
     pub fn sub(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
         self.__sub__(other)
     }
+    /// Element-wise multiplication. Accepts a Vector, Vector32, or scalar.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([2, 3]).mul(Vector([4, 5]))
+    ///     Vector([8.0, 15.0], dtype=float64)
     pub fn mul(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
         self.__mul__(other)
     }
+    /// Element-wise division. Accepts a Vector, Vector32, or scalar.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([4, 6]).div(Vector([2, 3]))
+    ///     Vector([2.0, 2.0], dtype=float64)
     pub fn div(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
         self.__truediv__(other)
     }
 
+    /// Element-wise addition with another Vector (typed, fast path).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2]).add_vec(Vector([3, 4]))
+    ///     Vector([4.0, 6.0], dtype=float64)
     pub fn add_vec(&self, other: &Vector) -> PyResult<Vector> {
         self.zip_map_internal(other, |a, b| a + b)
     }
+    /// Element-wise subtraction with another Vector (typed, fast path).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([5, 7]).sub_vec(Vector([1, 2]))
+    ///     Vector([4.0, 5.0], dtype=float64)
     pub fn sub_vec(&self, other: &Vector) -> PyResult<Vector> {
         self.zip_map_internal(other, |a, b| a - b)
     }
+    /// Element-wise multiplication with another Vector (typed, fast path).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([2, 3]).mul_vec(Vector([4, 5]))
+    ///     Vector([8.0, 15.0], dtype=float64)
     pub fn mul_vec(&self, other: &Vector) -> PyResult<Vector> {
         self.zip_map_internal(other, |a, b| a * b)
     }
+    /// Element-wise division with another Vector (typed, fast path).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([4, 6]).div_vec(Vector([2, 3]))
+    ///     Vector([2.0, 2.0], dtype=float64)
     pub fn div_vec(&self, other: &Vector) -> PyResult<Vector> {
         self.zip_map_internal(other, |a, b| a / b)
     }
@@ -2554,6 +2677,13 @@ impl Vector {
     // In-Place Mutating Operations (Zero Allocation / Buffer Reuse)
     // -----------------------------------------------------------------------
 
+    /// In-place addition. Accepts a float, Vector, or Vector32.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([1, 2, 3])
+    ///     >>> v.add_(10); v
+    ///     Vector([11.0, 12.0, 13.0], dtype=float64)
     pub fn add_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
         let mut slf_mut = slf.borrow_mut();
         if let Ok(s) = other.extract::<f64>() {
@@ -2575,6 +2705,13 @@ impl Vector {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, or Vector32"))
     }
 
+    /// In-place subtraction. Accepts a float, Vector, or Vector32.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([10, 20, 30])
+    ///     >>> v.sub_(5); v
+    ///     Vector([5.0, 15.0, 25.0], dtype=float64)
     pub fn sub_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
         let mut slf_mut = slf.borrow_mut();
         if let Ok(s) = other.extract::<f64>() {
@@ -2596,6 +2733,13 @@ impl Vector {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, or Vector32"))
     }
 
+    /// In-place multiplication. Accepts a float, Vector, or Vector32.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([1, 2, 3])
+    ///     >>> v.mul_(2); v
+    ///     Vector([2.0, 4.0, 6.0], dtype=float64)
     pub fn mul_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
         let mut slf_mut = slf.borrow_mut();
         if let Ok(s) = other.extract::<f64>() {
@@ -2617,6 +2761,13 @@ impl Vector {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, or Vector32"))
     }
 
+    /// In-place division. Accepts a float, Vector, or Vector32. Raises `ZeroDivisionError` on zero divisor.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([10, 20, 30])
+    ///     >>> v.div_(2); v
+    ///     Vector([5.0, 10.0, 15.0], dtype=float64)
     pub fn div_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
         let mut slf_mut = slf.borrow_mut();
         if let Ok(s) = other.extract::<f64>() {
@@ -2641,21 +2792,49 @@ impl Vector {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, or Vector32"))
     }
 
+    /// In-place addition of a scalar.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([1, 2, 3])
+    ///     >>> v.add_scalar_(10); v
+    ///     Vector([11.0, 12.0, 13.0], dtype=float64)
     pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
         slf.borrow_mut().add_assign_scalar(s);
         slf.clone()
     }
 
+    /// In-place subtraction of a scalar.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([10, 20, 30])
+    ///     >>> v.sub_scalar_(5); v
+    ///     Vector([5.0, 15.0, 25.0], dtype=float64)
     pub fn sub_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
         slf.borrow_mut().sub_assign_scalar(s);
         slf.clone()
     }
 
+    /// In-place multiplication by a scalar.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([1, 2, 3])
+    ///     >>> v.mul_scalar_(2); v
+    ///     Vector([2.0, 4.0, 6.0], dtype=float64)
     pub fn mul_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
         slf.borrow_mut().mul_assign_scalar(s);
         slf.clone()
     }
 
+    /// In-place division by a scalar. Raises `ZeroDivisionError` on zero divisor.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([10, 20, 30])
+    ///     >>> v.div_scalar_(2); v
+    ///     Vector([5.0, 10.0, 15.0], dtype=float64)
     pub fn div_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> PyResult<Bound<'py, Self>> {
         if s == 0.0 {
             return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
@@ -2664,31 +2843,73 @@ impl Vector {
         Ok(slf.clone())
     }
 
+    /// In-place element-wise sine.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([0, 1, 2])
+    ///     >>> v.sin_(); v
+    ///     Vector([0.0, 0.84147098, 0.90929743], dtype=float64)
     pub fn sin_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
         slf.borrow_mut().sin_assign();
         slf.clone()
     }
 
+    /// In-place element-wise cosine.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([0, 1, 2])
+    ///     >>> v.cos_(); v
+    ///     Vector([1.0, 0.54030231, -0.41614684], dtype=float64)
     pub fn cos_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
         slf.borrow_mut().cos_assign();
         slf.clone()
     }
 
+    /// In-place element-wise natural exponential: e^x.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([0, 1, 2])
+    ///     >>> v.exp_(); v
+    ///     Vector([1.0, 2.71828183, 7.3890561], dtype=float64)
     pub fn exp_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
         slf.borrow_mut().exp_assign();
         slf.clone()
     }
 
+    /// In-place element-wise square root.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([1, 4, 9])
+    ///     >>> v.sqrt_(); v
+    ///     Vector([1.0, 2.0, 3.0], dtype=float64)
     pub fn sqrt_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
         slf.borrow_mut().sqrt_assign();
         slf.clone()
     }
 
+    /// In-place element-wise absolute value.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([-1, 2, -3])
+    ///     >>> v.abs_(); v
+    ///     Vector([1.0, 2.0, 3.0], dtype=float64)
     pub fn abs_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
         slf.borrow_mut().abs_assign();
         slf.clone()
     }
 
+    /// In-place clamp elements to [min, max].
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([-3, 0, 4])
+    ///     >>> v.clamp_(-1, 2); v
+    ///     Vector([-1.0, 0.0, 2.0], dtype=float64)
     pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: f64, max: f64) -> Bound<'py, Self> {
         slf.borrow_mut().clamp_assign(min, max);
         slf.clone()
@@ -2751,21 +2972,45 @@ impl Vector {
     // (internal implementations live in the non-pymethods impl block)
     // -----------------------------------------------------------------------
 
+    /// Add a scalar to every element (releases GIL).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2]).add_scalar(10)
+    ///     Vector([11.0, 12.0], dtype=float64)
     #[pyo3(name = "add_scalar")]
     pub fn add_scalar_py(&self, py: Python<'_>, s: f64) -> Vector {
         let this = self.clone();
         py.allow_threads(move || this.add_scalar(s))
     }
+    /// Subtract a scalar from every element (releases GIL).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([10, 20]).sub_scalar(5)
+    ///     Vector([5.0, 15.0], dtype=float64)
     #[pyo3(name = "sub_scalar")]
     pub fn sub_scalar_py(&self, py: Python<'_>, s: f64) -> Vector {
         let this = self.clone();
         py.allow_threads(move || this.sub_scalar(s))
     }
+    /// Multiply every element by a scalar (releases GIL).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2]).mul_scalar(3)
+    ///     Vector([3.0, 6.0], dtype=float64)
     #[pyo3(name = "mul_scalar")]
     pub fn mul_scalar_py(&self, py: Python<'_>, s: f64) -> Vector {
         let this = self.clone();
         py.allow_threads(move || this.mul_scalar(s))
     }
+    /// Divide every element by a scalar (releases GIL). Raises `ZeroDivisionError` on zero divisor.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([10, 20]).div_scalar(2)
+    ///     Vector([5.0, 10.0], dtype=float64)
     #[pyo3(name = "div_scalar")]
     pub fn div_scalar_py(&self, py: Python<'_>, s: f64) -> PyResult<Vector> {
         if s == 0.0 {
@@ -2794,6 +3039,12 @@ impl Vector {
         py.allow_threads(move || this.sum())
     }
 
+    /// Product of all elements. Returns `1.0` for an empty vector.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([2, 3, 4]).prod()
+    ///     24.0
     #[pyo3(name = "prod")]
     pub fn prod_py(&self, py: Python<'_>) -> f64 {
         let this = self.clone();
@@ -2849,6 +3100,12 @@ impl Vector {
         })
     }
 
+    /// Softmax: `exp(x_i - max) / sum(exp(x - max))`. Numerically stable.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([1, 2, 3]).softmax()
+    ///     Vector([0.09003057, 0.24472847, 0.66524096], dtype=float64)
     #[pyo3(name = "softmax")]
     pub fn softmax_py(&self, py: Python<'_>) -> Self {
         let this = self.clone();
@@ -3774,9 +4031,11 @@ impl Vector {
     pub fn tan(&self) -> Self {
         self.map_internal(move |x| x.tan())
     }
+    /// Element-wise inverse sine (arcsin).
     pub fn asin(&self) -> Self {
         self.map_internal(move |x| x.asin())
     }
+    /// Element-wise inverse cosine (arccos).
     pub fn acos(&self) -> Self {
         self.map_internal(move |x| x.acos())
     }
@@ -3784,9 +4043,11 @@ impl Vector {
     pub fn atan(&self) -> Self {
         self.map_internal(move |x| x.atan())
     }
+    /// Element-wise hyperbolic sine.
     pub fn sinh(&self) -> Self {
         self.map_internal(move |x| x.sinh())
     }
+    /// Element-wise hyperbolic cosine.
     pub fn cosh(&self) -> Self {
         self.map_internal(move |x| x.cosh())
     }
@@ -3808,9 +4069,11 @@ impl Vector {
             Vector::new(out)
         })
     }
+    /// Element-wise base-2 exponential: 2^x.
     pub fn exp2(&self) -> Self {
         self.map_internal(move |x| x.exp2())
     }
+    /// Element-wise e^x - 1 (accurate near x=0).
     pub fn expm1(&self) -> Self {
         self.map_internal(move |x| x.exp_m1())
     }
@@ -3823,15 +4086,19 @@ impl Vector {
             Vector::new(out)
         })
     }
+    /// Element-wise base-2 logarithm.
     pub fn log2(&self) -> Self {
         self.map_internal(move |x| x.log2())
     }
+    /// Element-wise base-10 logarithm.
     pub fn log10(&self) -> Self {
         self.map_internal(move |x| x.log10())
     }
+    /// Element-wise ln(1 + x) (accurate near x=0).
     pub fn log1p(&self) -> Self {
         self.map_internal(move |x| x.ln_1p())
     }
+    /// Element-wise absolute value.
     pub fn abs(&self) -> Self {
         self.map_internal(move |x| x.abs())
     }
@@ -3851,12 +4118,15 @@ impl Vector {
     pub fn trunc(&self) -> Self {
         self.map_internal(move |x| x.trunc())
     }
+    /// Element-wise fractional part: x - floor(x).
     pub fn fract(&self) -> Self {
         self.map_internal(move |x| x.fract())
     }
+    /// Element-wise signum: -1, 0, or +1.
     pub fn signum(&self) -> Self {
         self.map_internal(move |x| if x == 0.0 { 0.0 } else { x.signum() })
     }
+    /// Element-wise reciprocal: 1/x.
     pub fn recip(&self) -> Self {
         self.map_internal(move |x| x.recip())
     }
@@ -3865,12 +4135,15 @@ impl Vector {
     pub fn sigmoid(&self) -> Self {
         self.map_internal(move |x| 1.0 / (1.0 + (-x).exp()))
     }
+    /// Clamp each element to [lo, hi].
     pub fn clip(&self, lo: f64, hi: f64) -> Self {
         self.map_internal(move |x| x.clamp(lo, hi))
     }
+    /// Element-wise power with a scalar exponent.
     pub fn pow_scalar(&self, exp: f64) -> Self {
         self.map_internal(move |x| x.powf(exp))
     }
+    /// Clamp each element to [lo, hi] (alias for `clip`).
     pub fn clamp(&self, lo: f64, hi: f64) -> Self {
         self.clip(lo, hi)
     }
