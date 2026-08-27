@@ -173,6 +173,65 @@ impl Array {
         self.map_elements(|x| x / (1.0 + fast_exp(-x)))
     }
 
+    /// Derivative of sqrt: 0.5 / sqrt(x)
+    pub fn sqrt_deriv(&self) -> Self {
+        self.map_elements(|x| 0.5 / (x + 1e-15).sqrt())
+    }
+
+    /// Derivative of clamp: 1 inside bounds, 0 outside
+    pub fn clamp_deriv(&self, min: f64, max: f64) -> Self {
+        self.map_elements(|x| if x >= min && x <= max { 1.0 } else { 0.0 })
+    }
+
+    /// Derivative of GELU (approximation)
+    pub fn gelu_deriv(&self) -> Self {
+        let k = (2.0f64 / std::f64::consts::PI).sqrt();
+        self.map_elements(|x| {
+            let inner = k * (x + 0.044715 * x.powi(3));
+            let tanh_inner = inner.tanh();
+            let sech2 = 1.0 - tanh_inner * tanh_inner;
+            let d_inner = k * (1.0 + 3.0 * 0.044715 * x * x);
+            0.5 * (1.0 + tanh_inner) + x * 0.5 * sech2 * d_inner
+        })
+    }
+
+    /// Derivative of swish: swish(x) + sigmoid(x) * (1 - swish(x))
+    pub fn swish_deriv(&self) -> Self {
+        self.map_elements(|x| {
+            let s = 1.0 / (1.0 + fast_exp(-x));
+            let sw = x * s;
+            sw + s * (1.0 - sw)
+        })
+    }
+
+    /// Softmax Jacobian-vector product: grad - sum(grad * softmax, dim=-1) * softmax
+    pub fn softmax_jvp(&self, grad: &Self) -> Self {
+        let (r, c) = (self.nrows(), self.ncols());
+        let sm = self.to_vec_f64();
+        let g = grad.to_vec_f64();
+        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
+            let row_sm = &sm[i*c..(i+1)*c];
+            let row_g = &g[i*c..(i+1)*c];
+            let dot: f64 = row_sm.iter().zip(row_g.iter()).map(|(s, gi)| s * gi).sum();
+            row_sm.iter().zip(row_g.iter()).map(|(s, gi)| s * (gi - dot)).collect::<Vec<f64>>()
+        }).flatten().collect();
+        Self::from_flat(out, vec![r, c])
+    }
+
+    /// Derivative of log_softmax: grad - exp(log_softmax) * sum(grad, dim=-1)
+    pub fn log_softmax_deriv(&self, grad: &Self) -> Self {
+        let (r, c) = (self.nrows(), self.ncols());
+        let ls = self.to_vec_f64();
+        let g = grad.to_vec_f64();
+        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
+            let row_ls = &ls[i*c..(i+1)*c];
+            let row_g = &g[i*c..(i+1)*c];
+            let sum_g: f64 = row_g.iter().sum();
+            row_ls.iter().zip(row_g.iter()).map(|(l, gi)| gi - l.exp() * sum_g).collect::<Vec<f64>>()
+        }).flatten().collect();
+        Self::from_flat(out, vec![r, c])
+    }
+
     pub fn mish(&self) -> Self {
         self.map_elements(|x| x * ((1.0 + fast_exp(x)).ln()).tanh())
     }
@@ -320,7 +379,7 @@ impl Array {
                     beta.with_slice(|bs| {
                         (0..r*c).into_par_iter().map(|k| {
                             let j = k % c;
-                            gs[j] * (d[k] - ms[j]) / ss[j] + bs[j]
+                            gs[j] * (d[k] - ms[j]) / (ss[j] + 1e-15) + bs[j]
                         }).collect()
                     })
                 })

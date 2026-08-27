@@ -1394,8 +1394,27 @@ impl Array {
     }
 
     pub fn matmul_array(&self, other: &Array) -> PyResult<Array> {
+        // Promote 1D inputs to 2D and recurse
         let nd1 = self.ndim();
         let nd2 = other.ndim();
+        if nd1 < 2 || nd2 < 2 {
+            let s2d = if nd1 == 0 {
+                self.reshape(vec![1, 1])?
+            } else if nd1 == 1 {
+                self.reshape(vec![1, self.shape[0]])?
+            } else {
+                self.clone()
+            };
+            let o2d = if nd2 == 0 {
+                other.reshape(vec![1, 1])?
+            } else if nd2 == 1 {
+                other.reshape(vec![other.shape[0], 1])?
+            } else {
+                other.clone()
+            };
+            return s2d.matmul_array(&o2d);
+        }
+
         let is_both_f32 = self.is_f32() && other.is_f32();
 
         if is_both_f32 {

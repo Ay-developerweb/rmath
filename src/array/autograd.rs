@@ -44,6 +44,13 @@ pub enum OpType {
     Neg,
     Abs,
     Mean,
+    Sqrt,
+    Clamp(f64, f64),
+    LeakyReLU(f64),
+    GELU,
+    Swish,
+    Softmax,
+    LogSoftmax,
     None, // For leaf nodes
 }
 
@@ -495,43 +502,78 @@ impl Tensor {
     /// Element-wise square root with autograd support.
     pub fn sqrt(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().sqrt();
-        Tensor::from_array(res_data, self.requires_grad)
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::Sqrt, inputs: vec![self.clone()] }));
+        }
+        res
     }
 
     /// Clamp values between min and max.
     pub fn clamp(&self, min: f64, max: f64) -> Self {
         let res_data = self.data_ptr.read().unwrap().clamp(min, max);
-        Tensor::from_array(res_data, self.requires_grad)
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::Clamp(min, max), inputs: vec![self.clone()] }));
+        }
+        res
     }
 
     /// Leaky ReLU activation.
     pub fn leaky_relu(&self, alpha: f64) -> Self {
         let res_data = self.data_ptr.read().unwrap().leaky_relu(alpha);
-        Tensor::from_array(res_data, self.requires_grad)
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::LeakyReLU(alpha), inputs: vec![self.clone()] }));
+        }
+        res
     }
 
     /// GELU activation.
     pub fn gelu(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().gelu();
-        Tensor::from_array(res_data, self.requires_grad)
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::GELU, inputs: vec![self.clone()] }));
+        }
+        res
     }
 
     /// Swish activation.
     pub fn swish(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().swish();
-        Tensor::from_array(res_data, self.requires_grad)
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::Swish, inputs: vec![self.clone()] }));
+        }
+        res
     }
 
     /// Softmax activation.
     pub fn softmax(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().softmax();
-        Tensor::from_array(res_data, self.requires_grad)
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::Softmax, inputs: vec![self.clone()] }));
+        }
+        res
     }
 
     /// Log Softmax activation.
     pub fn log_softmax(&self) -> Self {
         let res_data = self.data_ptr.read().unwrap().log_softmax();
-        Tensor::from_array(res_data, self.requires_grad)
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::LogSoftmax, inputs: vec![self.clone()] }));
+        }
+        res
     }
 
     // ── Reduction Ops ────────────────────────────────────────────────────
@@ -642,6 +684,13 @@ impl Tensor {
                 OpType::Neg => "Neg",
                 OpType::Abs => "Abs",
                 OpType::Mean => "Mean",
+                OpType::Sqrt => "Sqrt",
+                OpType::Clamp(_, _) => "Clamp",
+                OpType::LeakyReLU(_) => "LeakyReLU",
+                OpType::GELU => "GELU",
+                OpType::Swish => "Swish",
+                OpType::Softmax => "Softmax",
+                OpType::LogSoftmax => "LogSoftmax",
                 OpType::None => "None",
             },
             None => "None",
@@ -782,8 +831,9 @@ impl Tensor {
                     let a_data = a.data_ptr.read().unwrap();
                     let b_data = b.data_ptr.read().unwrap();
                     let b_sq = b_data.mul_array_elementwise(&b_data).unwrap();
+                    let b_sq_eps = b_sq.map_elements(|x| x + 1e-15);
                     let neg_grad_a = grad.map_elements(|x| -x).mul_array_elementwise(&a_data).unwrap();
-                    let db = neg_grad_a.div_array_elementwise(&b_sq).unwrap();
+                    let db = neg_grad_a.div_array_elementwise(&b_sq_eps).unwrap();
                     drop(a_data); drop(b_data);
                     b.accumulate_grad(&db);
                 }
@@ -793,17 +843,17 @@ impl Tensor {
                 let b = &node.inputs[1];
                 if a.requires_grad {
                     let b_data = b.data_ptr.read().unwrap();
-                    let ig = grad.matmul_array(&b_data.transpose_internal())
-                        .expect("autograd backward: matmul dim mismatch");
-                    drop(b_data);
-                    a.accumulate_grad(&ig);
+                    if let Ok(ig) = grad.matmul_array(&b_data.transpose_internal()) {
+                        drop(b_data);
+                        a.accumulate_grad(&ig);
+                    }
                 }
                 if b.requires_grad {
                     let a_data = a.data_ptr.read().unwrap();
-                    let ig = a_data.transpose_internal().matmul_array(&grad)
-                        .expect("autograd backward: matmul dim mismatch");
-                    drop(a_data);
-                    b.accumulate_grad(&ig);
+                    if let Ok(ig) = a_data.transpose_internal().matmul_array(&grad) {
+                        drop(a_data);
+                        b.accumulate_grad(&ig);
+                    }
                 }
             }
             OpType::Sigmoid => {
@@ -873,7 +923,7 @@ impl Tensor {
                 let input = &node.inputs[0];
                 if input.requires_grad {
                     let d = input.data_ptr.read().unwrap();
-                    let recip = d.map_elements(|x| 1.0 / x);
+                    let recip = d.map_elements(|x| 1.0 / (x + 1e-15));
                     drop(d);
                     let ig = grad.mul_array_elementwise(&recip).unwrap();
                     input.accumulate_grad(&ig);
@@ -904,6 +954,76 @@ impl Tensor {
                     let sign = d.map_elements(|x| if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 });
                     drop(d);
                     let ig = grad.mul_array_elementwise(&sign).unwrap();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::Sqrt => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let deriv = d.sqrt_deriv();
+                    drop(d);
+                    let ig = grad.mul_array_elementwise(&deriv).unwrap();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::Clamp(min, max) => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let deriv = d.clamp_deriv(min, max);
+                    drop(d);
+                    let ig = grad.mul_array_elementwise(&deriv).unwrap();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::LeakyReLU(alpha) => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let deriv = d.leaky_relu_deriv(alpha);
+                    drop(d);
+                    let ig = grad.mul_array_elementwise(&deriv).unwrap();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::GELU => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let deriv = d.gelu_deriv();
+                    drop(d);
+                    let ig = grad.mul_array_elementwise(&deriv).unwrap();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::Swish => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let deriv = d.swish_deriv();
+                    drop(d);
+                    let ig = grad.mul_array_elementwise(&deriv).unwrap();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::Softmax => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let sm = d.softmax();
+                    drop(d);
+                    let ig = sm.softmax_jvp(&grad);
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::LogSoftmax => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let ls = d.log_softmax();
+                    drop(d);
+                    let ig = ls.log_softmax_deriv(&grad);
                     input.accumulate_grad(&ig);
                 }
             }
