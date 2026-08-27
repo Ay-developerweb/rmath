@@ -2039,34 +2039,148 @@ class Vector32:
 
     # ── Constructors ────────────────────────────────────────────────────────
     def __init__(self, data: Union[Sequence[float], Any]) -> None:
-        """Create a Vector32 from a Python list/sequence or NumPy f32 array."""
+        """Create a Vector32 from a Python list/sequence or NumPy f32 array.
+
+        Args:
+            data: A sequence of numbers or a NumPy float32 array.
+
+        Example:
+            >>> Vector32([1.0, 2.0, 3.0])
+            Vector([1.0, 2.0, 3.0], dtype=float32)
+        """
         ...
 
     @staticmethod
-    def zeros(n: int) -> "Vector32": ...
+    def zeros(n: int) -> "Vector32":
+        """Create a zero-filled Vector32.
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new Vector32 of length ``n`` filled with ``0.0``.
+        """
+        ...
     @staticmethod
-    def ones(n: int) -> "Vector32": ...
+    def ones(n: int) -> "Vector32":
+        """Create a ones-filled Vector32.
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new Vector32 of length ``n`` filled with ``1.0``.
+        """
+        ...
     @staticmethod
-    def full(n: int, val: float) -> "Vector32": ...
+    def full(n: int, val: float) -> "Vector32":
+        """Create a Vector32 filled with a constant value.
+
+        Args:
+            n: Length of the new vector.
+            val: Value to fill every element with.
+
+        Returns:
+            A new Vector32 of length ``n`` filled with ``val``.
+        """
+        ...
     @staticmethod
-    def arange(start: float, stop: Optional[float] = None, step: float = 1.0) -> "Vector32": ...
+    def arange(start: float, stop: Optional[float] = None, step: float = 1.0) -> "Vector32":
+        """Create a range Vector32 (alias for ``range_py``).
+
+        Args:
+            start: End value (exclusive) if ``stop`` is None, else start value.
+            stop: End value (exclusive). If None, ``start`` is treated as ``stop``.
+            step: Step size between elements. Defaults to ``1.0``.
+
+        Returns:
+            A new Vector32 with evenly spaced values.
+        """
+        ...
     @staticmethod
-    def range_py(start: float, stop: Optional[float] = None, step: float = 1.0) -> "Vector32": ...
+    def range_py(start: float, stop: Optional[float] = None, step: float = 1.0) -> "Vector32":
+        """Create a range Vector32.
+
+        Args:
+            start: End value (exclusive) if ``stop`` is None, else start value.
+            stop: End value (exclusive). If None, ``start`` is treated as ``stop``.
+            step: Step size between elements. Defaults to ``1.0``.
+
+        Returns:
+            A new Vector32 with evenly spaced values.
+        """
+        ...
     @staticmethod
-    def linspace(start: float, stop: float, num: int) -> "Vector32": ...
+    def linspace(start: float, stop: float, num: int) -> "Vector32":
+        """Create a Vector32 with evenly spaced values over a closed interval.
+
+        Args:
+            start: Start of the interval (inclusive).
+            stop: End of the interval (inclusive).
+            num: Number of points to generate.
+
+        Returns:
+            A new Vector32 of length ``num``.
+        """
+        ...
     @staticmethod
-    def random(n: int) -> "Vector32": ...
+    def random(n: int) -> "Vector32":
+        """Create a Vector32 of uniform random values in [0, 1).
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new Vector32 of length ``n`` with random values.
+        """
+        ...
     @staticmethod
-    def randn(n: int) -> "Vector32": ...
+    def randn(n: int) -> "Vector32":
+        """Create a Vector32 of standard normal random values (Z ~ N(0,1)).
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new Vector32 of length ``n`` with normally distributed values.
+        """
+        ...
     @staticmethod
-    def rand_seeded(n: int, seed: int) -> "Vector32": ...
+    def rand_seeded(n: int, seed: int) -> "Vector32":
+        """Create a reproducible uniform-random Vector32 using a fixed seed.
+
+        Args:
+            n: Length of the new vector.
+            seed: Random seed for reproducibility.
+
+        Returns:
+            A new Vector32 of length ``n`` with deterministic random values.
+        """
+        ...
     @staticmethod
     def from_numpy(arr: Any) -> "Vector32":
-        """Create a Vector32 from a NumPy float32 array."""
+        """Create a Vector32 directly from a NumPy float32 array.
+
+        Args:
+            arr: A NumPy ndarray with float32 dtype.
+
+        Returns:
+            A new Vector32 with the same data.
+
+        Raises:
+            TypeError: If the array is not float32.
+        """
         ...
     @staticmethod
     def from_buffer(buf: Any) -> "Vector32":
-        """Create a Vector32 from any Python object exposing the buffer protocol."""
+        """Create a Vector32 from any Python object exposing the buffer protocol.
+
+        Args:
+            buf: A buffer-protocol compliant object (e.g. bytes, bytearray).
+
+        Returns:
+            A new Vector32 with the buffer data.
+        """
         ...
 
     # ── O(1) range-sum utility ───────────────────────────────────────────────
@@ -2084,51 +2198,113 @@ class Vector32:
     # ── Properties ──────────────────────────────────────────────────────────
     @property
     def dtype(self) -> str:
-        """Always ``"float32"``."""
+        """Data type of vector elements (always ``"float32"``).
+
+        Returns:
+            Always ``"float32"``.
+        """
         ...
     @property
     def shape(self) -> List[int]:
-        """Shape tuple, e.g. ``[1000]``."""
+        """The dimensions of the vector as a list.
+
+        Returns:
+            A list with one element: ``[n]``.
+        """
         ...
     @property
     def size(self) -> int:
-        """Total number of elements."""
+        """Total number of elements in the vector.
+
+        Returns:
+            The length of the vector.
+        """
         ...
     @property
     def ndim(self) -> int:
-        """Always ``1``."""
+        """Number of dimensions.
+
+        Returns:
+            Always ``1`` for Vector32.
+        """
         ...
 
     # ── Type conversion ──────────────────────────────────────────────────────
     def astype(self, dtype: str) -> Any:
-        """Convert to another dtype.  ``"float64"`` promotes to ``Vector``; ``"float32"`` is a no-op clone."""
+        """Convert to another dtype.
+
+        Args:
+            dtype: Target dtype. ``"float64"`` promotes to Vector; ``"float32"`` clones.
+
+        Returns:
+            A Vector (f64) or Vector32 depending on target dtype.
+
+        Raises:
+            ValueError: If dtype is not supported.
+        """
         ...
     def to_f64(self) -> "Vector":
-        """Promote to a 64-bit ``Vector`` (lossless)."""
+        """Promote to a 64-bit Vector (lossless).
+
+        Returns:
+            A new Vector with f64 precision.
+        """
         ...
     def into_array(self) -> Any:
-        """Consume this Vector32, returning an RMath N-D ``Array`` (data promoted to f64)."""
+        """Consume this Vector32 into an rmath Array (data promoted to f64).
+
+        Returns:
+            An ``rmath.Array`` containing the data. The Vector32 is consumed.
+        """
         ...
     def to_list(self) -> List[float]:
-        """Return a Python ``list[float]`` copy of the data."""
+        """Convert the Vector32 to a native Python list.
+
+        Returns:
+            A Python ``list`` of floats.
+        """
         ...
     def tolist(self) -> List[float]:
-        """Alias for ``to_list()``."""
+        """Alias for ``to_list()``.
+
+        Returns:
+            A Python ``list`` of floats.
+        """
         ...
     def to_numpy(self) -> Any:
-        """Return a ``numpy.ndarray`` with dtype ``float32``."""
+        """Export to a 1D NumPy ndarray with dtype float32.
+
+        Returns:
+            A ``numpy.ndarray`` with dtype ``float32``.
+        """
         ...
     def copy_to_vec(self) -> List[float]:
-        """Return a plain Python list copy (useful for benchmarking / interop)."""
+        """Return a plain Python list copy (useful for benchmarking).
+
+        Returns:
+            A Python ``list`` of floats.
+        """
         ...
     def clone(self) -> "Vector32":
-        """Return a deep copy."""
+        """Return a deep copy.
+
+        Returns:
+            A new Vector32 with copied data.
+        """
         ...
     def copy(self) -> "Vector32":
-        """Alias for ``clone()``."""
+        """Alias for ``clone()``.
+
+        Returns:
+            A new Vector32 with copied data.
+        """
         ...
     def lazy(self) -> Any:
-        """Bridge into a ``LazyPipeline`` (data promoted to f64 for pipeline compatibility)."""
+        """Bridge into a LazyPipeline (data promoted to f64).
+
+        Returns:
+            A ``LazyPipeline`` wrapping this Vector32's data.
+        """
         ...
 
     # ── Protocol ────────────────────────────────────────────────────────────
@@ -2169,132 +2345,450 @@ class Vector32:
     def __itruediv__(self, other: Union[float, "Vector32"]) -> "Vector32": ...
 
     # ── Named arithmetic ─────────────────────────────────────────────────────
-    def add(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]: ...
-    def sub(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]: ...
-    def mul(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]: ...
-    def div(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]: ...
-    def pow(self, other: Union[float, "Vector32"]) -> "Vector32": ...
-    def add_scalar(self, s: float) -> "Vector32": ...
-    def sub_scalar(self, s: float) -> "Vector32": ...
-    def mul_scalar(self, s: float) -> "Vector32": ...
-    def div_scalar(self, s: float) -> "Vector32": ...
-    def pow_scalar(self, exp: float) -> "Vector32": ...
-    def add_vec(self, other: "Vector32") -> "Vector32": ...
-    def sub_vec(self, other: "Vector32") -> "Vector32": ...
-    def mul_vec(self, other: "Vector32") -> "Vector32": ...
-    def div_vec(self, other: "Vector32") -> "Vector32": ...
-    def dot(self, other: "Vector32") -> float: ...
+    def add(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+        """Element-wise addition. Accepts a scalar, Vector32, or Vector.
+
+        Args:
+            other: A scalar value, Vector32, or Vector to add.
+
+        Returns:
+            Vector32 if other is scalar or Vector32; Vector if other is Vector (upcast).
+
+        Raises:
+            TypeError: If other is not a numeric type or Vector.
+        """
+        ...
+    def sub(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+        """Element-wise subtraction.
+
+        Args:
+            other: A scalar value, Vector32, or Vector to subtract.
+
+        Returns:
+            Vector32 if other is scalar or Vector32; Vector if other is Vector (upcast).
+        """
+        ...
+    def mul(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+        """Element-wise multiplication.
+
+        Args:
+            other: A scalar value, Vector32, or Vector to multiply.
+
+        Returns:
+            Vector32 if other is scalar or Vector32; Vector if other is Vector (upcast).
+        """
+        ...
+    def div(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+        """Element-wise division.
+
+        Args:
+            other: A scalar value, Vector32, or Vector to divide by.
+
+        Returns:
+            Vector32 if other is scalar or Vector32; Vector if other is Vector (upcast).
+
+        Raises:
+            ZeroDivisionError: If a scalar divisor is zero.
+        """
+        ...
+    def pow(self, other: Union[float, "Vector32"]) -> "Vector32":
+        """Element-wise exponentiation.
+
+        Args:
+            other: A scalar exponent or Vector32 of per-element exponents.
+
+        Returns:
+            A new Vector32.
+        """
+        ...
+    def add_scalar(self, s: float) -> "Vector32":
+        """Add a scalar to every element.
+
+        Args:
+            s: The scalar value to add.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] + s``.
+        """
+        ...
+    def sub_scalar(self, s: float) -> "Vector32":
+        """Subtract a scalar from every element.
+
+        Args:
+            s: The scalar value to subtract.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] - s``.
+        """
+        ...
+    def mul_scalar(self, s: float) -> "Vector32":
+        """Multiply every element by a scalar.
+
+        Args:
+            s: The scalar multiplier.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] * s``.
+        """
+        ...
+    def div_scalar(self, s: float) -> "Vector32":
+        """Divide every element by a scalar.
+
+        Args:
+            s: The scalar divisor.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] / s``.
+
+        Raises:
+            ZeroDivisionError: If ``s`` is zero.
+        """
+        ...
+    def pow_scalar(self, exp: float) -> "Vector32":
+        """Raise every element to a scalar power.
+
+        Args:
+            exp: The exponent.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] ** exp``.
+        """
+        ...
+    def add_vec(self, other: "Vector32") -> "Vector32":
+        """Element-wise addition with another Vector32 (typed, fast path).
+
+        Args:
+            other: Another Vector32 of the same length.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] + other[i]``.
+
+        Raises:
+            ValueError: If lengths differ.
+        """
+        ...
+    def sub_vec(self, other: "Vector32") -> "Vector32":
+        """Element-wise subtraction with another Vector32 (typed, fast path).
+
+        Args:
+            other: Another Vector32 of the same length.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] - other[i]``.
+
+        Raises:
+            ValueError: If lengths differ.
+        """
+        ...
+    def mul_vec(self, other: "Vector32") -> "Vector32":
+        """Element-wise multiplication with another Vector32 (typed, fast path).
+
+        Args:
+            other: Another Vector32 of the same length.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] * other[i]``.
+
+        Raises:
+            ValueError: If lengths differ.
+        """
+        ...
+    def div_vec(self, other: "Vector32") -> "Vector32":
+        """Element-wise division with another Vector32 (typed, fast path).
+
+        Args:
+            other: Another Vector32 of the same length.
+
+        Returns:
+            A new Vector32 where each element is ``self[i] / other[i]``.
+
+        Raises:
+            ValueError: If lengths differ.
+        """
+        ...
+    def dot(self, other: "Vector32") -> float:
+        """Dot product of two Vector32s.
+
+        Args:
+            other: Another Vector32 of the same length.
+
+        Returns:
+            The scalar dot product.
+
+        Raises:
+            ValueError: If lengths differ.
+        """
+        ...
 
     # ── In-place named mutations ─────────────────────────────────────────────
-    def add_(self, other: "Vector32") -> None: ...
-    def sub_(self, other: "Vector32") -> None: ...
-    def mul_(self, other: "Vector32") -> None: ...
-    def div_(self, other: "Vector32") -> None: ...
-    def add_scalar_(self, s: float) -> None: ...
-    def sub_scalar_(self, s: float) -> None: ...
-    def mul_scalar_(self, s: float) -> None: ...
-    def div_scalar_(self, s: float) -> None: ...
-    def sin_(self) -> None: ...
-    def cos_(self) -> None: ...
-    def exp_(self) -> None: ...
-    def sqrt_(self) -> None: ...
-    def abs_(self) -> None: ...
-    def clamp_(self, lo: float, hi: float) -> None: ...
+    def add_(self, other: "Vector32") -> None:
+        """In-place element-wise addition with another Vector32."""
+        ...
+    def sub_(self, other: "Vector32") -> None:
+        """In-place element-wise subtraction with another Vector32."""
+        ...
+    def mul_(self, other: "Vector32") -> None:
+        """In-place element-wise multiplication with another Vector32."""
+        ...
+    def div_(self, other: "Vector32") -> None:
+        """In-place element-wise division with another Vector32."""
+        ...
+    def add_scalar_(self, s: float) -> None:
+        """In-place addition of a scalar to every element."""
+        ...
+    def sub_scalar_(self, s: float) -> None:
+        """In-place subtraction of a scalar from every element."""
+        ...
+    def mul_scalar_(self, s: float) -> None:
+        """In-place multiplication of every element by a scalar."""
+        ...
+    def div_scalar_(self, s: float) -> None:
+        """In-place division of every element by a scalar."""
+        ...
+    def sin_(self) -> None:
+        """In-place element-wise sine."""
+        ...
+    def cos_(self) -> None:
+        """In-place element-wise cosine."""
+        ...
+    def exp_(self) -> None:
+        """In-place element-wise natural exponential."""
+        ...
+    def sqrt_(self) -> None:
+        """In-place element-wise square root."""
+        ...
+    def abs_(self) -> None:
+        """In-place element-wise absolute value."""
+        ...
+    def clamp_(self, lo: float, hi: float) -> None:
+        """In-place clamp elements to [lo, hi]."""
+        ...
 
     # ── Element-wise math ────────────────────────────────────────────────────
-    def ceil(self) -> "Vector32": ...
-    def floor(self) -> "Vector32": ...
-    def round(self) -> "Vector32": ...
-    def trunc(self) -> "Vector32": ...
-    def fract(self) -> "Vector32": ...
-    def abs(self) -> "Vector32": ...
-    def sqrt(self) -> "Vector32": ...
-    def cbrt(self) -> "Vector32": ...
-    def signum(self) -> "Vector32": ...
-    def recip(self) -> "Vector32": ...
-    def sigmoid(self) -> "Vector32": ...
-    def softmax(self) -> "Vector32": ...
-    def standardize(self) -> "Vector32": ...
-    def clamp(self, lo: float, hi: float) -> "Vector32": ...
-    def clip(self, lo: float, hi: float) -> "Vector32": ...
-    def lerp_scalar(self, other: float, t: float) -> "Vector32": ...
-    def hypot_scalar(self, y: float) -> "Vector32": ...
-    def atan2_scalar(self, x: float) -> "Vector32": ...
+    def ceil(self) -> "Vector32":
+        """Round each element toward +infinity."""
+        ...
+    def floor(self) -> "Vector32":
+        """Round each element toward -infinity."""
+        ...
+    def round(self) -> "Vector32":
+        """Round each element to the nearest integer."""
+        ...
+    def trunc(self) -> "Vector32":
+        """Truncate each element toward zero."""
+        ...
+    def fract(self) -> "Vector32":
+        """Return the fractional part of each element."""
+        ...
+    def abs(self) -> "Vector32":
+        """Element-wise absolute value."""
+        ...
+    def sqrt(self) -> "Vector32":
+        """Element-wise square root."""
+        ...
+    def cbrt(self) -> "Vector32":
+        """Element-wise cube root."""
+        ...
+    def signum(self) -> "Vector32":
+        """Element-wise sign: -1.0, 0.0, or 1.0."""
+        ...
+    def recip(self) -> "Vector32":
+        """Element-wise reciprocal: 1/x."""
+        ...
+    def sigmoid(self) -> "Vector32":
+        """Element-wise sigmoid: ``1 / (1 + exp(-x))``."""
+        ...
+    def softmax(self) -> "Vector32":
+        """Softmax transformation: ``exp(x_i - max) / sum(exp(x - max))``."""
+        ...
+    def standardize(self) -> "Vector32":
+        """Standardize to zero-mean, unit-variance."""
+        ...
+    def clamp(self, lo: float, hi: float) -> "Vector32":
+        """Clamp every element to [lo, hi]."""
+        ...
+    def clip(self, lo: float, hi: float) -> "Vector32":
+        """Alias for ``clamp``."""
+        ...
+    def lerp_scalar(self, other: float, t: float) -> "Vector32":
+        """Element-wise linear interpolation: ``self[i] + t * (other - self[i])``."""
+        ...
+    def hypot_scalar(self, y: float) -> "Vector32":
+        """Element-wise hypotenuse: ``sqrt(self[i]^2 + y^2)``."""
+        ...
+    def atan2_scalar(self, x: float) -> "Vector32":
+        """Element-wise two-argument arctangent: ``atan2(self[i], x)``."""
+        ...
 
     # ── Trigonometric ────────────────────────────────────────────────────────
-    def sin(self) -> "Vector32": ...
-    def cos(self) -> "Vector32": ...
-    def tan(self) -> "Vector32": ...
-    def asin(self) -> "Vector32": ...
-    def acos(self) -> "Vector32": ...
-    def atan(self) -> "Vector32": ...
-    def sinh(self) -> "Vector32": ...
-    def cosh(self) -> "Vector32": ...
-    def tanh(self) -> "Vector32": ...
+    def sin(self) -> "Vector32":
+        """Element-wise sine."""
+        ...
+    def cos(self) -> "Vector32":
+        """Element-wise cosine."""
+        ...
+    def tan(self) -> "Vector32":
+        """Element-wise tangent."""
+        ...
+    def asin(self) -> "Vector32":
+        """Element-wise inverse sine (arcsin)."""
+        ...
+    def acos(self) -> "Vector32":
+        """Element-wise inverse cosine (arccos)."""
+        ...
+    def atan(self) -> "Vector32":
+        """Element-wise inverse tangent (arctan)."""
+        ...
+    def sinh(self) -> "Vector32":
+        """Element-wise hyperbolic sine."""
+        ...
+    def cosh(self) -> "Vector32":
+        """Element-wise hyperbolic cosine."""
+        ...
+    def tanh(self) -> "Vector32":
+        """Element-wise hyperbolic tangent."""
+        ...
 
     # ── Exponential / Logarithm ──────────────────────────────────────────────
-    def exp(self) -> "Vector32": ...
-    def exp2(self) -> "Vector32": ...
-    def expm1(self) -> "Vector32": ...
-    def log(self) -> "Vector32": ...
-    def log2(self) -> "Vector32": ...
-    def log10(self) -> "Vector32": ...
-    def log1p(self) -> "Vector32": ...
+    def exp(self) -> "Vector32":
+        """Element-wise natural exponential: ``e^x``."""
+        ...
+    def exp2(self) -> "Vector32":
+        """Element-wise base-2 exponential: ``2^x``."""
+        ...
+    def expm1(self) -> "Vector32":
+        """Element-wise ``e^x - 1``, accurate for small x."""
+        ...
+    def log(self) -> "Vector32":
+        """Element-wise natural logarithm (base e)."""
+        ...
+    def log2(self) -> "Vector32":
+        """Element-wise base-2 logarithm."""
+        ...
+    def log10(self) -> "Vector32":
+        """Element-wise base-10 logarithm."""
+        ...
+    def log1p(self) -> "Vector32":
+        """Element-wise ``ln(1 + x)``, accurate for small x."""
+        ...
 
     # ── Statistics & Reductions ──────────────────────────────────────────────
-    def sum(self) -> float: ...
-    def vsum(self) -> float:
-        """Vectorized parallel sum (alias for ``sum()`` on f32 vectors)."""
+    def sum(self) -> float:
+        """Sum all elements using Kahan compensated summation."""
         ...
-    def prod(self) -> float: ...
-    def mean(self) -> float: ...
-    def median(self) -> float: ...
-    def percentile(self, q: float) -> float: ...
-    def variance(self) -> float: ...
-    def pop_variance(self) -> float: ...
-    def std_dev(self) -> float: ...
-    def pop_std_dev(self) -> float: ...
-    def min(self) -> float: ...
-    def vmin(self) -> float: ...
-    def max(self) -> float: ...
-    def vmax(self) -> float: ...
-    def argmin(self) -> int: ...
-    def argmax(self) -> int: ...
-    def norm(self) -> float: ...
-    def norm_l1(self) -> float: ...
-    def norm_inf(self) -> float: ...
-    def norm_lp(self, p: float) -> float: ...
+    def vsum(self) -> float:
+        """Vectorized parallel sum (alias for ``sum()``)."""
+        ...
+    def prod(self) -> float:
+        """Product of all elements."""
+        ...
+    def mean(self) -> float:
+        """Arithmetic mean. Returns ``NaN`` for empty vectors."""
+        ...
+    def median(self) -> float:
+        """Median value."""
+        ...
+    def percentile(self, q: float) -> float:
+        """Value at the q-th percentile (0-100)."""
+        ...
+    def variance(self) -> float:
+        """Sample variance (n-1 divisor)."""
+        ...
+    def pop_variance(self) -> float:
+        """Population variance (n divisor)."""
+        ...
+    def std_dev(self) -> float:
+        """Sample standard deviation."""
+        ...
+    def pop_std_dev(self) -> float:
+        """Population standard deviation."""
+        ...
+    def min(self) -> float:
+        """Minimum element."""
+        ...
+    def vmin(self) -> float:
+        """Alias for ``min()``."""
+        ...
+    def max(self) -> float:
+        """Maximum element."""
+        ...
+    def vmax(self) -> float:
+        """Alias for ``max()``."""
+        ...
+    def argmin(self) -> int:
+        """Index of the minimum element."""
+        ...
+    def argmax(self) -> int:
+        """Index of the maximum element."""
+        ...
+    def norm(self) -> float:
+        """Euclidean (L2) norm: ``sqrt(sum(x^2))``."""
+        ...
+    def norm_l1(self) -> float:
+        """Manhattan (L1) norm: ``sum(|x|)``."""
+        ...
+    def norm_inf(self) -> float:
+        """Infinity (max) norm: ``max(|x|)``."""
+        ...
+    def norm_lp(self, p: float) -> float:
+        """General Lp norm: ``(sum(|x|^p))^(1/p)``."""
+        ...
 
     # ── Predicates ───────────────────────────────────────────────────────────
-    def any(self) -> bool: ...
-    def all(self) -> bool: ...
-    def isnan(self) -> List[bool]: ...
-    def isfinite(self) -> List[bool]: ...
-    def isinf(self) -> List[bool]: ...
-    def is_integer(self) -> List[bool]: ...
-    def is_prime(self) -> List[bool]: ...
+    def any(self) -> bool:
+        """Return True if any element is non-zero."""
+        ...
+    def all(self) -> bool:
+        """Return True if all elements are non-zero."""
+        ...
+    def isnan(self) -> List[bool]:
+        """Element-wise NaN check."""
+        ...
+    def isfinite(self) -> List[bool]:
+        """Element-wise finiteness check (not NaN or inf)."""
+        ...
+    def isinf(self) -> List[bool]:
+        """Element-wise infinity check."""
+        ...
+    def is_integer(self) -> List[bool]:
+        """Element-wise check for integer values."""
+        ...
+    def is_prime(self) -> List[bool]:
+        """Element-wise primality check (elements truncated to integers)."""
+        ...
 
     # ── Masks & Filtering ────────────────────────────────────────────────────
-    def gt_mask(self, threshold: float) -> "Vector32": ...
-    def lt_mask(self, threshold: float) -> "Vector32": ...
-    def eq_mask(self, value: float) -> "Vector32": ...
-    def filter_gt(self, threshold: float) -> "Vector32": ...
-    def filter_lt(self, threshold: float) -> "Vector32": ...
-    def filter_by_mask(self, mask: Union[List[bool], "Vector32"]) -> "Vector32": ...
+    def gt_mask(self, threshold: float) -> "Vector32":
+        """Generate a mask: 1.0 where self[i] > threshold, 0.0 otherwise."""
+        ...
+    def lt_mask(self, threshold: float) -> "Vector32":
+        """Generate a mask: 1.0 where self[i] < threshold, 0.0 otherwise."""
+        ...
+    def eq_mask(self, value: float) -> "Vector32":
+        """Generate a mask: 1.0 where self[i] == value, 0.0 otherwise."""
+        ...
+    def filter_gt(self, threshold: float) -> "Vector32":
+        """Return only elements greater than threshold."""
+        ...
+    def filter_lt(self, threshold: float) -> "Vector32":
+        """Return only elements less than threshold."""
+        ...
+    def filter_by_mask(self, mask: Union[List[bool], "Vector32"]) -> "Vector32":
+        """Return elements where mask[i] is truthy."""
+        ...
     def filter_by_masks(self, masks: List["Vector32"]) -> "Vector32":
-        """Filter keeping only indices where ALL f32 masks are non-zero (logical AND)."""
+        """Return elements where ALL mask vectors are non-zero (logical AND)."""
         ...
     def filter_where(
         self,
         conditions: List[Tuple["Vector32", str, float]],
         mode: str = "all",
     ) -> "Vector32":
-        """Fused conditional filter — no intermediate mask allocations.
+        """Fully fused conditional filter with zero mask allocations.
 
-        Each condition is ``(Vector32, operator, threshold_f32)``.
-        Operators: ``"lt"``/``"<"``, ``"gt"``/``">"``, ``"le"``/``"<="``,
-        ``"ge"``/``">="`` , ``"eq"``/``"=="``, ``"ne"``/``"!="``.
-        ``mode``: ``"all"`` (AND, default) or ``"any"`` (OR).
+        Args:
+            conditions: List of (vector, operator, threshold) tuples.
+            mode: ``"all"`` (AND, default) or ``"any"`` (OR).
         """
         ...
     @staticmethod
@@ -2303,44 +2797,68 @@ class Vector32:
         conditions: List[Tuple["Vector32", str, float]],
         mode: str = "all",
     ) -> List["Vector32"]:
-        """Filter multiple Vector32s by the same conditions in a single pass.
-
-        Single-pass index computation, then gather from every data vector.
-        Significantly faster than calling ``filter_where`` separately.
-        """
+        """Filter multiple Vector32s by the same conditions in a single pass."""
         ...
-    def where_(self, mask: List[bool], other: "Vector32") -> "Vector32": ...
+    def where_(self, mask: List[bool], other: "Vector32") -> "Vector32":
+        """Element-wise selection: pick from self where mask is True, from other where False."""
+        ...
 
     # ── Functional ops (Python callbacks) ────────────────────────────────────
     def map(self, f: Callable[[float], float]) -> "Vector32":
-        """Apply a Python callable elementwise; returns a new Vector32."""
+        """Apply a Python callable elementwise."""
         ...
 
     def zip_map(self, other: Union["Vector32", Sequence[float]], f: Callable[[float, float], float]) -> "Vector32":
-        """Pairwise binary map ``f(a[i], b[i])``; raises ValueError on length mismatch."""
+        """Pairwise binary map: ``f(a[i], b[i])``."""
         ...
 
     # ── Sorting & Reordering ─────────────────────────────────────────────────
-    def sort(self) -> "Vector32": ...
-    def sort_desc(self) -> "Vector32": ...
-    def argsort(self) -> List[int]: ...
-    def reverse(self) -> "Vector32": ...
-    def unique(self) -> "Vector32": ...
+    def sort(self) -> "Vector32":
+        """Return a new Vector32 with elements sorted in ascending order."""
+        ...
+    def sort_desc(self) -> "Vector32":
+        """Return a new Vector32 with elements sorted in descending order."""
+        ...
+    def argsort(self) -> List[int]:
+        """Return the indices that would sort this vector."""
+        ...
+    def reverse(self) -> "Vector32":
+        """Return a new Vector32 with elements in reversed order."""
+        ...
+    def unique(self) -> "Vector32":
+        """Return a new Vector32 containing only unique elements (sorted)."""
+        ...
     def topk(self, k: int) -> Tuple["Vector32", List[int]]:
         """Return the top-k largest values and their original indices."""
         ...
 
     # ── Cumulative Operations ────────────────────────────────────────────────
-    def cumsum(self) -> "Vector32": ...
-    def cumprod(self) -> "Vector32": ...
-    def diff(self) -> "Vector32": ...
+    def cumsum(self) -> "Vector32":
+        """Cumulative sum: out[i] = sum(self[0..=i])."""
+        ...
+    def cumprod(self) -> "Vector32":
+        """Cumulative product: out[i] = prod(self[0..=i])."""
+        ...
+    def diff(self) -> "Vector32":
+        """First-order discrete difference: out[i] = self[i+1] - self[i]."""
+        ...
 
     # ── Shaping & Slicing ────────────────────────────────────────────────────
-    def head(self, n: int) -> "Vector32": ...
-    def tail(self, n: int) -> "Vector32": ...
-    def chunks(self, chunk_size: int) -> List["Vector32"]: ...
-    def append(self, val: float) -> "Vector32": ...
-    def extend(self, other: "Vector32") -> "Vector32": ...
+    def head(self, n: int) -> "Vector32":
+        """Return the first n elements."""
+        ...
+    def tail(self, n: int) -> "Vector32":
+        """Return the last n elements."""
+        ...
+    def chunks(self, chunk_size: int) -> List["Vector32"]:
+        """Split into a list of sub-vectors of size chunk_size."""
+        ...
+    def append(self, val: float) -> "Vector32":
+        """Return a new Vector32 with val added at the end."""
+        ...
+    def extend(self, other: "Vector32") -> "Vector32":
+        """Return a new Vector32 by concatenating other at the end."""
+        ...
 
 
 #: Alias: ``Float32Vector`` is the same class as ``Vector32``.
