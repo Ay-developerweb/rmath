@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Scalar API — RMath</title>
+  <title>Scalar API \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html" class="active">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -38,7 +40,21 @@
 
     <main>
       <h1>rmath.scalar</h1>
-      <p>Scalar math — 3 classes, 68 functions, 8 constants.</p>
+      <p>Scalar math \u2014 3 classes, 68 functions, 8 constants.</p>
+
+      <div class="quick-example">
+        <h4>Quick Example</h4>
+<pre><code>import rmath.scalar as rs
+
+print(rs.sqrt(2.0))           # 1.4142...
+print(rs.sin(rs.pi))          # ~0.0
+print(rs.factorial(10))       # 3628800
+print(rs.isclose(rs.e ** rs.ln2, 2.0))  # True
+
+# Method chaining
+s = rs.Scalar(2.0).sin().cos().exp()
+print(float(s))</code></pre>
+      </div>
 
       <h2>Classes</h2>
       <table>
@@ -54,12 +70,12 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>add</code></td><td><code>(a: float, b: float) -> float</code></td><td>Addition</td></tr>
-          <tr><td><code>sub</code></td><td><code>(a: float, b: float) -> float</code></td><td>Subtraction</td></tr>
-          <tr><td><code>mul</code></td><td><code>(a: float, b: float) -> float</code></td><td>Multiplication</td></tr>
-          <tr><td><code>div</code></td><td><code>(a: float, b: float) -> float</code></td><td>Division (ZeroDivisionError)</td></tr>
-          <tr><td><code>fmod</code></td><td><code>(x: float, y: float) -> float</code></td><td>C-style modulo (sign follows x)</td></tr>
-          <tr><td><code>remainder</code></td><td><code>(x: float, y: float) -> float</code></td><td>Python-style modulo (sign follows y)</td></tr>
+          <tr><td><code>add</code></td><td><code>(a: float, b: float) -&gt; float</code></td><td>Addition</td></tr>
+          <tr><td><code>sub</code></td><td><code>(a: float, b: float) -&gt; float</code></td><td>Subtraction</td></tr>
+          <tr><td><code>mul</code></td><td><code>(a: float, b: float) -&gt; float</code></td><td>Multiplication</td></tr>
+          <tr><td><code>div</code></td><td><code>(a: float, b: float) -&gt; float</code></td><td>Division (ZeroDivisionError)</td></tr>
+          <tr><td><code>fmod</code></td><td><code>(x: float, y: float) -&gt; float</code></td><td>C-style modulo (sign follows x)</td></tr>
+          <tr><td><code>remainder</code></td><td><code>(x: float, y: float) -&gt; float</code></td><td>Python-style modulo (sign follows y)</td></tr>
         </tbody>
       </table>
 
@@ -67,14 +83,14 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>ceil</code></td><td><code>(x: float) -> float</code></td><td>Round toward +inf</td></tr>
-          <tr><td><code>floor</code></td><td><code>(x: float) -> float</code></td><td>Round toward -inf</td></tr>
-          <tr><td><code>trunc</code></td><td><code>(x: float) -> float</code></td><td>Truncate toward zero</td></tr>
-          <tr><td><code>round</code></td><td><code>(x: float) -> float</code></td><td>Round away from zero</td></tr>
-          <tr><td><code>round_half_even</code></td><td><code>(x: float) -> float</code></td><td>Banker's rounding (ties to even)</td></tr>
-          <tr><td><code>signum</code></td><td><code>(x: float) -> float</code></td><td>Sign: -1.0, 0.0, or 1.0</td></tr>
-          <tr><td><code>clamp</code></td><td><code>(x, low, high) -> float</code></td><td>Clamp to [low, high]</td></tr>
-          <tr><td><code>lerp</code></td><td><code>(a, b, t) -> float</code></td><td>Linear interpolation</td></tr>
+          <tr><td><code>ceil</code></td><td><code>(x: float) -&gt; float</code></td><td>Round toward +\u221E</td></tr>
+          <tr><td><code>floor</code></td><td><code>(x: float) -&gt; float</code></td><td>Round toward -\u221E</td></tr>
+          <tr><td><code>trunc</code></td><td><code>(x: float) -&gt; float</code></td><td>Truncate toward zero</td></tr>
+          <tr><td><code>round</code></td><td><code>(x: float) -&gt; float</code></td><td>Round away from zero</td></tr>
+          <tr><td><code>round_half_even</code></td><td><code>(x: float) -&gt; float</code></td><td>Banker's rounding (ties to even)</td></tr>
+          <tr><td><code>signum</code></td><td><code>(x: float) -&gt; float</code></td><td>Sign: -1.0, 0.0, or 1.0</td></tr>
+          <tr><td><code>clamp</code></td><td><code>(x, low, high) -&gt; float</code></td><td>Clamp to [low, high]</td></tr>
+          <tr><td><code>lerp</code></td><td><code>(a, b, t) -&gt; float</code></td><td>Linear interpolation</td></tr>
         </tbody>
       </table>
 
@@ -82,11 +98,11 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>sqrt</code></td><td><code>(x: float) -> float</code></td><td>Square root (ValueError if x &lt; 0)</td></tr>
-          <tr><td><code>cbrt</code></td><td><code>(x: float) -> float</code></td><td>Cube root</td></tr>
-          <tr><td><code>root</code></td><td><code>(x: float, n: int) -> float</code></td><td>Nth root</td></tr>
-          <tr><td><code>pow</code></td><td><code>(x, exp) -> float</code></td><td>Power</td></tr>
-          <tr><td><code>inv_sqrt</code></td><td><code>(x: float) -> float</code></td><td>1/sqrt(x)</td></tr>
+          <tr><td><code>sqrt</code></td><td><code>(x: float) -&gt; float</code></td><td>Square root (ValueError if x &lt; 0)</td></tr>
+          <tr><td><code>cbrt</code></td><td><code>(x: float) -&gt; float</code></td><td>Cube root</td></tr>
+          <tr><td><code>root</code></td><td><code>(x: float, n: int) -&gt; float</code></td><td>Nth root</td></tr>
+          <tr><td><code>pow</code></td><td><code>(x, exp) -&gt; float</code></td><td>Power</td></tr>
+          <tr><td><code>inv_sqrt</code></td><td><code>(x: float) -&gt; float</code></td><td>1/sqrt(x)</td></tr>
         </tbody>
       </table>
 
@@ -94,14 +110,14 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>exp</code></td><td><code>(x: float) -> float</code></td><td>e^x</td></tr>
-          <tr><td><code>exp2</code></td><td><code>(x: float) -> float</code></td><td>2^x</td></tr>
-          <tr><td><code>expm1</code></td><td><code>(x: float) -> float</code></td><td>e^x - 1</td></tr>
-          <tr><td><code>log</code></td><td><code>(x, base=None) -> float</code></td><td>Logarithm</td></tr>
-          <tr><td><code>log2</code></td><td><code>(x: float) -> float</code></td><td>Base-2 log</td></tr>
-          <tr><td><code>log10</code></td><td><code>(x: float) -> float</code></td><td>Base-10 log</td></tr>
-          <tr><td><code>log1p</code></td><td><code>(x: float) -> float</code></td><td>ln(1+x)</td></tr>
-          <tr><td><code>logsumexp2</code></td><td><code>(x, y) -> float</code></td><td>ln(exp(x) + exp(y))</td></tr>
+          <tr><td><code>exp</code></td><td><code>(x: float) -&gt; float</code></td><td>e^x</td></tr>
+          <tr><td><code>exp2</code></td><td><code>(x: float) -&gt; float</code></td><td>2^x</td></tr>
+          <tr><td><code>expm1</code></td><td><code>(x: float) -&gt; float</code></td><td>e^x - 1</td></tr>
+          <tr><td><code>log</code></td><td><code>(x, base=None) -&gt; float</code></td><td>Logarithm</td></tr>
+          <tr><td><code>log2</code></td><td><code>(x: float) -&gt; float</code></td><td>Base-2 log</td></tr>
+          <tr><td><code>log10</code></td><td><code>(x: float) -&gt; float</code></td><td>Base-10 log</td></tr>
+          <tr><td><code>log1p</code></td><td><code>(x: float) -&gt; float</code></td><td>ln(1+x)</td></tr>
+          <tr><td><code>logsumexp2</code></td><td><code>(x, y) -&gt; float</code></td><td>ln(exp(x) + exp(y))</td></tr>
         </tbody>
       </table>
 
@@ -109,14 +125,14 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>sin</code></td><td><code>(x: float) -> float</code></td><td>Sine (radians)</td></tr>
-          <tr><td><code>cos</code></td><td><code>(x: float) -> float</code></td><td>Cosine (radians)</td></tr>
-          <tr><td><code>tan</code></td><td><code>(x: float) -> float</code></td><td>Tangent (radians)</td></tr>
-          <tr><td><code>asin</code></td><td><code>(x: float) -> float</code></td><td>Arcsine</td></tr>
-          <tr><td><code>acos</code></td><td><code>(x: float) -> float</code></td><td>Arccosine</td></tr>
-          <tr><td><code>atan</code></td><td><code>(x: float) -> float</code></td><td>Arctangent</td></tr>
-          <tr><td><code>atan2</code></td><td><code>(y, x) -> float</code></td><td>Two-argument arctangent</td></tr>
-          <tr><td><code>hypot</code></td><td><code>(x, y) -> float</code></td><td>sqrt(x² + y²)</td></tr>
+          <tr><td><code>sin</code></td><td><code>(x: float) -&gt; float</code></td><td>Sine (radians)</td></tr>
+          <tr><td><code>cos</code></td><td><code>(x: float) -&gt; float</code></td><td>Cosine (radians)</td></tr>
+          <tr><td><code>tan</code></td><td><code>(x: float) -&gt; float</code></td><td>Tangent (radians)</td></tr>
+          <tr><td><code>asin</code></td><td><code>(x: float) -&gt; float</code></td><td>Arcsine</td></tr>
+          <tr><td><code>acos</code></td><td><code>(x: float) -&gt; float</code></td><td>Arccosine</td></tr>
+          <tr><td><code>atan</code></td><td><code>(x: float) -&gt; float</code></td><td>Arctangent</td></tr>
+          <tr><td><code>atan2</code></td><td><code>(y, x) -&gt; float</code></td><td>Two-argument arctangent</td></tr>
+          <tr><td><code>hypot</code></td><td><code>(x, y) -&gt; float</code></td><td>sqrt(x\u00B2 + y\u00B2)</td></tr>
         </tbody>
       </table>
 
@@ -124,12 +140,12 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>sinh</code></td><td><code>(x: float) -> float</code></td><td>Hyperbolic sine</td></tr>
-          <tr><td><code>cosh</code></td><td><code>(x: float) -> float</code></td><td>Hyperbolic cosine</td></tr>
-          <tr><td><code>tanh</code></td><td><code>(x: float) -> float</code></td><td>Hyperbolic tangent</td></tr>
-          <tr><td><code>asinh</code></td><td><code>(x: float) -> float</code></td><td>Inverse hyperbolic sine</td></tr>
-          <tr><td><code>acosh</code></td><td><code>(x: float) -> float</code></td><td>Inverse hyperbolic cosine</td></tr>
-          <tr><td><code>atanh</code></td><td><code>(x: float) -> float</code></td><td>Inverse hyperbolic tangent</td></tr>
+          <tr><td><code>sinh</code></td><td><code>(x: float) -&gt; float</code></td><td>Hyperbolic sine</td></tr>
+          <tr><td><code>cosh</code></td><td><code>(x: float) -&gt; float</code></td><td>Hyperbolic cosine</td></tr>
+          <tr><td><code>tanh</code></td><td><code>(x: float) -&gt; float</code></td><td>Hyperbolic tangent</td></tr>
+          <tr><td><code>asinh</code></td><td><code>(x: float) -&gt; float</code></td><td>Inverse hyperbolic sine</td></tr>
+          <tr><td><code>acosh</code></td><td><code>(x: float) -&gt; float</code></td><td>Inverse hyperbolic cosine</td></tr>
+          <tr><td><code>atanh</code></td><td><code>(x: float) -&gt; float</code></td><td>Inverse hyperbolic tangent</td></tr>
         </tbody>
       </table>
 
@@ -137,14 +153,14 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>hypot_3d</code></td><td><code>(x, y, z) -> float</code></td><td>sqrt(x² + y² + z²)</td></tr>
-          <tr><td><code>fma</code></td><td><code>(x, y, z) -> float</code></td><td>Fused multiply-add</td></tr>
-          <tr><td><code>copysign</code></td><td><code>(x, y) -> float</code></td><td>Magnitude of x with sign of y</td></tr>
-          <tr><td><code>nextafter</code></td><td><code>(x, y) -> float</code></td><td>Next float toward y</td></tr>
-          <tr><td><code>degrees</code></td><td><code>(x: float) -> float</code></td><td>Radians to degrees</td></tr>
-          <tr><td><code>radians</code></td><td><code>(x: float) -> float</code></td><td>Degrees to radians</td></tr>
-          <tr><td><code>frexp</code></td><td><code>(x: float) -> (float, int)</code></td><td>Decompose: x = m * 2^e</td></tr>
-          <tr><td><code>ulp</code></td><td><code>(x: float) -> float</code></td><td>Unit in the last place</td></tr>
+          <tr><td><code>hypot_3d</code></td><td><code>(x, y, z) -&gt; float</code></td><td>sqrt(x\u00B2 + y\u00B2 + z\u00B2)</td></tr>
+          <tr><td><code>fma</code></td><td><code>(x, y, z) -&gt; float</code></td><td>Fused multiply-add</td></tr>
+          <tr><td><code>copysign</code></td><td><code>(x, y) -&gt; float</code></td><td>Magnitude of x with sign of y</td></tr>
+          <tr><td><code>nextafter</code></td><td><code>(x, y) -&gt; float</code></td><td>Next float toward y</td></tr>
+          <tr><td><code>degrees</code></td><td><code>(x: float) -&gt; float</code></td><td>Radians to degrees</td></tr>
+          <tr><td><code>radians</code></td><td><code>(x: float) -&gt; float</code></td><td>Degrees to radians</td></tr>
+          <tr><td><code>frexp</code></td><td><code>(x: float) -&gt; (float, int)</code></td><td>Decompose: x = m * 2^e</td></tr>
+          <tr><td><code>ulp</code></td><td><code>(x: float) -&gt; float</code></td><td>Unit in the last place</td></tr>
         </tbody>
       </table>
 
@@ -152,11 +168,11 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>isfinite</code></td><td><code>(x: float) -> bool</code></td><td>True if not NaN or inf</td></tr>
-          <tr><td><code>isinf</code></td><td><code>(x: float) -> bool</code></td><td>True if infinity</td></tr>
-          <tr><td><code>isnan</code></td><td><code>(x: float) -> bool</code></td><td>True if NaN</td></tr>
-          <tr><td><code>is_integer</code></td><td><code>(x: float) -> bool</code></td><td>True if x is an integer</td></tr>
-          <tr><td><code>isclose</code></td><td><code>(a, b, rel_tol=1e-9, abs_tol=0.0) -> bool</code></td><td>Approximate equality</td></tr>
+          <tr><td><code>isfinite</code></td><td><code>(x: float) -&gt; bool</code></td><td>True if not NaN or inf</td></tr>
+          <tr><td><code>isinf</code></td><td><code>(x: float) -&gt; bool</code></td><td>True if infinity</td></tr>
+          <tr><td><code>isnan</code></td><td><code>(x: float) -&gt; bool</code></td><td>True if NaN</td></tr>
+          <tr><td><code>is_integer</code></td><td><code>(x: float) -&gt; bool</code></td><td>True if x is an integer</td></tr>
+          <tr><td><code>isclose</code></td><td><code>(a, b, rel_tol=1e-9, abs_tol=0.0) -&gt; bool</code></td><td>Approximate equality</td></tr>
         </tbody>
       </table>
 
@@ -164,12 +180,12 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>factorial</code></td><td><code>(n: int) -> int</code></td><td>n! (OverflowError for n &gt; 34)</td></tr>
-          <tr><td><code>gcd</code></td><td><code>(a: int, b: int) -> int</code></td><td>Greatest common divisor</td></tr>
-          <tr><td><code>lcm</code></td><td><code>(a: int, b: int) -> int</code></td><td>Least common multiple</td></tr>
-          <tr><td><code>is_power_of_two</code></td><td><code>(n: int) -> bool</code></td><td>True if power of 2</td></tr>
-          <tr><td><code>next_power_of_two</code></td><td><code>(n: int) -> int</code></td><td>Next power of 2</td></tr>
-          <tr><td><code>is_prime</code></td><td><code>(n: int) -> bool</code></td><td>Primality test</td></tr>
+          <tr><td><code>factorial</code></td><td><code>(n: int) -&gt; int</code></td><td>n! (OverflowError for n &gt; 34)</td></tr>
+          <tr><td><code>gcd</code></td><td><code>(a: int, b: int) -&gt; int</code></td><td>Greatest common divisor</td></tr>
+          <tr><td><code>lcm</code></td><td><code>(a: int, b: int) -&gt; int</code></td><td>Least common multiple</td></tr>
+          <tr><td><code>is_power_of_two</code></td><td><code>(n: int) -&gt; bool</code></td><td>True if power of 2</td></tr>
+          <tr><td><code>next_power_of_two</code></td><td><code>(n: int) -&gt; int</code></td><td>Next power of 2</td></tr>
+          <tr><td><code>is_prime</code></td><td><code>(n: int) -&gt; bool</code></td><td>Primality test</td></tr>
         </tbody>
       </table>
 
@@ -177,10 +193,10 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>loop_range</code></td><td><code>(n: int) -> LazyPipeline</code></td><td>Pipeline over range</td></tr>
-          <tr><td><code>from_list</code></td><td><code>(data: list) -> LazyPipeline</code></td><td>Pipeline from list</td></tr>
-          <tr><td><code>zeros</code></td><td><code>(n: int) -> LazyPipeline</code></td><td>Pipeline of zeros</td></tr>
-          <tr><td><code>linspace</code></td><td><code>(start, stop, n) -> LazyPipeline</code></td><td>Evenly spaced values</td></tr>
+          <tr><td><code>loop_range</code></td><td><code>(n: int) -&gt; LazyPipeline</code></td><td>Pipeline over range</td></tr>
+          <tr><td><code>from_list</code></td><td><code>(data: list) -&gt; LazyPipeline</code></td><td>Pipeline from list</td></tr>
+          <tr><td><code>zeros</code></td><td><code>(n: int) -&gt; LazyPipeline</code></td><td>Pipeline of zeros</td></tr>
+          <tr><td><code>linspace</code></td><td><code>(start, stop, n) -&gt; LazyPipeline</code></td><td>Evenly spaced values</td></tr>
         </tbody>
       </table>
 
@@ -201,6 +217,7 @@
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

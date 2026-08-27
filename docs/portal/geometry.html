@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Geometry API — RMath</title>
+  <title>Geometry API \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html" class="active">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -38,7 +40,20 @@
 
     <main>
       <h1>rmath.geometry</h1>
-      <p>Computational geometry — 1 class, 10 functions.</p>
+      <p>Computational geometry \u2014 1 class, 10 functions.</p>
+
+      <div class="quick-example">
+        <h4>Quick Example</h4>
+<pre><code>import rmath.geometry as geo
+from rmath import Vector
+
+a = Vector([1.0, 0.0, 0.0])
+b = Vector([0.0, 1.0, 0.0])
+
+print(geo.euclidean_distance(a, b))  # 1.4142...
+print(geo.cosine_similarity(a, b))   # 0.0
+print(geo.cross_product(a, b))       # Vector([0.0, 0.0, 1.0])</code></pre>
+      </div>
 
       <h2>Classes</h2>
       <table>
@@ -52,10 +67,10 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>euclidean_distance</code></td><td><code>(a, b) -> float</code></td><td>Euclidean distance</td></tr>
-          <tr><td><code>manhattan_distance</code></td><td><code>(a, b) -> float</code></td><td>Manhattan (L1) distance</td></tr>
-          <tr><td><code>minkowski_distance</code></td><td><code>(a, b, p) -> float</code></td><td>Minkowski (Lp) distance</td></tr>
-          <tr><td><code>cdist</code></td><td><code>(X, Y, metric) -> Array</code></td><td>Pairwise distances</td></tr>
+          <tr><td><code>euclidean_distance</code></td><td><code>(a, b) -&gt; float</code></td><td>Euclidean distance</td></tr>
+          <tr><td><code>manhattan_distance</code></td><td><code>(a, b) -&gt; float</code></td><td>Manhattan (L1) distance</td></tr>
+          <tr><td><code>minkowski_distance</code></td><td><code>(a, b, p) -&gt; float</code></td><td>Minkowski (Lp) distance</td></tr>
+          <tr><td><code>cdist</code></td><td><code>(X, Y, metric) -&gt; Array</code></td><td>Pairwise distances</td></tr>
         </tbody>
       </table>
 
@@ -63,10 +78,10 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>cosine_similarity</code></td><td><code>(a, b) -> float</code></td><td>Cosine similarity</td></tr>
-          <tr><td><code>angle_between</code></td><td><code>(a, b) -> float</code></td><td>Angle between vectors (radians)</td></tr>
-          <tr><td><code>cross_product</code></td><td><code>(a, b) -> Vector</code></td><td>Cross product (3D)</td></tr>
-          <tr><td><code>projection</code></td><td><code>(a, b) -> Vector</code></td><td>Projection of a onto b</td></tr>
+          <tr><td><code>cosine_similarity</code></td><td><code>(a, b) -&gt; float</code></td><td>Cosine similarity</td></tr>
+          <tr><td><code>angle_between</code></td><td><code>(a, b) -&gt; float</code></td><td>Angle between vectors (radians)</td></tr>
+          <tr><td><code>cross_product</code></td><td><code>(a, b) -&gt; Vector</code></td><td>Cross product (3D)</td></tr>
+          <tr><td><code>projection</code></td><td><code>(a, b) -&gt; Vector</code></td><td>Projection of a onto b</td></tr>
         </tbody>
       </table>
 
@@ -74,25 +89,14 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>convex_hull</code></td><td><code>(points) -> Array</code></td><td>Convex hull vertices</td></tr>
-          <tr><td><code>is_point_in_polygon</code></td><td><code>(point, polygon) -> bool</code></td><td>Point-in-polygon test</td></tr>
+          <tr><td><code>convex_hull</code></td><td><code>(points) -&gt; Array</code></td><td>Convex hull vertices</td></tr>
+          <tr><td><code>is_point_in_polygon</code></td><td><code>(point, polygon) -&gt; bool</code></td><td>Point-in-polygon test</td></tr>
         </tbody>
       </table>
-
-      <h2>Usage</h2>
-<pre><code>import rmath.geometry as geo
-from rmath import Vector
-
-a = Vector([1.0, 0.0, 0.0])
-b = Vector([0.0, 1.0, 0.0])
-
-print(geo.euclidean_distance(a, b))    # 1.4142...
-print(geo.cosine_similarity(a, b))     # 0.0
-print(geo.cross_product(a, b))         # Vector([0.0, 0.0, 1.0])
-print(geo.angle_between(a, b))         # 1.5708... (π/2)</code></pre>
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

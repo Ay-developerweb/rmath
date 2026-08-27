@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Linear Algebra API — RMath</title>
+  <title>Linear Algebra API \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html" class="active">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -38,45 +40,41 @@
 
     <main>
       <h1>rmath.linalg</h1>
-      <p>Linear algebra — 10 functions via <a href="https://github.com/sarah-ek/faer-rs">faer</a>.</p>
+      <p>Linear algebra \u2014 10 functions via <a href="https://github.com/sarah-ek/faer-rs">faer</a>.</p>
 
-      <h2>Functions</h2>
-      <table>
-        <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
-        <tbody>
-          <tr><td><code>solve</code></td><td><code>(A, b) -> Array</code></td><td>Solve Ax = b</td></tr>
-          <tr><td><code>inv</code></td><td><code>(A) -> Array</code></td><td>Matrix inverse</td></tr>
-          <tr><td><code>pseudo_inv</code></td><td><code>(A) -> Array</code></td><td>Moore-Penrose pseudoinverse</td></tr>
-          <tr><td><code>det</code></td><td><code>(A) -> float</code></td><td>Determinant</td></tr>
-          <tr><td><code>qr</code></td><td><code>(A) -> (Q, R)</code></td><td>QR decomposition</td></tr>
-          <tr><td><code>svd</code></td><td><code>(A) -> (U, S, V)</code></td><td>Singular value decomposition</td></tr>
-          <tr><td><code>eigh</code></td><td><code>(A) -> (values, vectors)</code></td><td>Eigenvalues/eigenvectors (symmetric)</td></tr>
-          <tr><td><code>cholesky</code></td><td><code>(A) -> L</code></td><td>Cholesky decomposition (A = LL^T)</td></tr>
-          <tr><td><code>transpose</code></td><td><code>(A) -> Array</code></td><td>Matrix transpose</td></tr>
-          <tr><td><code>rank</code></td><td><code>(A) -> int</code></td><td>Matrix rank</td></tr>
-        </tbody>
-      </table>
-
-      <h2>Usage</h2>
+      <div class="quick-example">
+        <h4>Quick Example</h4>
 <pre><code>import rmath.linalg as la
 from rmath import Array
 
 A = Array([[4.0, 2.0], [1.0, 3.0]])
 b = Array([[1.0], [2.0]])
 
-x = la.solve(A, b)
-inv_A = la.inv(A)
-d = la.det(A)
+x = la.solve(A, b)     # solve Ax = b
+print(la.det(A))       # determinant = 10.0
+print(la.inv(A))       # inverse matrix</code></pre>
+      </div>
 
-Q, R = la.qr(A)
-U, S, V = la.svd(A)
-
-M = Array([[2.0, 1.0], [1.0, 2.0]])
-values, vectors = la.eigh(M)
-L = la.cholesky(M)</code></pre>
+      <h2>Functions</h2>
+      <table>
+        <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td><code>solve</code></td><td><code>(A, b) -&gt; Array</code></td><td>Solve Ax = b</td></tr>
+          <tr><td><code>inv</code></td><td><code>(A) -&gt; Array</code></td><td>Matrix inverse</td></tr>
+          <tr><td><code>pseudo_inv</code></td><td><code>(A) -&gt; Array</code></td><td>Moore-Penrose pseudoinverse</td></tr>
+          <tr><td><code>det</code></td><td><code>(A) -&gt; float</code></td><td>Determinant</td></tr>
+          <tr><td><code>qr</code></td><td><code>(A) -&gt; (Q, R)</code></td><td>QR decomposition</td></tr>
+          <tr><td><code>svd</code></td><td><code>(A) -&gt; (U, S, V)</code></td><td>Singular value decomposition</td></tr>
+          <tr><td><code>eigh</code></td><td><code>(A) -&gt; (values, vectors)</code></td><td>Eigenvalues/eigenvectors (symmetric)</td></tr>
+          <tr><td><code>cholesky</code></td><td><code>(A) -&gt; L</code></td><td>Cholesky decomposition (A = LL^T)</td></tr>
+          <tr><td><code>transpose</code></td><td><code>(A) -&gt; Array</code></td><td>Matrix transpose</td></tr>
+          <tr><td><code>rank</code></td><td><code>(A) -&gt; int</code></td><td>Matrix rank</td></tr>
+        </tbody>
+      </table>
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Neural Network API — RMath</title>
+  <title>Neural Network API \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html" class="active">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -38,17 +40,30 @@
 
     <main>
       <h1>rmath.nn</h1>
-      <p>Neural network primitives — 10 functions.</p>
+      <p>Neural network primitives \u2014 10 functions.</p>
+
+      <div class="quick-example">
+        <h4>Quick Example</h4>
+<pre><code>from rmath import Array
+import rmath.nn as nn
+
+x = Array([-2.0, -1.0, 0.0, 1.0, 2.0])
+print(nn.relu(x))        # [0.0, 0.0, 0.0, 1.0, 2.0]
+print(nn.gelu(x))        # GELU values
+
+logits = Array([1.0, 2.0, 3.0])
+probs = nn.softmax(logits)  # sums to 1.0</code></pre>
+      </div>
 
       <h2>Activation Functions</h2>
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>relu</code></td><td><code>(x) -> Array</code></td><td>ReLU: max(0, x)</td></tr>
-          <tr><td><code>leaky_relu</code></td><td><code>(x, alpha=0.01) -> Array</code></td><td>Leaky ReLU</td></tr>
-          <tr><td><code>sigmoid</code></td><td><code>(x) -> Array</code></td><td>Sigmoid: 1 / (1 + e^(-x))</td></tr>
-          <tr><td><code>gelu</code></td><td><code>(x) -> Array</code></td><td>Gaussian Error Linear Unit</td></tr>
-          <tr><td><code>softmax</code></td><td><code>(x, axis=-1) -> Array</code></td><td>Softmax normalization</td></tr>
+          <tr><td><code>relu</code></td><td><code>(x) -&gt; Array</code></td><td>ReLU: max(0, x)</td></tr>
+          <tr><td><code>leaky_relu</code></td><td><code>(x, alpha=0.01) -&gt; Array</code></td><td>Leaky ReLU</td></tr>
+          <tr><td><code>sigmoid</code></td><td><code>(x) -&gt; Array</code></td><td>Sigmoid: 1 / (1 + e^(-x))</td></tr>
+          <tr><td><code>gelu</code></td><td><code>(x) -&gt; Array</code></td><td>Gaussian Error Linear Unit</td></tr>
+          <tr><td><code>softmax</code></td><td><code>(x, axis=-1) -&gt; Array</code></td><td>Softmax normalization</td></tr>
         </tbody>
       </table>
 
@@ -56,9 +71,9 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>batch_norm</code></td><td><code>(x, gamma, beta, eps=1e-5) -> Array</code></td><td>Batch normalization</td></tr>
-          <tr><td><code>layer_norm</code></td><td><code>(x, gamma, beta, eps=1e-5) -> Array</code></td><td>Layer normalization</td></tr>
-          <tr><td><code>dropout</code></td><td><code>(x, p=0.5, training=True) -> Array</code></td><td>Dropout regularization</td></tr>
+          <tr><td><code>batch_norm</code></td><td><code>(x, gamma, beta, eps=1e-5) -&gt; Array</code></td><td>Batch normalization</td></tr>
+          <tr><td><code>layer_norm</code></td><td><code>(x, gamma, beta, eps=1e-5) -&gt; Array</code></td><td>Layer normalization</td></tr>
+          <tr><td><code>dropout</code></td><td><code>(x, p=0.5, training=True) -&gt; Array</code></td><td>Dropout regularization</td></tr>
         </tbody>
       </table>
 
@@ -66,26 +81,10 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>mse_loss</code></td><td><code>(pred, target) -> float</code></td><td>Mean squared error</td></tr>
-          <tr><td><code>cross_entropy_loss</code></td><td><code>(pred, target) -> float</code></td><td>Cross-entropy loss</td></tr>
+          <tr><td><code>mse_loss</code></td><td><code>(pred, target) -&gt; float</code></td><td>Mean squared error</td></tr>
+          <tr><td><code>cross_entropy_loss</code></td><td><code>(pred, target) -&gt; float</code></td><td>Cross-entropy loss</td></tr>
         </tbody>
       </table>
-
-      <h2>Usage</h2>
-<pre><code>from rmath import Array
-import rmath.nn as nn
-
-x = Array([-2.0, -1.0, 0.0, 1.0, 2.0])
-print(nn.relu(x))         # [0.0, 0.0, 0.0, 1.0, 2.0]
-print(nn.sigmoid(x))      # sigmoid values
-print(nn.gelu(x))         # GELU values
-
-logits = Array([1.0, 2.0, 3.0])
-probs = nn.softmax(logits)  # sums to 1.0
-
-pred = Array([0.9, 0.1, 0.0])
-target = Array([1.0, 0.0, 0.0])
-loss = nn.cross_entropy_loss(pred, target)</code></pre>
 
       <h2>Submodule</h2>
       <div class="card">
@@ -95,6 +94,7 @@ loss = nn.cross_entropy_loss(pred, target)</code></pre>
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

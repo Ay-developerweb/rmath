@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Architecture — RMath</title>
+  <title>Architecture \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html">API</a>
         <a href="architecture.html" class="active">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -31,72 +33,51 @@
     <main>
       <h1>Architecture</h1>
 
-      <h2>Overview</h2>
-      <p>RMath is a Rust library compiled into a CPython extension via <a href="https://pyo3.rs">PyO3</a>. Python calls Rust directly — no subprocess, no serialization, no FFI overhead beyond the PyO3 boundary.</p>
-<pre><code>Python code
-    ↓
-PyO3 (Bound API)
-    ↓
-Rust core (rayon parallelism)
-    ↓
-CPU (SIMD via multiversion)</code></pre>
+      <div class="quick-example">
+        <h4>Stack</h4>
+<pre><code>Python code  \u2192  PyO3 (Bound API)  \u2192  Rust core (rayon)  \u2192  CPU (SIMD)</code></pre>
+      </div>
 
       <h2>Design Principles</h2>
 
-      <h3>1. GIL Discipline</h3>
-      <p>All parallel operations release the Python GIL:</p>
+      <h3>GIL Discipline</h3>
+      <p>All parallel operations release the Python GIL for true multi-threaded execution:</p>
 <pre><code>py.allow_threads(move || {
-    // Pure Rust computation — no Python objects touched
-    data.par_iter().map(|&x| x * x).sum()
+    data.par_iter().map(|&amp;x| x * x).sum()
 });</code></pre>
-      <p>This allows true multi-threaded execution when multiple Python threads call rmath simultaneously.</p>
 
-      <h3>2. Error Handling</h3>
-      <ul>
-        <li><strong>Operators</strong> (<code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>): IEEE-754 semantics. NaN/inf propagate silently.</li>
-        <li><strong>Named methods</strong> (<code>.sqrt()</code>, <code>.log()</code>): Raise <code>ValueError</code> on domain errors.</li>
-        <li><strong>Never panic across FFI</strong>: Release builds use <code>panic = "abort"</code>, so a panic kills the entire Python process.</li>
-      </ul>
+      <h3>Error Handling</h3>
+      <table>
+        <thead><tr><th>Context</th><th>Behavior</th></tr></thead>
+        <tbody>
+          <tr><td>Operators (<code>+ - * /</code>)</td><td>IEEE-754: NaN/inf propagate silently</td></tr>
+          <tr><td>Named methods (<code>.sqrt()</code>)</td><td>Raises <code>ValueError</code> on domain errors</td></tr>
+          <tr><td>Panics</td><td>Never across FFI. Release builds use <code>panic = "abort"</code></td></tr>
+        </tbody>
+      </table>
 
-      <h3>3. Memory Model</h3>
+      <h3>Memory Model</h3>
       <table>
         <thead><tr><th>Type</th><th>Storage</th><th>Notes</th></tr></thead>
         <tbody>
           <tr><td><code>Scalar</code></td><td>f64</td><td>Copy type, no allocation</td></tr>
           <tr><td><code>Vector</code></td><td>Vec&lt;f64&gt;</td><td>Owned, contiguous</td></tr>
-          <tr><td><code>Vector32</code></td><td>Vec&lt;f32&gt;</td><td>Half memory for ML workloads</td></tr>
-          <tr><td><code>Array</code></td><td>Arc&lt;Vec&lt;f64&gt;&gt;</td><td>Shared ownership, reference counted</td></tr>
-          <tr><td><code>Tensor</code></td><td>Arc&lt;Vec&lt;f64&gt;&gt; + grad</td><td>Extends Array with autograd</td></tr>
+          <tr><td><code>Vector32</code></td><td>Vec&lt;f32&gt;</td><td>Half memory for ML</td></tr>
+          <tr><td><code>Array</code></td><td>Arc&lt;Vec&lt;f64&gt;&gt;</td><td>Shared, reference counted</td></tr>
+          <tr><td><code>Tensor</code></td><td>Arc + grad</td><td>Array + autograd</td></tr>
         </tbody>
       </table>
 
-      <h3>4. NumPy Interop</h3>
+      <h3>NumPy Interop</h3>
       <ul>
-        <li><strong>Inbound (NumPy → rmath):</strong> Always copies. <code>from_numpy</code> calls <code>ascontiguousarray</code> then extracts via <code>PyReadonlyArrayDyn</code>.</li>
-        <li><strong>Outbound (rmath → NumPy):</strong> Copies by default. <code>to_numpy_zc</code> is opt-in zero-copy (consumes the Array).</li>
-        <li><strong>PyTorch bridge:</strong> Deliberately avoids the numpy crate to sidestep version conflicts.</li>
+        <li><strong>Inbound:</strong> Always copies (<code>from_numpy</code> \u2192 <code>ascontiguousarray</code> \u2192 <code>PyReadonlyArrayDyn</code>)</li>
+        <li><strong>Outbound:</strong> Copies by default. <code>to_numpy_zc</code> is opt-in zero-copy (consumes Array)</li>
+        <li><strong>PyTorch:</strong> Deliberately avoids the numpy crate to sidestep version conflicts</li>
       </ul>
-
-      <h2>Module Registration</h2>
-      <p>Each module follows a 4-line recipe in <code>src/lib.rs</code>:</p>
-<pre><code>let vector_mod = PyModule::new(py, "vector")?;
-vector::register_vector(&vector_mod)?;
-m.add_submodule(&vector_mod)?;
-pyo3::py_run!(py, vector_mod, "import sys; sys.modules['rmath.vector'] = vector_mod");</code></pre>
-
-      <h2>Parallelism</h2>
-      <p>Rayon thread pool is shared across all operations. For reductions &gt;8192 elements, parallel iteration is used. For smaller data, serial loops with SIMD unrolling are faster.</p>
-<pre><code>// In src/vector/kernels.rs
-pub fn map_kernel(v: &amp;[f64], f: impl Fn(f64) -> f64 + Sync) -> Vec&lt;f64&gt; {
-    if v.len() > SERIAL_LIMIT {
-        v.par_iter().map(|&amp;x| f(x)).collect()
-    } else {
-        v.iter().map(|&amp;x| f(x)).collect()
-    }
-}</code></pre>
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

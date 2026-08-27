@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Constants — RMath</title>
+  <title>Constants \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html" class="active">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -38,23 +40,32 @@
 
     <main>
       <h1>rmath.constants</h1>
-      <p>Mathematical and physical constants — 20 constants.</p>
+      <p>Mathematical and physical constants \u2014 20 constants.</p>
+
+      <div class="quick-example">
+        <h4>Quick Example</h4>
+<pre><code>import rmath.constants as c
+
+print(c.PI)               # 3.141592653589793
+print(c.E)                # 2.718281828459045
+print(c.EPSILON_F64)      # 2.220446049250313e-16</code></pre>
+      </div>
 
       <h2>Constants</h2>
       <table>
         <thead><tr><th>Name</th><th>Value</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>PI</code></td><td>3.141592653589793</td><td>π</td></tr>
-          <tr><td><code>TAU</code></td><td>6.283185307179586</td><td>2π</td></tr>
+          <tr><td><code>PI</code></td><td>3.141592653589793</td><td>\u03C0</td></tr>
+          <tr><td><code>TAU</code></td><td>6.283185307179586</td><td>2\u03C0</td></tr>
           <tr><td><code>E</code></td><td>2.718281828459045</td><td>Euler's number</td></tr>
-          <tr><td><code>SQRT_2</code></td><td>1.4142135623730951</td><td>√2</td></tr>
-          <tr><td><code>SQRT_3</code></td><td>1.7320508075688772</td><td>√3</td></tr>
-          <tr><td><code>SQRT_5</code></td><td>2.23606797749979</td><td>√5</td></tr>
-          <tr><td><code>SQRT_1_2</code></td><td>0.7071067811865476</td><td>√(1/2)</td></tr>
+          <tr><td><code>SQRT_2</code></td><td>1.4142135623730951</td><td>\u221A2</td></tr>
+          <tr><td><code>SQRT_3</code></td><td>1.7320508075688772</td><td>\u221A3</td></tr>
+          <tr><td><code>SQRT_5</code></td><td>2.23606797749979</td><td>\u221A5</td></tr>
+          <tr><td><code>SQRT_1_2</code></td><td>0.7071067811865476</td><td>\u221A(1/2)</td></tr>
           <tr><td><code>LN_2</code></td><td>0.6931471805599453</td><td>ln(2)</td></tr>
           <tr><td><code>LN_10</code></td><td>2.302585092994046</td><td>ln(10)</td></tr>
-          <tr><td><code>LOG2_E</code></td><td>1.4426950408889634</td><td>log₂(e)</td></tr>
-          <tr><td><code>LOG10_E</code></td><td>0.4342944819032518</td><td>log₁₀(e)</td></tr>
+          <tr><td><code>LOG2_E</code></td><td>1.4426950408889634</td><td>log\u2082(e)</td></tr>
+          <tr><td><code>LOG10_E</code></td><td>0.4342944819032518</td><td>log\u2081\u2080(e)</td></tr>
           <tr><td><code>PHI</code></td><td>1.618033988749895</td><td>Golden ratio</td></tr>
           <tr><td><code>EPSILON_F64</code></td><td>2.220446049250313e-16</td><td>Machine epsilon (f64)</td></tr>
           <tr><td><code>EPSILON_F32</code></td><td>1.1920929e-7</td><td>Machine epsilon (f32)</td></tr>
@@ -69,6 +80,7 @@
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

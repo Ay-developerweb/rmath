@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Testing — RMath</title>
+  <title>Testing \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html">API</a>
         <a href="architecture.html" class="active">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -31,6 +33,12 @@
     <main>
       <h1>Testing</h1>
 
+      <div class="quick-example">
+        <h4>Run Tests</h4>
+<pre><code>pytest py_test test -q           # all ~421 tests
+pytest py_test/test_rmath_vector.py -q  # one module</code></pre>
+      </div>
+
       <h2>Test Suites</h2>
       <table>
         <thead><tr><th>Location</th><th>Count</th><th>Purpose</th></tr></thead>
@@ -40,23 +48,7 @@
         </tbody>
       </table>
 
-      <h2>Running Tests</h2>
-<pre><code># All tests
-pytest py_test test -q
-
-# Specific module
-pytest py_test/test_rmath_vector.py -q
-
-# With output
-pytest py_test/test_rmath_stats.py -s
-
-# Stop on first failure
-pytest py_test test -x
-
-# Verbose
-pytest py_test test -v</code></pre>
-
-      <h2>Test Structure</h2>
+      <h2>Test Files</h2>
       <table>
         <thead><tr><th>Module</th><th>Test File</th></tr></thead>
         <tbody>
@@ -74,37 +66,24 @@ pytest py_test test -v</code></pre>
       </table>
 
       <h2>Writing Tests</h2>
+<pre><code># Numerical: use tolerance
+def test_mean():
+    assert rs.mean([1.0, 2.0, 3.0]) == pytest.approx(2.0)
 
-      <h3>Numerical tests</h3>
-      <p>Use tolerance comparisons, not exact equality:</p>
-<pre><code>def test_mean():
-    data = [1.0, 2.0, 3.0]
-    assert rs.mean(data) == pytest.approx(2.0)</code></pre>
+# Error: match the exception
+def test_empty_raises():
+    with pytest.raises(ValueError, match="mean requires"):
+        rs.mean([])
 
-      <h3>Error tests</h3>
-<pre><code>def test_empty_raises():
-    with pytest.raises(ValueError, match="mean requires at least one element"):
-        rs.mean([])</code></pre>
-
-      <h3>Vector/Array tests</h3>
-      <p>Test both list and Vector/Array inputs:</p>
-<pre><code>def test_mean_vector():
+# Vector: test both list and Vector inputs
+def test_mean_vector():
     data = [1.0, 2.0, 3.0]
     v = Vector(data)
     assert rs.mean(v) == pytest.approx(rs.mean(data))</code></pre>
-
-      <h2>CI</h2>
-      <p>GitHub Actions runs on every push/PR:</p>
-      <ol>
-        <li><code>cargo fmt --check</code></li>
-        <li><code>cargo clippy</code></li>
-        <li><code>cargo test</code></li>
-        <li><code>maturin develop --release</code></li>
-        <li><code>pytest py_test test -x -q</code></li>
-      </ol>
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

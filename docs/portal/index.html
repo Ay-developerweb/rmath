@@ -8,60 +8,58 @@
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo">
+        <div class="logo-icon">R</div>
+        rmath
+      </a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html" class="active">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
 
   <div class="hero">
     <div class="container">
-      <h1>Rust-powered <span>numerical computing</span></h1>
-      <p>Drop-in NumPy replacement. 1–4× faster. Zero-dependency. Pure Rust core via PyO3.</p>
-      <code>pip install rmath</code>
+      <h1>Rust-powered<br><span class="gradient">numerical computing</span></h1>
+      <p>Drop-in NumPy replacement. 1\u20134\u00D7 faster. Zero-dependency. Pure Rust core via PyO3.</p>
+      <div class="hero-actions">
+        <a href="install.html" class="btn btn-primary">Get Started</a>
+        <a href="scalar.html" class="btn btn-secondary">API Reference</a>
+        <a href="https://github.com/Ay-developerweb/rmath" class="btn btn-secondary">GitHub</a>
+      </div>
+      <code class="hero-code">$ pip install rmath</code>
     </div>
   </div>
 
-  <div class="container">
-    <div class="grid">
-      <div class="card">
-        <h3>Vector</h3>
-        <p>1D parallel engine with 75 functions. SIMD-accelerated math, reductions, transforms.</p>
-        <span class="badge">75 functions</span>
-      </div>
-      <div class="card">
-        <h3>Array</h3>
-        <p>N-dimensional arrays with autograd, matmul, broadcasting. NumPy-compatible.</p>
-        <span class="badge">18 functions</span>
-      </div>
-      <div class="card">
-        <h3>Stats</h3>
-        <p>Descriptive and inferential statistics. t-tests, ANOVA, regression, distributions.</p>
-        <span class="badge">26 functions</span>
-      </div>
-      <div class="card">
-        <h3>Linear Algebra</h3>
-        <p>Solve, inverse, QR, SVD, eigenvalues via faer. Numerically stable.</p>
-        <span class="badge">10 functions</span>
-      </div>
-      <div class="card">
-        <h3>Scalar</h3>
-        <p>68 math functions, 3 classes, 8 constants. Trig, log, special, predicates.</p>
-        <span class="badge">79 items</span>
-      </div>
-      <div class="card">
-        <h3>Neural Network</h3>
-        <p>Activations, normalization, loss functions. GELU, softmax, batch norm.</p>
-        <span class="badge">10 functions</span>
+  <section>
+    <div class="container">
+      <h2>Why RMath?</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Fast</h3>
+          <p>Rust + rayon parallelism + SIMD kernels. GIL released for true multi-threaded execution.</p>
+          <span class="badge">1\u20134\u00D7 vs NumPy</span>
+        </div>
+        <div class="card">
+          <h3>Safe</h3>
+          <p>No undefined behavior. Panics become Python exceptions. Memory-safe by default.</p>
+          <span class="badge">Zero crashes</span>
+        </div>
+        <div class="card">
+          <h3>Simple</h3>
+          <p>Drop-in replacement. Same API, same types. <code>pip install</code> and go.</p>
+          <span class="badge">Zero dependencies</span>
+        </div>
       </div>
     </div>
-  </div>
+  </section>
 
   <section>
     <div class="container">
@@ -71,10 +69,10 @@
           <tr><th>Operation</th><th>rmath</th><th>NumPy</th><th>Speedup</th></tr>
         </thead>
         <tbody>
-          <tr><td>Vector sum (10M)</td><td>5.3ms</td><td>12.2ms</td><td style="color:var(--green)">2.3×</td></tr>
-          <tr><td>Vector std_dev (10M)</td><td>10.6ms</td><td>30.6ms</td><td style="color:var(--green)">2.9×</td></tr>
-          <tr><td>Array matmul 100×100</td><td>58µs</td><td>123µs</td><td style="color:var(--green)">2.1×</td></tr>
-          <tr><td>Array sin (1M)</td><td>14.1ms</td><td>15.3ms</td><td style="color:var(--green)">1.1×</td></tr>
+          <tr><td>Vector sum (10M)</td><td>5.3ms</td><td>12.2ms</td><td style="color:var(--green)">2.3\u00D7</td></tr>
+          <tr><td>Vector std_dev (10M)</td><td>10.6ms</td><td>30.6ms</td><td style="color:var(--green)">2.9\u00D7</td></tr>
+          <tr><td>Array matmul 100\u00D7100</td><td>58\u03BCs</td><td>123\u03BCs</td><td style="color:var(--green)">2.1\u00D7</td></tr>
+          <tr><td>Array sin (1M)</td><td>14.1ms</td><td>15.3ms</td><td style="color:var(--green)">1.1\u00D7</td></tr>
         </tbody>
       </table>
     </div>
@@ -82,41 +80,69 @@
 
   <section>
     <div class="container">
-      <h2>Quick example</h2>
-<pre><code>from rmath import Vector, Array
-
-v = Vector.random(10_000_000)
-print(v.mean())           # parallel reduction
-print(v.std_dev())        # 2.9× faster than NumPy
-
-A = Array.random((500, 500))
-B = Array.random((500, 500))
-C = A @ B                 # 2× faster matmul</code></pre>
-    </div>
-  </section>
-
-  <section>
-    <div class="container">
-      <h2>Why rmath?</h2>
+      <h2>Modules</h2>
       <div class="grid">
         <div class="card">
-          <h3>Fast</h3>
-          <p>Rust + rayon parallelism + SIMD kernels. GIL released for true multi-threading.</p>
+          <h3><a href="vector.html">Vector</a></h3>
+          <p>1D parallel engine. 75 functions. SIMD-accelerated math, reductions, transforms.</p>
+          <span class="badge">75 functions</span>
         </div>
         <div class="card">
-          <h3>Safe</h3>
-          <p>No undefined behavior. Panics become Python exceptions. Memory-safe by default.</p>
+          <h3><a href="array.html">Array</a></h3>
+          <p>N-dimensional arrays with autograd, matmul, broadcasting. NumPy-compatible.</p>
+          <span class="badge">18 functions</span>
         </div>
         <div class="card">
-          <h3>Simple</h3>
-          <p>Drop-in NumPy replacement. Same API, same types. pip install and go.</p>
+          <h3><a href="stats.html">Stats</a></h3>
+          <p>Descriptive and inferential statistics. t-tests, ANOVA, regression, distributions.</p>
+          <span class="badge">26 functions</span>
+        </div>
+        <div class="card">
+          <h3><a href="linalg.html">Linear Algebra</a></h3>
+          <p>Solve, inverse, QR, SVD, eigenvalues via faer. Numerically stable.</p>
+          <span class="badge">10 functions</span>
+        </div>
+        <div class="card">
+          <h3><a href="scalar.html">Scalar</a></h3>
+          <p>68 math functions, 3 classes, 8 constants. Trig, log, special, predicates.</p>
+          <span class="badge">79 items</span>
+        </div>
+        <div class="card">
+          <h3><a href="nn.html">Neural Network</a></h3>
+          <p>Activations, normalization, loss functions. GELU, softmax, batch norm.</p>
+          <span class="badge">10 functions</span>
         </div>
       </div>
     </div>
   </section>
 
-  <footer style="border-top:1px solid var(--border);padding:24px 0;text-align:center;color:var(--text-secondary);font-size:13px;">
-    <div class="container">RMath v0.2 — MIT License</div>
+  <section>
+    <div class="container">
+      <h2>Quick Example</h2>
+<pre><code>from rmath import Vector, Array
+import rmath.stats as rs
+
+# 10M elements — 2.3\u00D7 faster than NumPy
+v = Vector.random(10_000_000)
+print(v.mean())           # parallel GIL-released reduction
+print(v.std_dev())        # 2.9\u00D7 faster
+
+# Matrix multiply — 2.1\u00D7 faster at 100\u00D7100
+A = Array.random((500, 500))
+B = Array.random((500, 500))
+C = A @ B
+
+# Statistics
+data = v.to_list()[:1000]
+print(rs.describe(data))  # full summary dict</code></pre>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container">
+      <span>RMath v0.2 \u2014 MIT License</span>
+      <span><a href="https://github.com/Ay-developerweb/rmath">GitHub</a></span>
+    </div>
   </footer>
 
   <script src="script.js"></script>

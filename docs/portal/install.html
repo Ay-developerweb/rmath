@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Installation — RMath</title>
+  <title>Installation \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html" class="active">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -33,9 +35,14 @@
     <main>
       <h1>Installation</h1>
 
+      <div class="quick-example">
+        <h4>Quick Install</h4>
+<pre><code>pip install rmath</code></pre>
+      </div>
+
       <h2 id="pip">pip install</h2>
 <pre><code>pip install rmath</code></pre>
-      <p>Pre-built wheels available for Python 3.10–3.13 on Linux, macOS, and Windows.</p>
+      <p>Pre-built wheels available for Python 3.10\u20133.13 on Linux, macOS, and Windows.</p>
 
       <h2 id="source">From source</h2>
       <p>Requires Rust toolchain (stable).</p>
@@ -56,20 +63,26 @@ print(v.mean())  # 2.0</code></pre>
       <table>
         <thead><tr><th>Platform</th><th>Wheel</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td>Linux x86_64</td><td>Yes</td><td>Full SIMD support</td></tr>
-          <tr><td>macOS ARM64</td><td>Yes</td><td>Apple Silicon native</td></tr>
-          <tr><td>macOS x86_64</td><td>Yes</td><td>Intel Mac</td></tr>
-          <tr><td>Windows x86_64</td><td>Yes</td><td>MSVC toolchain</td></tr>
+          <tr><td>Linux x86_64</td><td style="color:var(--green)">Yes</td><td>Full SIMD support</td></tr>
+          <tr><td>macOS ARM64</td><td style="color:var(--green)">Yes</td><td>Apple Silicon native</td></tr>
+          <tr><td>macOS x86_64</td><td style="color:var(--green)">Yes</td><td>Intel Mac</td></tr>
+          <tr><td>Windows x86_64</td><td style="color:var(--green)">Yes</td><td>MSVC toolchain</td></tr>
         </tbody>
       </table>
 
       <h2 id="troubleshooting">Troubleshooting</h2>
-      <p><strong>"rust not found"</strong> — Install Rust: <code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</code></p>
-      <p><strong>Build fails on Windows</strong> — Install Visual Studio Build Tools with C++ workload.</p>
-      <p><strong>maturin develop hangs</strong> — Release builds take 5–8 minutes on first build. Subsequent builds are faster.</p>
+      <table>
+        <thead><tr><th>Problem</th><th>Fix</th></tr></thead>
+        <tbody>
+          <tr><td><code>rust not found</code></td><td><code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</code></td></tr>
+          <tr><td>Build fails on Windows</td><td>Install Visual Studio Build Tools with C++ workload</td></tr>
+          <tr><td>maturin develop hangs</td><td>Release builds take 5\u20138min on first build. Subsequent builds are faster.</td></tr>
+        </tbody>
+      </table>
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

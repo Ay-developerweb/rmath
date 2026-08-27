@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Array API — RMath</title>
+  <title>Array API \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html" class="active">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -38,7 +40,20 @@
 
     <main>
       <h1>rmath.array</h1>
-      <p>N-dimensional array — autograd, matmul, broadcasting. 6 classes, 8 functions, 2 submodules.</p>
+      <p>N-dimensional array \u2014 autograd, matmul, broadcasting. 6 classes, 8 functions, 2 submodules.</p>
+
+      <div class="quick-example">
+        <h4>Quick Example</h4>
+<pre><code>from rmath import Array
+
+A = Array.random((100, 100))
+B = Array.random((100, 100))
+C = A @ B              # 2.1\u00D7 faster matmul
+
+print(C.shape)         # [100, 100]
+print(C.mean())        # parallel reduction
+print(C.to_numpy())    # convert to NumPy</code></pre>
+      </div>
 
       <h2>Classes</h2>
       <table>
@@ -57,13 +72,13 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>zeros</code></td><td><code>(*dims) -> Array</code></td><td>Zeros array</td></tr>
-          <tr><td><code>ones</code></td><td><code>(*dims) -> Array</code></td><td>Ones array</td></tr>
-          <tr><td><code>arange</code></td><td><code>(stop) -> Array</code></td><td>Range [0, stop)</td></tr>
-          <tr><td><code>range</code></td><td><code>(start, stop, step) -> Array</code></td><td>Custom range</td></tr>
-          <tr><td><code>randn</code></td><td><code>(*dims) -> Array</code></td><td>Standard normal</td></tr>
-          <tr><td><code>rand_uniform</code></td><td><code>(low, high, *dims) -> Array</code></td><td>Uniform random</td></tr>
-          <tr><td><code>is_grad_enabled</code></td><td><code>() -> bool</code></td><td>Check autograd status</td></tr>
+          <tr><td><code>zeros</code></td><td><code>(*dims) -&gt; Array</code></td><td>Zeros array</td></tr>
+          <tr><td><code>ones</code></td><td><code>(*dims) -&gt; Array</code></td><td>Ones array</td></tr>
+          <tr><td><code>arange</code></td><td><code>(stop) -&gt; Array</code></td><td>Range [0, stop)</td></tr>
+          <tr><td><code>range</code></td><td><code>(start, stop, step) -&gt; Array</code></td><td>Custom range</td></tr>
+          <tr><td><code>randn</code></td><td><code>(*dims) -&gt; Array</code></td><td>Standard normal</td></tr>
+          <tr><td><code>rand_uniform</code></td><td><code>(low, high, *dims) -&gt; Array</code></td><td>Uniform random</td></tr>
+          <tr><td><code>is_grad_enabled</code></td><td><code>() -&gt; bool</code></td><td>Check autograd status</td></tr>
           <tr><td><code>set_grad_enabled</code></td><td><code>(enabled: bool)</code></td><td>Toggle autograd</td></tr>
         </tbody>
       </table>
@@ -93,8 +108,8 @@
         </tbody>
       </table>
 
-      <h2>Operator Overloading</h2>
-      <p>Array supports <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>**</code>, <code>%</code>, <code>//</code>, unary <code>-</code>, <code>abs()</code>, <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, indexing, iteration, <code>@</code> (matmul).</p>
+      <h2>Operators</h2>
+      <p><code>+</code> <code>-</code> <code>*</code> <code>/</code> <code>**</code> <code>%</code> <code>//</code> unary <code>-</code> <code>abs()</code> <code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> <code>@</code> (matmul) indexing, iteration.</p>
 
       <h2>Submodules</h2>
       <div class="grid">
@@ -110,6 +125,7 @@
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

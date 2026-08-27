@@ -3,19 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Vector API — RMath</title>
+  <title>Vector API \u2014 RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div class="container">
-      <div class="logo">rmath</div>
-      <nav>
+    <div class="header-inner">
+      <a href="index.html" class="logo"><div class="logo-icon">R</div>rmath</a>
+      <button class="menu-toggle" id="menu-toggle" aria-label="Menu">&#9776;</button>
+      <nav id="main-nav">
         <a href="index.html">Home</a>
         <a href="install.html">Install</a>
         <a href="quickstart.html">Quickstart</a>
         <a href="scalar.html" class="active">API</a>
         <a href="architecture.html">Dev</a>
+        <button class="theme-toggle" id="theme-toggle" aria-label="Toggle theme">&#9790;</button>
       </nav>
     </div>
   </header>
@@ -38,14 +40,29 @@
 
     <main>
       <h1>rmath.vector</h1>
-      <p>1D parallel vector engine — 5 classes, 75 functions.</p>
+      <p>1D parallel vector engine \u2014 5 classes, 75 functions.</p>
+
+      <div class="quick-example">
+        <h4>Quick Example</h4>
+<pre><code>from rmath import Vector
+
+v = Vector.random(1_000_000)
+print(v.mean())         # 2.9\u00D7 faster than NumPy
+print(v.std_dev())      # parallel, GIL-released
+print(v.sum())          # sum of all elements
+
+w = v * 2.0 + 1.0       # element-wise ops
+top = v.topk(10)        # 10 largest
+sorted_v = v.sort()
+print(v.min(), v.max()) # min/max</code></pre>
+      </div>
 
       <h2>Classes</h2>
       <table>
         <thead><tr><th>Class</th><th>Description</th></tr></thead>
         <tbody>
           <tr><td><code>Vector</code></td><td>f64 vector with parallel operations via Rayon</td></tr>
-          <tr><td><code>Vector32</code></td><td>f32 variant — same API, half memory</td></tr>
+          <tr><td><code>Vector32</code></td><td>f32 variant \u2014 same API, half memory</td></tr>
           <tr><td><code>ComplexVector</code></td><td>Complex number vector</td></tr>
           <tr><td><code>Float32Vector</code></td><td>Alias for Vector32</td></tr>
           <tr><td><code>VectorIter</code></td><td>Iterator over elements</td></tr>
@@ -56,17 +73,17 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>zeros</code></td><td><code>(n: int) -> Vector</code></td><td>Vector of zeros</td></tr>
-          <tr><td><code>ones</code></td><td><code>(n: int) -> Vector</code></td><td>Vector of ones</td></tr>
-          <tr><td><code>full</code></td><td><code>(n: int, val: float) -> Vector</code></td><td>Fill with value</td></tr>
-          <tr><td><code>arange</code></td><td><code>(stop) -> Vector</code></td><td>Range [0, stop)</td></tr>
-          <tr><td><code>range</code></td><td><code>(start, stop, step=1) -> Vector</code></td><td>Custom range</td></tr>
-          <tr><td><code>linspace</code></td><td><code>(start, stop, n) -> Vector</code></td><td>Evenly spaced</td></tr>
-          <tr><td><code>rand</code></td><td><code>(n: int) -> Vector</code></td><td>Uniform [0, 1)</td></tr>
-          <tr><td><code>randn</code></td><td><code>(n: int) -> Vector</code></td><td>Standard normal</td></tr>
-          <tr><td><code>rand_seeded</code></td><td><code>(n, seed) -> Vector</code></td><td>Seeded uniform</td></tr>
-          <tr><td><code>randn_seeded</code></td><td><code>(n, seed) -> Vector</code></td><td>Seeded normal</td></tr>
-          <tr><td><code>from_numpy</code></td><td><code>(arr) -> Vector</code></td><td>From NumPy array</td></tr>
+          <tr><td><code>zeros</code></td><td><code>(n: int) -&gt; Vector</code></td><td>Vector of zeros</td></tr>
+          <tr><td><code>ones</code></td><td><code>(n: int) -&gt; Vector</code></td><td>Vector of ones</td></tr>
+          <tr><td><code>full</code></td><td><code>(n: int, val: float) -&gt; Vector</code></td><td>Fill with value</td></tr>
+          <tr><td><code>arange</code></td><td><code>(stop) -&gt; Vector</code></td><td>Range [0, stop)</td></tr>
+          <tr><td><code>range</code></td><td><code>(start, stop, step=1) -&gt; Vector</code></td><td>Custom range</td></tr>
+          <tr><td><code>linspace</code></td><td><code>(start, stop, n) -&gt; Vector</code></td><td>Evenly spaced</td></tr>
+          <tr><td><code>rand</code></td><td><code>(n: int) -&gt; Vector</code></td><td>Uniform [0, 1)</td></tr>
+          <tr><td><code>randn</code></td><td><code>(n: int) -&gt; Vector</code></td><td>Standard normal</td></tr>
+          <tr><td><code>rand_seeded</code></td><td><code>(n, seed) -&gt; Vector</code></td><td>Seeded uniform</td></tr>
+          <tr><td><code>randn_seeded</code></td><td><code>(n, seed) -&gt; Vector</code></td><td>Seeded normal</td></tr>
+          <tr><td><code>from_numpy</code></td><td><code>(arr) -&gt; Vector</code></td><td>From NumPy array</td></tr>
         </tbody>
       </table>
 
@@ -74,16 +91,16 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>add_vec</code></td><td><code>(a, b) -> Vector</code></td><td>Element-wise add</td></tr>
-          <tr><td><code>sub_vec</code></td><td><code>(a, b) -> Vector</code></td><td>Element-wise subtract</td></tr>
-          <tr><td><code>mul_vec</code></td><td><code>(a, b) -> Vector</code></td><td>Element-wise multiply</td></tr>
-          <tr><td><code>div_vec</code></td><td><code>(a, b) -> Vector</code></td><td>Element-wise divide</td></tr>
-          <tr><td><code>add_scalar</code></td><td><code>(v, s) -> Vector</code></td><td>Add scalar</td></tr>
-          <tr><td><code>sub_scalar</code></td><td><code>(v, s) -> Vector</code></td><td>Subtract scalar</td></tr>
-          <tr><td><code>mul_scalar</code></td><td><code>(v, s) -> Vector</code></td><td>Multiply by scalar</td></tr>
-          <tr><td><code>div_scalar</code></td><td><code>(v, s) -> Vector</code></td><td>Divide by scalar</td></tr>
-          <tr><td><code>pow_scalar</code></td><td><code>(v, s) -> Vector</code></td><td>Raise to power</td></tr>
-          <tr><td><code>dot</code></td><td><code>(a, b) -> float</code></td><td>Dot product</td></tr>
+          <tr><td><code>add_vec</code></td><td><code>(a, b) -&gt; Vector</code></td><td>Element-wise add</td></tr>
+          <tr><td><code>sub_vec</code></td><td><code>(a, b) -&gt; Vector</code></td><td>Element-wise subtract</td></tr>
+          <tr><td><code>mul_vec</code></td><td><code>(a, b) -&gt; Vector</code></td><td>Element-wise multiply</td></tr>
+          <tr><td><code>div_vec</code></td><td><code>(a, b) -&gt; Vector</code></td><td>Element-wise divide</td></tr>
+          <tr><td><code>add_scalar</code></td><td><code>(v, s) -&gt; Vector</code></td><td>Add scalar</td></tr>
+          <tr><td><code>sub_scalar</code></td><td><code>(v, s) -&gt; Vector</code></td><td>Subtract scalar</td></tr>
+          <tr><td><code>mul_scalar</code></td><td><code>(v, s) -&gt; Vector</code></td><td>Multiply by scalar</td></tr>
+          <tr><td><code>div_scalar</code></td><td><code>(v, s) -&gt; Vector</code></td><td>Divide by scalar</td></tr>
+          <tr><td><code>pow_scalar</code></td><td><code>(v, s) -&gt; Vector</code></td><td>Raise to power</td></tr>
+          <tr><td><code>dot</code></td><td><code>(a, b) -&gt; float</code></td><td>Dot product</td></tr>
         </tbody>
       </table>
 
@@ -91,23 +108,23 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>vsum</code></td><td><code>(v) -> float</code></td><td>Sum of elements</td></tr>
-          <tr><td><code>prod</code></td><td><code>(v) -> float</code></td><td>Product of elements</td></tr>
-          <tr><td><code>mean</code></td><td><code>(v) -> float</code></td><td>Arithmetic mean</td></tr>
-          <tr><td><code>median</code></td><td><code>(v) -> float</code></td><td>Median</td></tr>
-          <tr><td><code>std_dev</code></td><td><code>(v) -> float</code></td><td>Sample std dev (ddof=1)</td></tr>
-          <tr><td><code>variance</code></td><td><code>(v) -> float</code></td><td>Sample variance (ddof=1)</td></tr>
-          <tr><td><code>pop_std_dev</code></td><td><code>(v) -> float</code></td><td>Population std dev</td></tr>
-          <tr><td><code>pop_variance</code></td><td><code>(v) -> float</code></td><td>Population variance</td></tr>
-          <tr><td><code>vmin</code></td><td><code>(v) -> float</code></td><td>Minimum</td></tr>
-          <tr><td><code>vmax</code></td><td><code>(v) -> float</code></td><td>Maximum</td></tr>
-          <tr><td><code>argmin</code></td><td><code>(v) -> int</code></td><td>Index of minimum</td></tr>
-          <tr><td><code>argmax</code></td><td><code>(v) -> int</code></td><td>Index of maximum</td></tr>
-          <tr><td><code>sum_range</code></td><td><code>(v, start, end) -> float</code></td><td>Sum of slice</td></tr>
-          <tr><td><code>norm</code></td><td><code>(v) -> float</code></td><td>Euclidean norm</td></tr>
-          <tr><td><code>norm_l1</code></td><td><code>(v) -> float</code></td><td>L1 norm</td></tr>
-          <tr><td><code>norm_inf</code></td><td><code>(v) -> float</code></td><td>L-infinity norm</td></tr>
-          <tr><td><code>norm_lp</code></td><td><code>(v, p) -> float</code></td><td>Lp norm</td></tr>
+          <tr><td><code>vsum</code></td><td><code>(v) -&gt; float</code></td><td>Sum of elements</td></tr>
+          <tr><td><code>prod</code></td><td><code>(v) -&gt; float</code></td><td>Product of elements</td></tr>
+          <tr><td><code>mean</code></td><td><code>(v) -&gt; float</code></td><td>Arithmetic mean</td></tr>
+          <tr><td><code>median</code></td><td><code>(v) -&gt; float</code></td><td>Median</td></tr>
+          <tr><td><code>std_dev</code></td><td><code>(v) -&gt; float</code></td><td>Sample std dev (ddof=1)</td></tr>
+          <tr><td><code>variance</code></td><td><code>(v) -&gt; float</code></td><td>Sample variance (ddof=1)</td></tr>
+          <tr><td><code>pop_std_dev</code></td><td><code>(v) -&gt; float</code></td><td>Population std dev</td></tr>
+          <tr><td><code>pop_variance</code></td><td><code>(v) -&gt; float</code></td><td>Population variance</td></tr>
+          <tr><td><code>vmin</code></td><td><code>(v) -&gt; float</code></td><td>Minimum</td></tr>
+          <tr><td><code>vmax</code></td><td><code>(v) -&gt; float</code></td><td>Maximum</td></tr>
+          <tr><td><code>argmin</code></td><td><code>(v) -&gt; int</code></td><td>Index of minimum</td></tr>
+          <tr><td><code>argmax</code></td><td><code>(v) -&gt; int</code></td><td>Index of maximum</td></tr>
+          <tr><td><code>sum_range</code></td><td><code>(v, start, end) -&gt; float</code></td><td>Sum of slice</td></tr>
+          <tr><td><code>norm</code></td><td><code>(v) -&gt; float</code></td><td>Euclidean norm</td></tr>
+          <tr><td><code>norm_l1</code></td><td><code>(v) -&gt; float</code></td><td>L1 norm</td></tr>
+          <tr><td><code>norm_inf</code></td><td><code>(v) -&gt; float</code></td><td>L-infinity norm</td></tr>
+          <tr><td><code>norm_lp</code></td><td><code>(v, p) -&gt; float</code></td><td>Lp norm</td></tr>
         </tbody>
       </table>
 
@@ -115,11 +132,11 @@
       <table>
         <thead><tr><th>Function</th><th>Signature</th><th>Description</th></tr></thead>
         <tbody>
-          <tr><td><code>sort</code></td><td><code>(v) -> Vector</code></td><td>Sorted copy</td></tr>
-          <tr><td><code>argsort</code></td><td><code>(v) -> Vector[int]</code></td><td>Sort indices</td></tr>
-          <tr><td><code>topk</code></td><td><code>(v, k) -> Vector</code></td><td>K largest</td></tr>
-          <tr><td><code>unique</code></td><td><code>(v) -> Vector</code></td><td>Unique values</td></tr>
-          <tr><td><code>percentile</code></td><td><code>(v, p) -> float</code></td><td>Percentile</td></tr>
+          <tr><td><code>sort</code></td><td><code>(v) -&gt; Vector</code></td><td>Sorted copy</td></tr>
+          <tr><td><code>argsort</code></td><td><code>(v) -&gt; Vector[int]</code></td><td>Sort indices</td></tr>
+          <tr><td><code>topk</code></td><td><code>(v, k) -&gt; Vector</code></td><td>K largest</td></tr>
+          <tr><td><code>unique</code></td><td><code>(v) -&gt; Vector</code></td><td>Unique values</td></tr>
+          <tr><td><code>percentile</code></td><td><code>(v, p) -&gt; float</code></td><td>Percentile</td></tr>
         </tbody>
       </table>
 
@@ -168,11 +185,12 @@
         </tbody>
       </table>
 
-      <h2>Operator Overloading</h2>
-      <p>Vector supports <code>+</code>, <code>-</code>, <code>*</code>, <code>/</code>, <code>**</code>, <code>%</code>, <code>//</code>, unary <code>-</code>, <code>abs()</code>, <code>==</code>, <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>len()</code>, <code>repr()</code>, <code>str()</code>, indexing, iteration.</p>
+      <h2>Operators</h2>
+      <p><code>+</code> <code>-</code> <code>*</code> <code>/</code> <code>**</code> <code>%</code> <code>//</code> unary <code>-</code> <code>abs()</code> <code>==</code> <code>!=</code> <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code> <code>len()</code> indexing, iteration.</p>
     </main>
   </div>
 
+  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>
