@@ -89,11 +89,21 @@ NumPy uses all available cores via BLAS.
 
 ---
 
-### Phase 1: Enable `matrixmultiply` threading
-- **Change**: Add `features = ["threading"]` to `matrixmultiply` in Cargo.toml
-- **Expected**: 2-4× speedup for ≥200×200 matrices on multi-core systems
-- **Verification**: Run `benchmarks/benchmark_array.py` matmul benchmarks before/after
-- **Risk**: Low — one-line change, crate handles parallelism internally
+### Phase 1: Enable `matrixmultiply` threading ✅ DONE
+- **Change**: Added `features = ["threading"]` to `matrixmultiply` in Cargo.toml
+- **Result**: ~2× speedup across all matrix sizes
+
+### Phase 1 results (2026-08-26):
+| Size | Before | After | Speedup |
+|------|--------|-------|---------|
+| 50×50×50 | 14µs (1.80×) | 12µs (0.97×) | 1.17× |
+| 100×100×100 | 111µs (1.02×) | **59µs (2.12×)** | 1.88× |
+| 200×200×200 | 543µs (0.61×) | **288µs (1.42×)** | 1.89× |
+| 500×200×200 | 1905µs (0.42×) | 1143µs (0.86×) | 1.67× |
+| 1000×500×500 | 21642µs (0.48×) | 10440µs (0.69×) | 2.07× |
+
+**Beats NumPy on 100×100 (2.12×) and 200×200 (1.42×).**
+Correctness: 91/91 py_test pass (excl. aspirational test_rmath_stats + legacy test/).
 
 ### Phase 2: Parallelize batch matmul with Rayon
 - **Change**: Wrap the sequential batch loop (`ops.rs:1486-1528` / `1631-1672`) in

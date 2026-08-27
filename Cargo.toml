@@ -15,7 +15,7 @@ crate-type = ["cdylib"]
 pyo3 = { version = "0.23", features = ["extension-module", "anyhow", "multiple-pymethods"] }
 rayon = "1.10"
 numpy = "0.23"
-matrixmultiply = "0.3"
+matrixmultiply = { version = "0.3", features = ["threading"] }
 statrs = "0.18"
 faer = { version = "0.21", features = ["rayon"] }
 num-complex = "0.4"
