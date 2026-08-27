@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 use super::core::Array;
+use crate::vector::kernels::fast_exp;
 use crate::vector::Vector;
 use rayon::prelude::*;
 use rand::Rng;
@@ -114,13 +115,13 @@ impl Array {
     ///     >>> a.sigmoid()
     ///     Array([0.2689, 0.5000, 0.7311])
     pub fn sigmoid(&self) -> Self {
-        self.map_elements(|x| 1.0 / (1.0 + (-x).exp()))
+        self.map_elements(|x| 1.0 / (1.0 + fast_exp(-x)))
     }
 
     /// Derivative of the Sigmoid function.
     pub fn sigmoid_deriv(&self) -> Self {
         self.map_elements(|x| {
-            let s = 1.0 / (1.0 + (-x).exp());
+            let s = 1.0 / (1.0 + fast_exp(-x));
             s * (1.0 - s)
         })
     }
@@ -148,13 +149,13 @@ impl Array {
     }
 
     pub fn elu(&self, alpha: f64) -> Self {
-        self.map_elements(|x| if x >= 0.0 { x } else { alpha * (x.exp() - 1.0) })
+        self.map_elements(|x| if x >= 0.0 { x } else { alpha * (fast_exp(x) - 1.0) })
     }
 
     pub fn selu(&self) -> Self {
         const ALPHA: f64 = 1.6732632423543772;
         const SCALE: f64 = 1.0507009873554805;
-        self.map_elements(|x| SCALE * if x >= 0.0 { x } else { ALPHA * (x.exp() - 1.0) })
+        self.map_elements(|x| SCALE * if x >= 0.0 { x } else { ALPHA * (fast_exp(x) - 1.0) })
     }
 
     /// Apply the Gaussian Error Linear Unit (GELU) activation function.
@@ -169,15 +170,15 @@ impl Array {
     }
 
     pub fn swish(&self) -> Self {
-        self.map_elements(|x| x / (1.0 + (-x).exp()))
+        self.map_elements(|x| x / (1.0 + fast_exp(-x)))
     }
 
     pub fn mish(&self) -> Self {
-        self.map_elements(|x| x * ((1.0 + x.exp()).ln()).tanh())
+        self.map_elements(|x| x * ((1.0 + fast_exp(x)).ln()).tanh())
     }
 
     pub fn softplus(&self) -> Self {
-        self.map_elements(|x| (1.0 + x.exp()).ln())
+        self.map_elements(|x| (1.0 + fast_exp(x)).ln())
     }
 
     /// Apply the Softmax function along the last dimension.
@@ -194,7 +195,7 @@ impl Array {
         let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
             let row = &d[i*c..(i+1)*c];
             let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let exps: Vec<f64> = row.iter().map(|&x| (x - max_val).exp()).collect();
+            let exps: Vec<f64> = row.iter().map(|&x| fast_exp(x - max_val)).collect();
             let sum: f64 = exps.iter().sum();
             exps.into_iter().map(move |e| e / sum).collect::<Vec<f64>>()
         }).flatten().collect();
@@ -208,7 +209,7 @@ impl Array {
         let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
             let row = &d[i*c..(i+1)*c];
             let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let sum_exp: f64 = row.iter().map(|&x| (x - max_val).exp()).sum();
+            let sum_exp: f64 = row.iter().map(|&x| fast_exp(x - max_val)).sum();
             let log_sum = sum_exp.ln();
             row.iter().map(move |&x| (x - max_val) - log_sum).collect::<Vec<f64>>()
         }).flatten().collect();

@@ -12,9 +12,9 @@
 
 ---
 
-## 🎯 Target 2: Contiguous Binary & Scalar Arithmetic [ACTIVE 🚀]
+## 🎯 Target 2: Contiguous Binary & Scalar Arithmetic [COMPLETED ✅]
 
-### Baseline:
+### Baseline (session start):
 - `a + scalar (100k)`: `240.6 µs` vs `133.4 µs` (0.6×)
 - `a * scalar (100k)`: `263.9 µs` vs `107.1 µs` (0.4×)
 - `a + a (100k)`: `203.9 µs` vs `118.2 µs` (0.6×)
@@ -24,28 +24,98 @@
 - `-a (100k)`: `180.4 µs` vs `113.8 µs` (0.6×)
 - `abs(a) (100k)`: `165.4 µs` vs `116.8 µs` (0.7×)
 
-### Optimization:
-- Direct monomorphic AVX2 unrolled loop for identical shapes and contiguous memory.
-- Bypassing closure indirection and Rayon synchronization for $\le 500\text{k}$ elements.
+### Final results (2026-08-26):
+- `a + scalar`: 1.04× | `a * scalar`: 0.96× | `a + a`: 0.74×
+- `a - a`: 1.11× | `a * a`: 0.79× | `a / a`: **1.56×**
+- `-a`: 0.83× | `abs(a)`: **1.11×**
+- **Average speedup vs NumPy: 1.02×** (up from 0.60× baseline)
 
-### Progress 2026-08-26 (steps 1+2 of the plan):
+### What was done:
 - Step 1: `zip_kernel`/`map_kernel` (+ `_f32` twins) in `src/vector/kernels.rs`:
   serial unrolled loops up to `KERNEL_SERIAL_MAX = 500_000`, chunked Rayon above.
-- Step 2: killed the hidden output-buffer **memset** — the ≤500k serial zone now
-  builds output via exact-size `collect()` (one allocation, no zeroing pass,
-  auto-vectorized). Kernels handle only the >500k parallel zone.
-- Correctness: 66/66 (array_f32/tensor/array/sorting suites) after step 2.
-- Measured @100k vs NumPy (medians):
-  - Baseline session start: **avg 0.60×**
-  - After steps 1+2, calm machine: **avg 0.92×** — wins: `a/a` **1.16×**,
-    `abs(a)` **1.23×**; near-parity: `-a` 0.97×, `a-a` 0.93×, `a*a` 0.86×
-  - Under heavy system load both sides inflate ~4-5× but rmath ratios hold ≈1.0×
-- Remaining gap: `a * scalar` (0.64×) and general per-op fixed costs
-  (`to_contiguous` metadata clones, Arc wrap). Next lever if needed: trim
-  redundant shape/dtype clones along the op path before touching unsafe T2.
+- Step 2: Switched `map_elements`/`zip_elements` to use `apply_kernel`/`zip_kernel`
+  directly instead of `iter().map().collect()` — eliminated iterator overhead and
+  enabled the proven unrolled-pointer fast path for all Array elementwise ops.
+- Correctness: 83/83 tests pass (simd_kernels + array_f32 + tensor + array + vector).
 
 ---
 
-## 📋 Upcoming Targets
-- **Target 3**: Elementwise Unary Math Fast Paths (`floor`, `ceil`, `recip`, `sqrt`, `abs`)
-- **Target 4**: Block-Partitioned Multithreaded GEMM
+## 🎯 Target 3: Transcendental Fast Paths [COMPLETED ✅]
+
+### What was done:
+- Wired `fast_exp`/`fast_sin`/`fast_cos` (Cody-Waite polynomials, validated <1e-14)
+  into Array ops.rs (exp, sin, cos) and ml.rs (sigmoid, elu, selu, swish, mish,
+  softplus, softmax, log_softmax).
+- Fixed critical `map_elements` overhead: replaced `map_kernel` with direct
+  `apply_kernel` call — eliminated 2.4× performance gap vs Vector for transcendental ops.
+- Vector and Array now use identical kernel paths.
+
+### Final results (2026-08-26, 100k elements):
+| Operation | rmath | NumPy | Ratio |
+|-----------|-------|-------|-------|
+| Array.exp | 1692µs | 1561µs | 0.92× |
+| Array.sin | 1835µs | 2589µs | **1.41×** |
+| Vector.exp | 1843µs | 2067µs | **1.12×** |
+| Vector.sin | 1445µs | 2471µs | **1.71×** |
+| sigmoid | 2794µs | 2604µs | 0.93× |
+
+### Remaining gap:
+- Array.exp is 0.92× vs NumPy — NumPy uses SIMD-vectorized libm (AVX2, 4-8 doubles
+  at once); our fast_exp is scalar. Would need SIMD intrinsics to close further.
+- This gap is small (8%) and not worth the complexity for now.
+
+### Files changed:
+- `src/array/ops.rs`: exp, sin, cos → fast kernels
+- `src/array/ml.rs`: sigmoid, elu, selu, swish, mish, softplus, softmax → fast_exp
+- `src/array/core.rs`: map_elements/map_elements_f32 → apply_kernel directly
+
+---
+
+## 🎯 Target 4: Block-Partitioned Multithreaded GEMM [ACTIVE 🚀]
+
+### Current State (Baseline):
+- **GEMM kernel**: `matrixmultiply` 0.3.10 — single-threaded, 5-level block-partitioned,
+  AVX2 SIMD microkernels (FMA when available).
+- **Threading**: **DISABLED** — the `threading` feature is not enabled in Cargo.toml.
+- **Batch matmul**: Sequential `for` loop over batch dimension — no Rayon.
+- **Matrix-vector**: Rayon-parallel row-wise dot products (already parallel).
+- **NumPy comparison**: NumPy uses OpenBLAS/MKL (multi-threaded BLAS).
+
+### Why it's slow:
+The `matrixmultiply` crate has a `threading` feature that parallelizes LOOP 3 (M-dimension
+blocking) and LOOP 2 (micropanel packing) using `thread-tree`. This is compiled out because
+the feature isn't enabled. For 200×200 matrices, the entire GEMM runs on one core while
+NumPy uses all available cores via BLAS.
+
+---
+
+### Phase 1: Enable `matrixmultiply` threading
+- **Change**: Add `features = ["threading"]` to `matrixmultiply` in Cargo.toml
+- **Expected**: 2-4× speedup for ≥200×200 matrices on multi-core systems
+- **Verification**: Run `benchmarks/benchmark_array.py` matmul benchmarks before/after
+- **Risk**: Low — one-line change, crate handles parallelism internally
+
+### Phase 2: Parallelize batch matmul with Rayon
+- **Change**: Wrap the sequential batch loop (`ops.rs:1486-1528` / `1631-1672`) in
+  `rayon::par_iter` or equivalent
+- **Expected**: Linear speedup with core count for batched operations (e.g., 3D tensor matmul)
+- **Verification**: Create a batch matmul benchmark (e.g., 10×200×200 @ 10×200×200)
+- **Risk**: Low — batch items are independent, no data races
+
+### Phase 3 (conditional): Switch to `gemm` crate
+- **When**: Only if Phases 1+2 don't reach parity with NumPy
+- **Change**: Replace `matrixmultiply::dgemm` calls with `gemm::gemm` (already in
+  dependency tree via faer 0.21.9 → gemm 0.18.2)
+- **Expected**: Better cache-aware blocking (reads actual CPU cache sizes), Rayon support
+- **Risk**: Medium — API differences, more code changes
+
+---
+
+### Files to modify:
+- `Cargo.toml`: Enable threading feature (Phase 1)
+- `src/array/ops.rs`: Parallelize batch loops (Phase2), potentially swap GEMM backend (Phase3)
+- `benchmarks/benchmark_array.py`: Add batch matmul benchmark (Phase2)
+
+### Also fixing during Target4:
+- `matmul_array` dimension mismatch: Convert `panic!()` to `PyResult::Err` (AGENTS.md §9 item 11)
+  — currently kills the entire Python process under `panic="abort"`

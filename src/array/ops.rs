@@ -314,7 +314,7 @@ impl Array {
     ///     >>> a.exp()
     ///     Array([1.0000, 2.7183])
     pub fn exp(&self) -> Self {
-        self.map_elements(|x| x.exp())
+        self.map_elements(crate::vector::kernels::fast_exp)
     }
     pub fn exp2(&self) -> Self {
         self.map_elements(|x| x.exp2())
@@ -343,10 +343,10 @@ impl Array {
     ///     >>> a.sin()
     ///     Array([0.0000, 1.0000])
     pub fn sin(&self) -> Self {
-        self.map_elements(|x| x.sin())
+        self.map_elements(crate::vector::kernels::fast_sin)
     }
     pub fn cos(&self) -> Self {
-        self.map_elements(|x| x.cos())
+        self.map_elements(crate::vector::kernels::fast_cos)
     }
     pub fn tan(&self) -> Self {
         self.map_elements(|x| x.tan())
