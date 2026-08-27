@@ -297,12 +297,13 @@ Verified 2026-08-26. Each item is safe to fix independently; update this list wh
     constants registered; README's "80+ functions" claim is unmet). Building these
     is the largest open work item — the test files ARE the spec.
 11. **Panic-on-user-input sites** (fixed the crash class, more remain):
-    - FIXED: mixed f32/f64 `broadcast_op` + `matmul_array` aborted the process
-      (`data()` panic on f32 storage × release `panic="abort"`); both now promote.
-    - FIXED: `stats::descriptive::median` panicked on NaN input and returned NaN for
-      empty; now raises per spec (ValueError), matching TestMedian.
-    - OPEN: `matmul_array` still `panic!`s on dimension mismatch (ops.rs) instead of
-      raising ValueError; sweep `partial_cmp().unwrap()` sites beyond descriptive.rs.
+     - FIXED: mixed f32/f64 `broadcast_op` + `matmul_array` aborted the process
+       (`data()` panic on f32 storage × release `panic="abort"`); both now promote.
+     - FIXED: `stats::descriptive::median` panicked on NaN input and returned NaN for
+       empty; now raises per spec (ValueError), matching TestMedian.
+     - FIXED: `matmul_array` dimension mismatch converted from `panic!()` to
+       `PyResult::Err(ValueError)` — no longer kills the process.
+     - OPEN: sweep `partial_cmp().unwrap()` sites beyond descriptive.rs.
 12. **`Array.shape` stub drift**: `.pyi` declares `Tuple[int, ...]`; runtime returns a
     `list`. Harmless but should be aligned when touching array stubs next.
 
