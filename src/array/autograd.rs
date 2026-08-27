@@ -367,7 +367,7 @@ impl Tensor {
         let other_tensor = Self::extract_tensor(other)?;
         let self_data = self.data_ptr.read().unwrap();
         let other_data = other_tensor.data_ptr.read().unwrap();
-        let res_data = self_data.matmul_array(&other_data);
+        let res_data = self_data.matmul_array(&other_data)?;
         drop(self_data); drop(other_data);
         let requires_grad = self.requires_grad || other_tensor.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
@@ -793,13 +793,15 @@ impl Tensor {
                 let b = &node.inputs[1];
                 if a.requires_grad {
                     let b_data = b.data_ptr.read().unwrap();
-                    let ig = grad.matmul_array(&b_data.transpose_internal());
+                    let ig = grad.matmul_array(&b_data.transpose_internal())
+                        .expect("autograd backward: matmul dim mismatch");
                     drop(b_data);
                     a.accumulate_grad(&ig);
                 }
                 if b.requires_grad {
                     let a_data = a.data_ptr.read().unwrap();
-                    let ig = a_data.transpose_internal().matmul_array(&grad);
+                    let ig = a_data.transpose_internal().matmul_array(&grad)
+                        .expect("autograd backward: matmul dim mismatch");
                     drop(a_data);
                     b.accumulate_grad(&ig);
                 }

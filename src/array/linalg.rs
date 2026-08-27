@@ -324,8 +324,8 @@ impl Array {
         });
         let s_inv = Self::from_flat(s_inv_data, vec![k, k]);
         let ut = u.transpose_internal();
-        let vs = vt.transpose_internal().matmul_array(&s_inv);
-        Ok(vs.matmul_array(&ut))
+        let vs = vt.transpose_internal().matmul_array(&s_inv)?;
+        Ok(vs.matmul_array(&ut)?)
     }
 
     fn assert_square(&self, op: &str) -> PyResult<()> {

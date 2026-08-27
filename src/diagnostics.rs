@@ -48,7 +48,7 @@ pub fn benchmark(py: Python<'_>, arr: &Array, op: &str) -> PyResult<f64> {
         "matmul_self" => {
             // matmul_array returns PyResult — requires the GIL, must not use allow_threads
             let a = arr.clone();
-            let _ = a.matmul_array(&a);
+            let _ = a.matmul_array(&a).ok();
         }
         _ => {
             return Err(pyo3::exceptions::PyValueError::new_err(format!(

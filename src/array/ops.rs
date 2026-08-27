@@ -259,7 +259,7 @@ impl Array {
         if let Ok(other) = rhs.extract::<PyRef<Array>>() {
             let this = self.clone();
             let other_arr = other.clone();
-            let res = py.allow_threads(move || this.matmul_array(&other_arr));
+            let res = py.allow_threads(move || this.matmul_array(&other_arr))?;
             return Ok(res.into_pyobject(py)?.into_any());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
@@ -1393,7 +1393,7 @@ impl Array {
         ))
     }
 
-    pub fn matmul_array(&self, other: &Array) -> Array {
+    pub fn matmul_array(&self, other: &Array) -> PyResult<Array> {
         let nd1 = self.ndim();
         let nd2 = other.ndim();
         let is_both_f32 = self.is_f32() && other.is_f32();
@@ -1405,7 +1405,9 @@ impl Array {
                 let k = self.ncols();
                 let n = other.ncols();
                 if k != other.nrows() {
-                    panic!("MatMul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n);
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "matmul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n
+                    )));
                 }
 
                 let mut out = vec![0.0_f32; m * n];
@@ -1437,7 +1439,7 @@ impl Array {
                         1,
                     );
                 }
-                return Self::from_flat_f32(out, vec![m, n]);
+                return Ok(Self::from_flat_f32(out, vec![m, n]));
             }
 
             // Batch MatMul f32 (Rank 3+)
@@ -1527,7 +1529,7 @@ impl Array {
                 }
             }
 
-            return Self::from_flat_f32(out_data, res_shape);
+            return Ok(Self::from_flat_f32(out_data, res_shape));
         }
 
         // 2D Fast Path using matrixmultiply dgemm (double precision)
@@ -1536,7 +1538,9 @@ impl Array {
             let k = self.ncols();
             let n = other.ncols();
             if k != other.nrows() {
-                panic!("MatMul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n);
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "matmul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n
+                )));
             }
 
             let mut out = vec![0.0; m * n];
@@ -1582,7 +1586,7 @@ impl Array {
                     1,
                 );
             }
-            return Self::from_flat(out, vec![m, n]);
+            return Ok(Self::from_flat(out, vec![m, n]));
         }
 
         // Batch MatMul (Rank 3+)
@@ -1672,7 +1676,7 @@ impl Array {
             }
         }
 
-        Self::from_flat(out_data, res_shape)
+        Ok(Self::from_flat(out_data, res_shape))
     }
 
     pub fn matmul_vec(&self, v: &Vector) -> Vec<f64> {
