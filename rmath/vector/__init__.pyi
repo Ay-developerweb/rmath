@@ -46,85 +46,230 @@ class Vector:
     # --- Constructors ---
     @staticmethod
     def range(start: float, stop: Optional[float] = None, step: float = 1.0) -> "Vector":
-        """Create a Vector with a range of values.
-        
-        Usage: `Vector.range(stop)` or `Vector.range(start, stop, step)`.
-        
+        """Create a range Vector.
+
+        Equivalent to Python ``range()`` but returns floats.
+
+        Args:
+            start: End value (exclusive) if ``stop`` is None, else start value.
+            stop: End value (exclusive). If None, ``start`` is treated as ``stop``.
+            step: Step size between elements. Defaults to ``1.0``.
+
+        Returns:
+            A new Vector with evenly spaced values.
+
         Example:
-            >>> rv.Vector.range(5)
-            Vector([0.0, 1.0, 2.0, 3.0, 4.0])
+            >>> Vector.range(5)
+            Vector([0.0, 1.0, 2.0, 3.0, 4.0], dtype=float64)
+            >>> Vector.range(0, 10, 2)
+            Vector([0.0, 2.0, 4.0, 6.0, 8.0], dtype=float64)
         """
         ...
 
     @staticmethod
     def arange(start: float, stop: Optional[float] = None, step: float = 1.0) -> "Vector":
-        """Alias for `Vector.range()`."""
+        """Alias for ``Vector.range()``.
+
+        Args:
+            start: End value (exclusive) if ``stop`` is None, else start value.
+            stop: End value (exclusive). If None, ``start`` is treated as ``stop``.
+            step: Step size between elements. Defaults to ``1.0``.
+
+        Returns:
+            A new Vector with evenly spaced values.
+        """
         ...
 
     @staticmethod
     def linspace(start: float, stop: float, num: int) -> "Vector":
-        """Create a Vector with `num` evenly spaced values from `start` to `stop`.
-        
+        """Create a Vector with evenly spaced values over a closed interval.
+
+        Args:
+            start: Start of the interval (inclusive).
+            stop: End of the interval (inclusive).
+            num: Number of points to generate.
+
+        Returns:
+            A new Vector of length ``num`` with values from ``start`` to ``stop``.
+
+        Raises:
+            ValueError: If ``num`` is less than 2.
+
         Example:
-            >>> rv.Vector.linspace(0, 1, 5)
-            Vector([0.0, 0.25, 0.5, 0.75, 1.0])
+            >>> Vector.linspace(0, 1, 5)
+            Vector([0.0, 0.25, 0.5, 0.75, 1.0], dtype=float64)
         """
         ...
 
     @staticmethod
     def zeros(n: int) -> "Vector":
-        """Create a Vector of length `n` filled with zeros."""
+        """Create a zero-filled Vector.
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new Vector of length ``n`` filled with ``0.0``.
+
+        Example:
+            >>> Vector.zeros(3)
+            Vector([0.0, 0.0, 0.0], dtype=float64)
+        """
         ...
 
     @staticmethod
     def ones(n: int) -> "Vector":
-        """Create a Vector of length `n` filled with ones."""
+        """Create a ones-filled Vector.
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new Vector of length ``n`` filled with ``1.0``.
+
+        Example:
+            >>> Vector.ones(3)
+            Vector([1.0, 1.0, 1.0], dtype=float64)
+        """
         ...
 
     @staticmethod
     def full(n: int, val: float) -> "Vector":
-        """Create a Vector of length `n` filled with `val`."""
+        """Create a Vector filled with a constant value.
+
+        Args:
+            n: Length of the new vector.
+            val: Value to fill every element with.
+
+        Returns:
+            A new Vector of length ``n`` filled with ``val``.
+
+        Example:
+            >>> Vector.full(3, 42.0)
+            Vector([42.0, 42.0, 42.0], dtype=float64)
+        """
         ...
 
     @staticmethod
     def random(n: int) -> "Vector":
-        """Create a Vector of length `n` with uniform random values in [0, 1)."""
+        """Create a Vector of uniform random values in [0, 1).
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new Vector of length ``n`` with random values.
+
+        Example:
+            >>> len(Vector.random(5))
+            5
+        """
         ...
 
     @staticmethod
     def randn(n: int) -> "Vector":
-        """Create a Vector of length `n` with standard normal (Gaussian) random values."""
+        """Create a Vector of standard normal random values (Z ~ N(0,1)).
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new Vector of length ``n`` with normally distributed values.
+
+        Example:
+            >>> len(Vector.randn(5))
+            5
+        """
         ...
-    
+
     @staticmethod
     def rand_seeded(n: int, seed: int) -> "Vector":
-        """Create a reproducible random Vector."""
+        """Create a reproducible uniform-random Vector using a fixed seed.
+
+        Args:
+            n: Length of the new vector.
+            seed: Random seed for reproducibility.
+
+        Returns:
+            A new Vector of length ``n`` with deterministic random values.
+
+        Example:
+            >>> Vector.rand_seeded(3, 42)
+            Vector([0.52655741, 0.54272521, 0.6364651], dtype=float64)
+        """
         ...
 
     @staticmethod
     def sum_range(start: float, stop: Optional[float] = None, step: float = 1.0) -> float:
-        """Calculate the arithmetic sum of a range in O(1) time without allocation.
-        
+        """Closed-form arithmetic sum of a range in O(1) time without allocation.
+
+        Args:
+            start: Start value (inclusive). If ``stop`` is None, treated as end.
+            stop: End value (exclusive). If None, ``start`` is treated as end.
+            step: Step size between elements. Defaults to ``1.0``.
+
+        Returns:
+            The arithmetic sum of ``range(start, stop, step)``.
+
         Example:
-            >>> rv.Vector.sum_range(1, 101) # sum of 1..100
+            >>> Vector.sum_range(1, 101)  # sum of 1..100
             5050.0
         """
         ...
 
     # --- Properties ---
     @property
-    def shape(self) -> Tuple[int]:
-        """The dimensions of the vector (always 1D)."""
+    def dtype(self) -> str:
+        """The data type of vector elements.
+
+        Returns:
+            Always ``"float64"`` for Vector.
+
+        Example:
+            >>> v = Vector([1.0, 2.0, 3.0])
+            >>> v.dtype
+            'float64'
+        """
+        ...
+
+    @property
+    def shape(self) -> List[int]:
+        """The dimensions of the vector as a list.
+
+        Returns:
+            A list with one element: ``[n]`` where ``n`` is the length.
+
+        Example:
+            >>> v = Vector([1.0, 2.0, 3.0])
+            >>> v.shape
+            [3]
+        """
         ...
 
     @property
     def ndim(self) -> int:
-        """The number of dimensions (always 1)."""
+        """The number of dimensions.
+
+        Returns:
+            Always ``1`` for Vector.
+
+        Example:
+            >>> Vector([1, 2, 3]).ndim
+            1
+        """
         ...
 
     @property
     def size(self) -> int:
-        """The total number of elements in the vector."""
+        """Total number of elements in the vector.
+
+        Returns:
+            The length of the vector.
+
+        Example:
+            >>> Vector([1, 2, 3]).size
+            3
+        """
         ...
 
     # --- Protocol ---
@@ -166,283 +311,1226 @@ class Vector:
 
     # --- Functional ops (Python callbacks) ---
     def map(self, f: Callable[[float], float]) -> "Vector":
-        """Apply a Python callable elementwise; returns a new Vector."""
+        """Apply a Python callable elementwise.
+
+        Args:
+            f: A function that takes a float and returns a float.
+
+        Returns:
+            A new Vector where each element is ``f(self[i])``.
+
+        Note:
+            Slower than native methods. Use ``sin()``, ``exp()`` etc. when available.
+
+        Example:
+            >>> Vector([1, 2, 3]).map(lambda x: x ** 2)
+            Vector([1.0, 4.0, 9.0], dtype=float64)
+        """
         ...
 
     def zip_map(self, other: Union["Vector", Sequence[float]], f: Callable[[float, float], float]) -> "Vector":
-        """Pairwise binary map ``f(a[i], b[i])``; raises ValueError on length mismatch."""
+        """Pairwise binary map: ``f(a[i], b[i])``.
+
+        Args:
+            other: Another Vector or sequence of the same length.
+            f: A function that takes two floats and returns a float.
+
+        Returns:
+            A new Vector where each element is ``f(self[i], other[i])``.
+
+        Raises:
+            ValueError: If lengths differ.
+
+        Example:
+            >>> Vector([1, 2, 3]).zip_map(Vector([4, 5, 6]), lambda a, b: a + b)
+            Vector([5.0, 7.0, 9.0], dtype=float64)
+        """
         ...
 
     # --- Conversion ---
     def to_list(self) -> List[float]:
-        """Convert the Vector to a native Python list."""
+        """Convert the Vector to a native Python list.
+
+        Returns:
+            A Python ``list`` of floats, copied from the Vector's internal buffer.
+
+        Example:
+            >>> Vector([1, 2, 3]).to_list()
+            [1.0, 2.0, 3.0]
+        """
         ...
-    
+
     def tolist(self) -> List[float]:
-        """Alias for `to_list()`."""
+        """Alias for ``to_list()``.
+
+        Returns:
+            A Python ``list`` of floats.
+        """
         ...
 
     def to_numpy(self, dtype: Optional[Any] = None) -> Any:
-        """Convert to a NumPy array (requires numpy)."""
+        """Export to a 1D NumPy ndarray via native memcpy.
+
+        Args:
+            dtype: Optional NumPy dtype to cast to. If None, keeps float64.
+
+        Returns:
+            A ``numpy.ndarray`` with the same data.
+
+        Example:
+            >>> import numpy as np
+            >>> np.asarray(Vector([1, 2, 3]))
+            array([1., 2., 3.])
+        """
         ...
 
     def into_array(self) -> Any:
-        """Zero-copy conversion to an RMath Array."""
+        """Consume this Vector into an rmath Array (zero-copy for Heap storage).
+
+        Returns:
+            An ``rmath.Array`` containing the same data. The Vector is consumed.
+
+        Example:
+            >>> arr = Vector([1, 2, 3]).into_array()
+            >>> arr.shape
+            [3]
+        """
         ...
 
     def __array__(self, dtype: Optional[Any] = None, copy: Optional[bool] = None) -> Any:
-        """NumPy array interface."""
+        """NumPy ``__array__`` protocol — lets ``np.array(vec)`` work directly.
+
+        Args:
+            dtype: Optional NumPy dtype.
+            copy: If True, always copy. If False, try zero-copy.
+
+        Returns:
+            A ``numpy.ndarray``.
+        """
         ...
 
     def lazy(self) -> Any:
-        """Bridge this Vector into a zero-copy LazyPipeline for operation chaining.
-        
+        """Bridge this Vector into a zero-copy LazyPipeline for loop fusion.
+
+        Returns:
+            A ``LazyPipeline`` wrapping this Vector's data.
+
         Example:
-            >>> v = rv.Vector.range(100)
+            >>> v = Vector.range(100)
             >>> v.lazy().sin().cos().sum()
         """
         ...
 
     # --- Named Arithmetic Methods ---
     def add(self, other: Union[float, "Vector"]) -> "Vector":
-        """Element-wise addition. Accepts a scalar or another Vector."""
+        """Element-wise addition. Accepts a scalar, Vector, or Vector32.
+
+        Args:
+            other: A scalar value or another Vector to add element-wise.
+
+        Returns:
+            A new Vector where each element is ``self[i] + other[i]`` (or ``self[i] + other``).
+
+        Raises:
+            TypeError: If ``other`` is not a float, int, Vector, or Vector32.
+            ValueError: If lengths differ (for Vector operands).
+
+        Example:
+            >>> Vector([1, 2]).add(Vector([3, 4]))
+            Vector([4.0, 6.0], dtype=float64)
+            >>> Vector([1, 2]).add(10)
+            Vector([11.0, 12.0], dtype=float64)
+        """
         ...
     def sub(self, other: Union[float, "Vector"]) -> "Vector":
-        """Element-wise subtraction."""
+        """Element-wise subtraction.
+
+        Args:
+            other: A scalar value or another Vector to subtract element-wise.
+
+        Returns:
+            A new Vector where each element is ``self[i] - other[i]`` (or ``self[i] - other``).
+
+        Raises:
+            TypeError: If ``other`` is not a float, int, Vector, or Vector32.
+            ValueError: If lengths differ (for Vector operands).
+
+        Example:
+            >>> Vector([5, 7]).sub(Vector([1, 2]))
+            Vector([4.0, 5.0], dtype=float64)
+        """
         ...
     def mul(self, other: Union[float, "Vector"]) -> "Vector":
-        """Element-wise multiplication."""
+        """Element-wise multiplication.
+
+        Args:
+            other: A scalar value or another Vector to multiply element-wise.
+
+        Returns:
+            A new Vector where each element is ``self[i] * other[i]`` (or ``self[i] * other``).
+
+        Raises:
+            TypeError: If ``other`` is not a float, int, Vector, or Vector32.
+            ValueError: If lengths differ (for Vector operands).
+
+        Example:
+            >>> Vector([2, 3]).mul(Vector([4, 5]))
+            Vector([8.0, 15.0], dtype=float64)
+        """
         ...
     def div(self, other: Union[float, "Vector"]) -> "Vector":
-        """Element-wise division."""
+        """Element-wise division.
+
+        Args:
+            other: A scalar value or another Vector to divide by.
+
+        Returns:
+            A new Vector where each element is ``self[i] / other[i]`` (or ``self[i] / other``).
+
+        Raises:
+            TypeError: If ``other`` is not a float, int, Vector, or Vector32.
+            ValueError: If lengths differ (for Vector operands).
+            ZeroDivisionError: If a scalar divisor is zero.
+
+        Example:
+            >>> Vector([4, 6]).div(Vector([2, 3]))
+            Vector([2.0, 2.0], dtype=float64)
+        """
         ...
     def pow(self, other: Union[float, "Vector"]) -> "Vector":
-        """Element-wise exponentiation."""
+        """Element-wise exponentiation.
+
+        Args:
+            other: A scalar exponent or a Vector of per-element exponents.
+
+        Returns:
+            A new Vector where each element is ``self[i] ** other``.
+
+        Raises:
+            TypeError: If ``other`` is not a float or Vector.
+
+        Example:
+            >>> Vector([2, 3]).pow(2)
+            Vector([4.0, 9.0], dtype=float64)
+        """
         ...
 
     # --- Scalar Arithmetic Methods ---
     def add_scalar(self, s: float) -> "Vector":
-        """Add a scalar to every element."""
-        ...
-    def sub_scalar(self, s: float) -> "Vector":
-        """Subtract a scalar from every element."""
-        ...
-    def mul_scalar(self, s: float) -> "Vector":
-        """Multiply every element by a scalar."""
-        ...
-    def div_scalar(self, s: float) -> "Vector":
-        """Divide every element by a scalar. Raises ``ZeroDivisionError`` if ``s == 0``."""
-        ...
-    def pow_scalar(self, exp: float) -> "Vector":
-        """Raise every element to the power ``exp``."""
-        ...
-    def clamp(self, lo: float, hi: float) -> "Vector":
-        """Clamp every element to the range ``[lo, hi]``.
+        """Add a scalar to every element (releases GIL for large vectors).
+
+        Args:
+            s: The scalar value to add.
+
+        Returns:
+            A new Vector where each element is ``self[i] + s``.
 
         Example:
-            >>> Vector([1, 5, 10]).clamp(2, 8)
-            Vector([2.0, 5.0, 8.0])
+            >>> Vector([1, 2]).add_scalar(10)
+            Vector([11.0, 12.0], dtype=float64)
+        """
+        ...
+    def sub_scalar(self, s: float) -> "Vector":
+        """Subtract a scalar from every element.
+
+        Args:
+            s: The scalar value to subtract.
+
+        Returns:
+            A new Vector where each element is ``self[i] - s``.
+
+        Example:
+            >>> Vector([10, 20]).sub_scalar(5)
+            Vector([5.0, 15.0], dtype=float64)
+        """
+        ...
+    def mul_scalar(self, s: float) -> "Vector":
+        """Multiply every element by a scalar.
+
+        Args:
+            s: The scalar multiplier.
+
+        Returns:
+            A new Vector where each element is ``self[i] * s``.
+
+        Example:
+            >>> Vector([1, 2]).mul_scalar(3)
+            Vector([3.0, 6.0], dtype=float64)
+        """
+        ...
+    def div_scalar(self, s: float) -> "Vector":
+        """Divide every element by a scalar.
+
+        Args:
+            s: The scalar divisor.
+
+        Returns:
+            A new Vector where each element is ``self[i] / s``.
+
+        Raises:
+            ZeroDivisionError: If ``s`` is zero.
+
+        Example:
+            >>> Vector([10, 20]).div_scalar(2)
+            Vector([5.0, 10.0], dtype=float64)
+        """
+        ...
+    def pow_scalar(self, exp: float) -> "Vector":
+        """Raise every element to a scalar power.
+
+        Args:
+            exp: The exponent.
+
+        Returns:
+            A new Vector where each element is ``self[i] ** exp``.
+
+        Example:
+            >>> Vector([2, 3]).pow_scalar(2)
+            Vector([4.0, 9.0], dtype=float64)
+        """
+        ...
+    def clamp(self, lo: float, hi: float) -> "Vector":
+        """Clamp every element to the range [lo, hi].
+
+        Args:
+            lo: Lower bound.
+            hi: Upper bound.
+
+        Returns:
+            A new Vector with elements clamped to [lo, hi].
+
+        Example:
+            >>> Vector([-3, 0, 4]).clamp(-1, 2)
+            Vector([-1.0, 0.0, 2.0], dtype=float64)
         """
         ...
 
     # --- Vector-Vector Methods ---
-    def add_vec(self, other: "Vector") -> "Vector": ...
-    def sub_vec(self, other: "Vector") -> "Vector": ...
-    def mul_vec(self, other: "Vector") -> "Vector": ...
+    def add_vec(self, other: "Vector") -> "Vector":
+        """Element-wise addition with another Vector (typed, fast path).
+
+        Args:
+            other: Another Vector of the same length.
+
+        Returns:
+            A new Vector where each element is ``self[i] + other[i]``.
+
+        Raises:
+            ValueError: If lengths differ.
+
+        Example:
+            >>> Vector([1, 2]).add_vec(Vector([3, 4]))
+            Vector([4.0, 6.0], dtype=float64)
+        """
+        ...
+    def sub_vec(self, other: "Vector") -> "Vector":
+        """Element-wise subtraction with another Vector (typed, fast path).
+
+        Args:
+            other: Another Vector of the same length.
+
+        Returns:
+            A new Vector where each element is ``self[i] - other[i]``.
+
+        Raises:
+            ValueError: If lengths differ.
+
+        Example:
+            >>> Vector([5, 7]).sub_vec(Vector([1, 2]))
+            Vector([4.0, 5.0], dtype=float64)
+        """
+        ...
+    def mul_vec(self, other: "Vector") -> "Vector":
+        """Element-wise multiplication with another Vector (typed, fast path).
+
+        Args:
+            other: Another Vector of the same length.
+
+        Returns:
+            A new Vector where each element is ``self[i] * other[i]``.
+
+        Raises:
+            ValueError: If lengths differ.
+
+        Example:
+            >>> Vector([2, 3]).mul_vec(Vector([4, 5]))
+            Vector([8.0, 15.0], dtype=float64)
+        """
+        ...
     def div_vec(self, other: "Vector") -> "Vector":
-        """Element-wise division. Uses IEEE-754 semantics (0-divisors yield inf/nan)."""
+        """Element-wise division with another Vector (typed, fast path).
+
+        Uses IEEE-754 semantics: 0-divisors yield inf/nan, not an error.
+
+        Args:
+            other: Another Vector of the same length.
+
+        Returns:
+            A new Vector where each element is ``self[i] / other[i]``.
+
+        Raises:
+            ValueError: If lengths differ.
+
+        Example:
+            >>> Vector([4, 6]).div_vec(Vector([2, 3]))
+            Vector([2.0, 2.0], dtype=float64)
+        """
         ...
     def dot(self, other: "Vector") -> float:
-        """Calculate the dot product."""
+        """Dot product of two vectors.
+
+        Args:
+            other: Another Vector of the same length.
+
+        Returns:
+            The scalar dot product ``sum(self[i] * other[i])``.
+
+        Raises:
+            ValueError: If lengths differ.
+
+        Example:
+            >>> Vector([1, 2, 3]).dot(Vector([4, 5, 6]))
+            32.0
+        """
         ...
 
     # --- Element-wise Math ---
     def ceil(self) -> "Vector":
-        """Round each element up toward +∞."""
+        """Round each element toward +infinity.
+
+        Returns:
+            A new Vector with each element rounded up.
+
+        Example:
+            >>> Vector([1.2, 2.5]).ceil()
+            Vector([2.0, 3.0], dtype=float64)
+        """
         ...
     def floor(self) -> "Vector":
-        """Round each element down toward -∞."""
+        """Round each element toward -infinity.
+
+        Returns:
+            A new Vector with each element rounded down.
+
+        Example:
+            >>> Vector([1.7, 2.3]).floor()
+            Vector([1.0, 2.0], dtype=float64)
+        """
         ...
     def round(self) -> "Vector":
-        """Round each element to the nearest integer."""
+        """Round each element to the nearest integer.
+
+        Returns:
+            A new Vector with each element rounded.
+
+        Example:
+            >>> Vector([1.3, 2.5, 3.7]).round()
+            Vector([1.0, 3.0, 4.0], dtype=float64)
+        """
         ...
     def trunc(self) -> "Vector":
-        """Truncate each element toward zero."""
+        """Truncate each element toward zero.
+
+        Returns:
+            A new Vector with fractional parts removed.
+
+        Example:
+            >>> Vector([-1.7, 2.3]).trunc()
+            Vector([-1.0, 2.0], dtype=float64)
+        """
         ...
     def fract(self) -> "Vector":
-        """Return the fractional part of each element."""
+        """Return the fractional part of each element.
+
+        Computes ``x - floor(x)``.
+
+        Returns:
+            A new Vector with only fractional parts.
+
+        Example:
+            >>> Vector([1.5, 2.7]).fract()
+            Vector([0.5, 0.7], dtype=float64)
+        """
         ...
     def abs(self) -> "Vector":
-        """Element-wise absolute value."""
+        """Element-wise absolute value.
+
+        Returns:
+            A new Vector with ``|self[i]|``.
+
+        Example:
+            >>> Vector([-3, 0, 4]).abs()
+            Vector([3.0, 0.0, 4.0], dtype=float64)
+        """
         ...
     def sqrt(self) -> "Vector":
-        """Element-wise square root."""
+        """Element-wise square root.
+
+        Returns:
+            A new Vector with ``sqrt(self[i])``.
+
+        Example:
+            >>> Vector([1, 4, 9]).sqrt()
+            Vector([1.0, 2.0, 3.0], dtype=float64)
+        """
         ...
     def cbrt(self) -> "Vector":
-        """Element-wise cube root."""
+        """Element-wise cube root.
+
+        Returns:
+            A new Vector with ``cbrt(self[i])``.
+
+        Example:
+            >>> Vector([1, 8, 27]).cbrt()
+            Vector([1.0, 2.0, 3.0], dtype=float64)
+        """
         ...
     def signum(self) -> "Vector":
-        """Element-wise sign: ``-1.0``, ``0.0``, or ``1.0``."""
+        """Element-wise sign: -1.0, 0.0, or 1.0.
+
+        Returns:
+            A new Vector with the sign of each element.
+
+        Example:
+            >>> Vector([-2, 0, 5]).signum()
+            Vector([-1.0, 0.0, 1.0], dtype=float64)
+        """
         ...
     def recip(self) -> "Vector":
-        """Element-wise reciprocal: ``1/x``."""
+        """Element-wise reciprocal: 1/x.
+
+        Returns:
+            A new Vector with ``1.0 / self[i]``.
+
+        Example:
+            >>> Vector([1, 2, 4]).recip()
+            Vector([1.0, 0.5, 0.25], dtype=float64)
+        """
         ...
     def sigmoid(self) -> "Vector":
-        """Element-wise sigmoid: ``1 / (1 + exp(-x))``."""
+        """Element-wise sigmoid: ``1 / (1 + exp(-x))``.
+
+        Returns:
+            A new Vector with sigmoid-applied values.
+
+        Example:
+            >>> Vector([0, 1, 2]).sigmoid()
+            Vector([0.5, 0.73105858, 0.88079708], dtype=float64)
+        """
         ...
     def clip(self, lo: float, hi: float) -> "Vector":
-        """Alias for ``clamp``."""
+        """Alias for ``clamp``.
+
+        Args:
+            lo: Lower bound.
+            hi: Upper bound.
+
+        Returns:
+            A new Vector with elements clamped to [lo, hi].
+
+        Example:
+            >>> Vector([-3, 0, 4]).clip(-1, 2)
+            Vector([-1.0, 0.0, 2.0], dtype=float64)
+        """
         ...
 
     # --- Trigonometric ---
-    def sin(self) -> "Vector": ...
-    def cos(self) -> "Vector": ...
-    def tan(self) -> "Vector": ...
-    def asin(self) -> "Vector": ...
-    def acos(self) -> "Vector": ...
-    def atan(self) -> "Vector": ...
-    def sinh(self) -> "Vector": ...
-    def cosh(self) -> "Vector": ...
-    def tanh(self) -> "Vector": ...
+    def sin(self) -> "Vector":
+        """Element-wise sine.
+
+        Returns:
+            A new Vector with ``sin(self[i])`` in radians.
+
+        Example:
+            >>> Vector([0, 1, 2]).sin()
+            Vector([0.0, 0.84147098, 0.90929743], dtype=float64)
+        """
+        ...
+    def cos(self) -> "Vector":
+        """Element-wise cosine.
+
+        Returns:
+            A new Vector with ``cos(self[i])`` in radians.
+
+        Example:
+            >>> Vector([0, 1, 2]).cos()
+            Vector([1.0, 0.54030231, -0.41614684], dtype=float64)
+        """
+        ...
+    def tan(self) -> "Vector":
+        """Element-wise tangent.
+
+        Returns:
+            A new Vector with ``tan(self[i])`` in radians.
+
+        Example:
+            >>> Vector([0, 1]).tan()
+            Vector([0.0, 1.55740772], dtype=float64)
+        """
+        ...
+    def asin(self) -> "Vector":
+        """Element-wise inverse sine (arcsin).
+
+        Returns:
+            A new Vector with ``asin(self[i])`` in radians.
+
+        Example:
+            >>> Vector([0, 0.5, 1]).asin()
+            Vector([0.0, 0.52359878, 1.57079633], dtype=float64)
+        """
+        ...
+    def acos(self) -> "Vector":
+        """Element-wise inverse cosine (arccos).
+
+        Returns:
+            A new Vector with ``acos(self[i])`` in radians.
+
+        Example:
+            >>> Vector([1, 0.5, 0]).acos()
+            Vector([0.0, 1.04719755, 1.57079633], dtype=float64)
+        """
+        ...
+    def atan(self) -> "Vector":
+        """Element-wise inverse tangent (arctan).
+
+        Returns:
+            A new Vector with ``atan(self[i])`` in radians.
+
+        Example:
+            >>> Vector([0, 1]).atan()
+            Vector([0.0, 0.78539816], dtype=float64)
+        """
+        ...
+    def sinh(self) -> "Vector":
+        """Element-wise hyperbolic sine.
+
+        Returns:
+            A new Vector with ``sinh(self[i])``.
+
+        Example:
+            >>> Vector([0, 1]).sinh()
+            Vector([0.0, 1.17520119], dtype=float64)
+        """
+        ...
+    def cosh(self) -> "Vector":
+        """Element-wise hyperbolic cosine.
+
+        Returns:
+            A new Vector with ``cosh(self[i])``.
+
+        Example:
+            >>> Vector([0, 1]).cosh()
+            Vector([1.0, 1.54308063], dtype=float64)
+        """
+        ...
+    def tanh(self) -> "Vector":
+        """Element-wise hyperbolic tangent.
+
+        Returns:
+            A new Vector with ``tanh(self[i])``.
+
+        Example:
+            >>> Vector([0, 1]).tanh()
+            Vector([0.0, 0.76159416], dtype=float64)
+        """
+        ...
     def atan2_scalar(self, x: float) -> "Vector":
-        """Element-wise ``atan2(self[i], x)`` — angle in radians from the x-axis."""
+        """Element-wise two-argument arctangent: ``atan2(self[i], x)``.
+
+        Args:
+            x: The x-coordinate (second argument to atan2).
+
+        Returns:
+            A new Vector with the angle in radians from the x-axis.
+
+        Example:
+            >>> Vector([0, 1]).atan2_scalar(1)
+            Vector([0.0, 0.78539816], dtype=float64)
+        """
         ...
     def hypot_scalar(self, y: float) -> "Vector":
-        """Element-wise ``sqrt(self[i]² + y²)`` — hypotenuse length."""
+        """Element-wise hypotenuse: ``sqrt(self[i]^2 + y^2)``.
+
+        Args:
+            y: The second leg of the triangle.
+
+        Returns:
+            A new Vector with hypotenuse lengths.
+
+        Example:
+            >>> Vector([0, 1]).hypot_scalar(1)
+            Vector([1.0, 1.41421356], dtype=float64)
+        """
         ...
 
     # --- Exp/Log ---
     def exp(self) -> "Vector":
-        """Element-wise ``e^x``."""
+        """Element-wise natural exponential: ``e^x``.
+
+        Returns:
+            A new Vector with ``exp(self[i])``.
+
+        Example:
+            >>> Vector([0, 1, 2]).exp()
+            Vector([1.0, 2.71828183, 7.3890561], dtype=float64)
+        """
         ...
     def exp2(self) -> "Vector":
-        """Element-wise ``2^x``."""
+        """Element-wise base-2 exponential: ``2^x``.
+
+        Returns:
+            A new Vector with ``2 ** self[i]``.
+
+        Example:
+            >>> Vector([0, 1, 2]).exp2()
+            Vector([1.0, 2.0, 4.0], dtype=float64)
+        """
         ...
     def expm1(self) -> "Vector":
-        """Element-wise ``e^x - 1``, accurate for small x."""
+        """Element-wise ``e^x - 1``, accurate for small x.
+
+        Returns:
+            A new Vector with ``exp(self[i]) - 1``.
+
+        Example:
+            >>> Vector([0, 1]).expm1()
+            Vector([0.0, 1.71828183], dtype=float64)
+        """
         ...
     def log(self) -> "Vector":
-        """Element-wise natural logarithm (base e)."""
+        """Element-wise natural logarithm (base e).
+
+        Returns:
+            A new Vector with ``ln(self[i])``.
+
+        Example:
+            >>> Vector([1, 2, 4]).log()
+            Vector([0.0, 0.69314718, 1.38629436], dtype=float64)
+        """
         ...
     def log2(self) -> "Vector":
-        """Element-wise base-2 logarithm."""
+        """Element-wise base-2 logarithm.
+
+        Returns:
+            A new Vector with ``log2(self[i])``.
+
+        Example:
+            >>> Vector([1, 2, 4]).log2()
+            Vector([0.0, 1.0, 2.0], dtype=float64)
+        """
         ...
     def log10(self) -> "Vector":
-        """Element-wise base-10 logarithm."""
+        """Element-wise base-10 logarithm.
+
+        Returns:
+            A new Vector with ``log10(self[i])``.
+
+        Example:
+            >>> Vector([1, 10, 100]).log10()
+            Vector([0.0, 1.0, 2.0], dtype=float64)
+        """
         ...
     def log1p(self) -> "Vector":
-        """Element-wise ``ln(1 + x)``, accurate for small x."""
+        """Element-wise ``ln(1 + x)``, accurate for small x.
+
+        Returns:
+            A new Vector with ``ln(1 + self[i])``.
+
+        Example:
+            >>> Vector([0, 1]).log1p()
+            Vector([0.0, 0.69314718], dtype=float64)
+        """
         ...
 
     # --- Statistics & Reductions ---
     def sum(self) -> float:
-        """Calculate the sum using Kahan compensation for high precision."""
+        """Sum all elements using Kahan compensated summation.
+
+        Returns:
+            The sum of all elements. Returns ``0.0`` for an empty vector.
+
+        Example:
+            >>> Vector([1, 2, 3]).sum()
+            6.0
+        """
         ...
     def prod(self) -> float:
-        """Calculate the product of all elements."""
+        """Product of all elements.
+
+        Returns:
+            The product of all elements. Returns ``1.0`` for an empty vector.
+
+        Example:
+            >>> Vector([2, 3, 4]).prod()
+            24.0
+        """
         ...
     def mean(self) -> float:
-        """Calculate the arithmetic mean. Returns ``NaN`` for empty vectors."""
+        """Arithmetic mean.
+
+        Returns:
+            The average of all elements. Returns ``NaN`` for an empty vector.
+
+        Example:
+            >>> Vector([1, 2, 3, 4, 5]).mean()
+            3.0
+        """
         ...
     def variance(self) -> float:
-        """Calculate the sample variance (n-1 divisor)."""
+        """Sample variance (Bessel's correction, n-1 divisor).
+
+        Returns:
+            The sample variance. Returns ``NaN`` for n < 2.
+
+        Example:
+            >>> Vector([1, 2, 3, 4, 5]).variance()
+            2.5
+        """
         ...
     def pop_variance(self) -> float:
-        """Calculate the population variance (n divisor)."""
+        """Population variance (n divisor).
+
+        Returns:
+            The population variance. Returns ``NaN`` for an empty vector.
+
+        Example:
+            >>> Vector([1, 2, 3, 4, 5]).pop_variance()
+            2.0
+        """
         ...
     def std_dev(self) -> float:
-        """Calculate the sample standard deviation."""
+        """Sample standard deviation (Bessel's correction).
+
+        Returns:
+            The sample standard deviation.
+
+        Example:
+            >>> round(Vector([1, 2, 3, 4, 5]).std_dev(), 2)
+            1.58
+        """
         ...
     def pop_std_dev(self) -> float:
-        """Calculate the population standard deviation."""
+        """Population standard deviation.
+
+        Returns:
+            The population standard deviation.
+
+        Example:
+            >>> round(Vector([1, 2, 3, 4, 5]).pop_std_dev(), 2)
+            1.41
+        """
         ...
     def median(self) -> float:
-        """Calculate the median value."""
+        """Median value (linear interpolation for even-length vectors).
+
+        Returns:
+            The median. Returns ``NaN`` for an empty vector.
+
+        Example:
+            >>> Vector([1, 2, 3, 4, 5]).median()
+            3.0
+        """
         ...
     def min(self) -> float:
-        """Return the minimum element."""
+        """Minimum element.
+
+        Returns:
+            The smallest value. Returns ``NaN`` for an empty vector.
+
+        Example:
+            >>> Vector([3, 1, 4, 1, 5]).min()
+            1.0
+        """
         ...
     def max(self) -> float:
-        """Return the maximum element."""
+        """Maximum element.
+
+        Returns:
+            The largest value. Returns ``NaN`` for an empty vector.
+
+        Example:
+            >>> Vector([3, 1, 4, 1, 5]).max()
+            5.0
+        """
         ...
     def argmin(self) -> int:
-        """Return the index of the minimum element."""
+        """Index of the minimum element.
+
+        Returns:
+            The index of the smallest value. Returns -1 for an empty vector.
+
+        Example:
+            >>> Vector([3, 1, 4, 1, 5]).argmin()
+            1
+        """
         ...
     def argmax(self) -> int:
-        """Return the index of the maximum element."""
+        """Index of the maximum element.
+
+        Returns:
+            The index of the largest value. Returns -1 for an empty vector.
+
+        Example:
+            >>> Vector([3, 1, 4, 1, 5]).argmax()
+            4
+        """
         ...
     def percentile(self, q: float) -> float:
-        """Return the value at the ``q``-th percentile (0–100)."""
+        """Value at the q-th percentile (0-100, linear interpolation).
+
+        Args:
+            q: Percentile value between 0 and 100.
+
+        Returns:
+            The interpolated value at the given percentile.
+
+        Example:
+            >>> Vector([1, 2, 3, 4, 5]).percentile(50)
+            3.0
+        """
         ...
-    
+
     def norm(self) -> float:
-        """Calculate the Euclidean (L2) norm: sqrt(sum(x²))."""
+        """Euclidean (L2) norm: ``sqrt(sum(x^2))``.
+
+        Returns:
+            The L2 norm of the vector.
+
+        Example:
+            >>> round(Vector([1, 2, 3]).norm(), 4)
+            3.7417
+        """
         ...
     def norm_l1(self) -> float:
-        """Calculate the Manhattan (L1) norm: sum(|x|)."""
+        """Manhattan (L1) norm: ``sum(|x|)``.
+
+        Returns:
+            The L1 norm of the vector.
+
+        Example:
+            >>> Vector([1, -2, 3]).norm_l1()
+            6.0
+        """
         ...
     def norm_inf(self) -> float:
-        """Calculate the Infinity (Max) norm: max(|x|)."""
+        """Infinity (max) norm: ``max(|x|)``.
+
+        Returns:
+            The L-infinity norm of the vector.
+
+        Example:
+            >>> Vector([1, -5, 3]).norm_inf()
+            5.0
+        """
         ...
     def norm_lp(self, p: float) -> float:
-        """Calculate the p-norm: (sum(|x|^p))^(1/p)."""
+        """General Lp norm: ``(sum(|x|^p))^(1/p)``.
+
+        Args:
+            p: The norm order (must be > 0).
+
+        Returns:
+            The Lp norm of the vector.
+
+        Raises:
+            ValueError: If ``p`` is not positive.
+
+        Example:
+            >>> round(Vector([1, 2, 3]).norm_lp(3), 4)
+            3.3019
+        """
         ...
 
     def standardize(self) -> "Vector":
-        """Zero-mean, unit-variance transformation."""
+        """Standardize to zero-mean, unit-variance (z-score normalization).
+
+        Returns:
+            A new Vector with ``(x - mean) / std_dev``.
+
+        Example:
+            >>> Vector([1, 2, 3]).standardize()
+            Vector([-1.22474487, 0.0, 1.22474487], dtype=float64)
+        """
         ...
     def softmax(self) -> "Vector":
-        """Softmax transformation."""
+        """Softmax transformation: ``exp(x_i - max) / sum(exp(x - max))``.
+
+        Returns:
+            A new Vector of probabilities summing to 1.0.
+
+        Example:
+            >>> Vector([1, 2, 3]).softmax()
+            Vector([0.09003057, 0.24472847, 0.66524096], dtype=float64)
+        """
         ...
 
     # --- Predicates (returns List[bool] or bool) ---
     def any(self) -> bool:
-        """Return ``True`` if any element is non-zero."""
+        """Return True if any element is non-zero.
+
+        Returns:
+            True if at least one element is non-zero, False otherwise.
+
+        Example:
+            >>> Vector([0, 0, 3]).any()
+            True
+            >>> Vector([0, 0, 0]).any()
+            False
+        """
         ...
     def all(self) -> bool:
-        """Return ``True`` if all elements are non-zero."""
+        """Return True if all elements are non-zero.
+
+        Returns:
+            True if every element is non-zero, False otherwise.
+
+        Example:
+            >>> Vector([1, 2, 3]).all()
+            True
+            >>> Vector([1, 0, 3]).all()
+            False
+        """
         ...
     def isnan(self) -> List[bool]:
-        """Element-wise NaN check."""
+        """Element-wise NaN check.
+
+        Returns:
+            A list of booleans: True where the element is NaN.
+
+        Example:
+            >>> Vector([1, float('nan'), 3]).isnan()
+            [False, True, False]
+        """
         ...
     def isfinite(self) -> List[bool]:
-        """Element-wise finiteness check (not NaN or ±Inf)."""
+        """Element-wise finiteness check (not NaN or inf).
+
+        Returns:
+            A list of booleans: True where the element is finite.
+
+        Example:
+            >>> Vector([1, float('inf'), 3]).isfinite()
+            [True, False, True]
+        """
         ...
     def isinf(self) -> List[bool]:
-        """Element-wise infinity check."""
+        """Element-wise infinity check.
+
+        Returns:
+            A list of booleans: True where the element is inf or -inf.
+
+        Example:
+            >>> Vector([1, float('inf'), 3]).isinf()
+            [False, True, False]
+        """
         ...
     def is_integer(self) -> List[bool]:
-        """Element-wise check for integer values (e.g. 3.0 → True, 3.5 → False)."""
+        """Element-wise check for integer values.
+
+        Returns:
+            A list of booleans: True where the element is an integer (e.g. 3.0).
+
+        Example:
+            >>> Vector([1, 2.5, 3]).is_integer()
+            [True, False, True]
+        """
         ...
     def is_prime(self) -> List[bool]:
-        """Element-wise primality check (elements are truncated to integers)."""
+        """Element-wise primality check (elements truncated to integers).
+
+        Returns:
+            A list of booleans: True where the truncated element is prime.
+
+        Example:
+            >>> Vector([2, 3, 4, 5]).is_prime()
+            [True, True, False, True]
+        """
         ...
 
     # --- Filtering and selection ---
-    def filter_gt(self, threshold: float) -> "Vector":
-        """Return elements greater than threshold."""
+    def gt_mask(self, threshold: float) -> "Vector":
+        """Generate a mask: 1.0 where self[i] > threshold, 0.0 otherwise.
+
+        Args:
+            threshold: The threshold value.
+
+        Returns:
+            A new Vector of 1.0/0.0 mask values.
+
+        Example:
+            >>> Vector([10, 20, 30]).gt_mask(15)
+            Vector([0.0, 0.0, 1.0], dtype=float64)
+        """
         ...
-    def filter_lt(self, threshold: float) -> "Vector":
-        """Return elements less than threshold."""
-        ...
-    def filter_where(self, conditions: List[Tuple["Vector", str, float]]) -> "Vector":
-        """Fully fused conditional filter — zero mask allocations."""
-        ...
-    @staticmethod
-    def multi_filter_where(vectors: List["Vector"], conditions: List[Tuple["Vector", str, float]]) -> List["Vector"]:
-        """Filter multiple vectors by the same conditions in a single pass."""
+    def lt_mask(self, threshold: float) -> "Vector":
+        """Generate a mask: 1.0 where self[i] < threshold, 0.0 otherwise.
+
+        Args:
+            threshold: The threshold value.
+
+        Returns:
+            A new Vector of 1.0/0.0 mask values.
+
+        Example:
+            >>> Vector([10, 20, 30]).lt_mask(15)
+            Vector([1.0, 0.0, 0.0], dtype=float64)
+        """
         ...
     def eq_mask(self, value: float) -> "Vector":
-        """Generate a mask Vector: 1.0 where self[i] == value, 0.0 otherwise."""
+        """Generate a mask: 1.0 where self[i] == value, 0.0 otherwise.
+
+        Args:
+            value: The value to match.
+
+        Returns:
+            A new Vector of 1.0/0.0 mask values.
+
+        Example:
+            >>> Vector([1, 2, 3, 2]).eq_mask(2.0)
+            Vector([0.0, 1.0, 0.0, 1.0], dtype=float64)
+        """
         ...
+    def filter_gt(self, threshold: float) -> "Vector":
+        """Return only elements greater than threshold.
+
+        Args:
+            threshold: The threshold value.
+
+        Returns:
+            A new Vector containing only elements > threshold.
+
+        Example:
+            >>> Vector([10, 20, 30, 40]).filter_gt(25)
+            Vector([30.0, 40.0], dtype=float64)
+        """
+        ...
+    def filter_lt(self, threshold: float) -> "Vector":
+        """Return only elements less than threshold.
+
+        Args:
+            threshold: The threshold value.
+
+        Returns:
+            A new Vector containing only elements < threshold.
+
+        Example:
+            >>> Vector([10, 20, 30, 40]).filter_lt(25)
+            Vector([10.0, 20.0], dtype=float64)
+        """
+        ...
+    def filter_by_mask(self, mask: Union[List[bool], "Vector"]) -> "Vector":
+        """Return elements where mask[i] is truthy.
+
+        Args:
+            mask: A Vector of 1.0/0.0 values or a list of bools.
+                  Must have the same length as this vector.
+
+        Returns:
+            A new Vector containing only masked elements.
+
+        Raises:
+            ValueError: If mask length differs from self length.
+
+        Example:
+            >>> v = Vector([1, 2, 3, 4])
+            >>> v.filter_by_mask([True, False, True, False])
+            Vector([1.0, 3.0], dtype=float64)
+        """
+        ...
+    def filter_by_masks(self, masks: List["Vector"]) -> "Vector":
+        """Return elements where ALL mask vectors are non-zero (logical AND).
+
+        Fuses the AND check in a single pass with no intermediate mask allocation.
+
+        Args:
+            masks: A list of Vector masks (1.0/0.0). All must have the same
+                   length as this vector.
+
+        Returns:
+            A new Vector containing elements passing all masks.
+
+        Raises:
+            ValueError: If any mask length differs from self length.
+
+        Example:
+            >>> v = Vector([1, 2, 3, 4, 5])
+            >>> m1 = Vector([1, 0, 1, 0, 1])
+            >>> m2 = Vector([1, 1, 0, 0, 1])
+            >>> v.filter_by_masks([m1, m2])
+            Vector([1.0, 5.0], dtype=float64)
+        """
+        ...
+    def filter_where(
+        self,
+        conditions: List[Tuple["Vector", str, float]],
+        mode: str = "all",
+    ) -> "Vector":
+        """Fully fused conditional filter with zero mask allocations.
+
+        Args:
+            conditions: List of (vector, operator, threshold) tuples.
+                Supported operators: ``"lt"``/``"<"``, ``"gt"``/``">"``,
+                ``"le"``/``"<="``, ``"ge"``/``">="``, ``"eq"``/``"=="``,
+                ``"ne"``/``"!="``.
+            mode: ``"all"`` (AND, default) or ``"any"`` (OR).
+
+        Returns:
+            A new Vector of elements passing all/any conditions.
+
+        Example:
+            >>> data = Vector([10, 20, 30, 40, 50])
+            >>> income = Vector([100, 200, 50, 300, 80])
+            >>> data.filter_where([(income, "lt", 150)])
+            Vector([10.0, 30.0, 50.0], dtype=float64)
+        """
+        ...
+
+    @staticmethod
+    def multi_filter_where(
+        vectors: List["Vector"],
+        conditions: List[Tuple["Vector", str, float]],
+        mode: str = "all",
+    ) -> List["Vector"]:
+        """Filter multiple vectors by the same conditions in a single pass.
+
+        Checks conditions once per element, then gathers from all data vectors.
+
+        Args:
+            vectors: List of data Vector objects to filter (same length).
+            conditions: Same format as ``filter_where``.
+            mode: ``"all"`` (AND, default) or ``"any"`` (OR).
+
+        Returns:
+            A list of filtered Vectors in the same order as input.
+
+        Example:
+            >>> a = Vector([1, 2, 3, 4, 5])
+            >>> b = Vector([10, 20, 30, 40, 50])
+            >>> cond = Vector([100, 200, 50, 300, 80])
+            >>> Vector.multi_filter_where([a, b], [(cond, "lt", 150)])
+            [Vector([1.0, 3.0, 5.0], dtype=float64), Vector([10.0, 30.0, 50.0], dtype=float64)]
+        """
+        ...
+
     def where_(self, mask: List[bool], other: "Vector") -> "Vector":
-        """Elementwise selection: where mask[i] -> self[i], else other[i]."""
-        ...
-    def sort(self) -> "Vector":
-        """Return a sorted copy of the vector (ascending)."""
-        ...
-    def sort_desc(self) -> "Vector":
-        """Return a sorted copy of the vector (descending)."""
+        """Element-wise selection: pick from self where mask is True, from other where False.
+
+        Args:
+            mask: A list of bools (same length as self).
+            other: A Vector to pick from when mask is False.
+
+        Returns:
+            A new Vector with selected elements.
+
+        Raises:
+            ValueError: If mask or other length differs from self.
+
+        Example:
+            >>> a = Vector([1, 2, 3])
+            >>> b = Vector([10, 20, 30])
+            >>> a.where_([True, False, True], b)
+            Vector([1.0, 20.0, 3.0], dtype=float64)
+        """
         ...
 
     def filter_by_mask(self, mask: Union[List[bool], "Vector"]) -> "Vector":
@@ -615,58 +1703,189 @@ class Vector:
 
     # --- Sorting & Reordering ---
     def sort(self) -> "Vector":
-        """Return a new Vector with elements sorted in ascending order."""
+        """Return a new Vector with elements sorted in ascending order.
+
+        Returns:
+            A new sorted Vector.
+
+        Example:
+            >>> Vector([3, 1, 4, 1, 5]).sort()
+            Vector([1.0, 1.0, 3.0, 4.0, 5.0], dtype=float64)
+        """
         ...
     def sort_desc(self) -> "Vector":
-        """Return a new Vector with elements sorted in descending order."""
+        """Return a new Vector with elements sorted in descending order.
+
+        Returns:
+            A new reverse-sorted Vector.
+
+        Example:
+            >>> Vector([3, 1, 4, 1, 5]).sort_desc()
+            Vector([5.0, 4.0, 3.0, 1.0, 1.0], dtype=float64)
+        """
         ...
     def argsort(self) -> List[int]:
-        """Return the indices that would sort this vector."""
+        """Return the indices that would sort this vector.
+
+        Returns:
+            A list of indices that would produce ascending order.
+
+        Example:
+            >>> Vector([3, 1, 4, 1, 5]).argsort()
+            [1, 3, 0, 2, 4]
+        """
         ...
     def reverse(self) -> "Vector":
-        """Return a new Vector with elements in reversed order."""
+        """Return a new Vector with elements in reversed order.
+
+        Returns:
+            A new Vector with reversed elements.
+
+        Example:
+            >>> Vector([1, 2, 3]).reverse()
+            Vector([3.0, 2.0, 1.0], dtype=float64)
+        """
         ...
     def unique(self) -> "Vector":
-        """Return a new Vector containing only unique elements (sorted)."""
+        """Return a new Vector containing only unique elements (sorted).
+
+        Returns:
+            A new Vector of deduplicated, sorted values.
+
+        Example:
+            >>> Vector([1, 2, 2, 3, 3]).unique()
+            Vector([1.0, 2.0, 3.0], dtype=float64)
+        """
         ...
 
     # --- Cumulative Operations ---
     def cumsum(self) -> "Vector":
-        """Cumulative sum: ``out[i] = sum(self[0..=i])``."""
+        """Cumulative sum: out[i] = sum(self[0..=i]).
+
+        Returns:
+            A new Vector of the same length with prefix sums.
+
+        Example:
+            >>> Vector([1, 2, 3]).cumsum()
+            Vector([1.0, 3.0, 6.0], dtype=float64)
+        """
         ...
     def cumprod(self) -> "Vector":
-        """Cumulative product: ``out[i] = prod(self[0..=i])``."""
+        """Cumulative product: out[i] = prod(self[0..=i]).
+
+        Returns:
+            A new Vector of the same length with prefix products.
+
+        Example:
+            >>> Vector([1, 2, 3]).cumprod()
+            Vector([1.0, 2.0, 6.0], dtype=float64)
+        """
         ...
     def diff(self) -> "Vector":
-        """First-order discrete difference: ``out[i] = self[i+1] - self[i]``.
+        """First-order discrete difference: out[i] = self[i+1] - self[i].
 
-        Returns a Vector with length ``n - 1``.
+        Returns:
+            A new Vector of length n-1.
+
+        Example:
+            >>> Vector([1, 3, 6]).diff()
+            Vector([2.0, 3.0], dtype=float64)
         """
         ...
 
     # --- Shaping & Slicing ---
     def head(self, n: int) -> "Vector":
-        """Return the first ``n`` elements."""
+        """Return the first n elements.
+
+        Args:
+            n: Number of elements to take from the start.
+
+        Returns:
+            A new Vector of the first ``n`` elements.
+
+        Raises:
+            ValueError: If n is greater than the vector length.
+
+        Example:
+            >>> Vector([10, 20, 30, 40, 50]).head(3)
+            Vector([10.0, 20.0, 30.0], dtype=float64)
+        """
         ...
     def tail(self, n: int) -> "Vector":
-        """Return the last ``n`` elements."""
+        """Return the last n elements.
+
+        Args:
+            n: Number of elements to take from the end.
+
+        Returns:
+            A new Vector of the last ``n`` elements.
+
+        Raises:
+            ValueError: If n is greater than the vector length.
+
+        Example:
+            >>> Vector([10, 20, 30, 40, 50]).tail(3)
+            Vector([30.0, 40.0, 50.0], dtype=float64)
+        """
         ...
     def chunks(self, chunk_size: int) -> List["Vector"]:
-        """Split into a list of sub-vectors of size ``chunk_size``.
+        """Split into a list of sub-vectors of size chunk_size.
 
-        The last chunk may be shorter if the length is not evenly divisible.
+        Args:
+            chunk_size: Maximum size of each chunk. Last chunk may be smaller.
+
+        Returns:
+            A list of Vector chunks.
+
+        Example:
+            >>> Vector.range(5).chunks(2)
+            [Vector([0.0, 1.0]), Vector([2.0, 3.0]), Vector([4.0])]
         """
         ...
     def append(self, val: float) -> "Vector":
-        """Return a new Vector with ``val`` added at the end."""
+        """Return a new Vector with val added at the end.
+
+        Args:
+            val: The value to append.
+
+        Returns:
+            A new Vector of length n+1.
+
+        Example:
+            >>> Vector([1, 2]).append(3)
+            Vector([1.0, 2.0, 3.0], dtype=float64)
+        """
         ...
     def extend(self, other: "Vector") -> "Vector":
-        """Return a new Vector by concatenating ``other`` at the end."""
+        """Return a new Vector by concatenating other at the end.
+
+        Args:
+            other: Another Vector to concatenate.
+
+        Returns:
+            A new Vector containing self followed by other.
+
+        Example:
+            >>> Vector([1, 2]).extend(Vector([3, 4]))
+            Vector([1.0, 2.0, 3.0, 4.0], dtype=float64)
+        """
         ...
 
     # --- Specialized Math ---
     def lerp_scalar(self, other: float, t: float) -> "Vector":
-        """Element-wise linear interpolation: ``self[i] + t * (other - self[i])``."""
+        """Element-wise linear interpolation: ``self[i] + t * (other - self[i])``.
+
+        Args:
+            other: The target value to interpolate toward.
+            t: Interpolation factor (0.0 = self, 1.0 = other).
+
+        Returns:
+            A new Vector with interpolated values.
+
+        Example:
+            >>> Vector([0, 1, 2]).lerp_scalar(10, 0.5)
+            Vector([5.0, 5.5, 6.0], dtype=float64)
+        """
         ...
 
 class VectorIter:
