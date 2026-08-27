@@ -1,23 +1,25 @@
-name: CI & Publish
+name: Publish
 
 on:
   push:
-    branches: [ main ]
     tags: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
 
 jobs:
+
+  # ─────────────────────────────────────────────
+  # 1. STANDARD WHEELS: Windows, macOS, x86_64 Linux
+  # ─────────────────────────────────────────────
   build_wheels:
-    name: Build wheels on ${{ matrix.os }}
+    name: Build wheels (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        # Build for Windows, Linux, and macOS
         os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.10'
@@ -37,17 +39,163 @@ jobs:
           name: wheels-${{ matrix.os }}
           path: dist
 
+  # ─────────────────────────────────────────────
+  # 2. AARCH64 LINUX WHEELS (covers Termux ARM64)
+  # ─────────────────────────────────────────────
+  build_wheels_aarch64:
+    name: Build wheels (Linux aarch64)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build aarch64 wheels
+        uses: PyO3/maturin-action@v1
+        env:
+          PYO3_USE_ABI3_FORWARD_COMPATIBILITY: 1
+        with:
+          target: aarch64
+          args: --release --out dist --find-interpreter
+          sccache: 'true'
+          manylinux: auto
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-aarch64
+          path: dist
+
+  # ─────────────────────────────────────────────
+  # 3. ARMV7 WHEELS (32-bit ARM, older Android/Pi)
+  # ─────────────────────────────────────────────
+  build_wheels_armv7:
+    name: Build wheels (Linux armv7)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build armv7 wheels
+        uses: PyO3/maturin-action@v1
+        env:
+          PYO3_USE_ABI3_FORWARD_COMPATIBILITY: 1
+        with:
+          target: armv7
+          args: --release --out dist --find-interpreter
+          sccache: 'true'
+          manylinux: auto
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-armv7
+          path: dist
+
+  # ─────────────────────────────────────────────
+  # 4. SDIST (source dist — compile-from-source fallback)
+  # ─────────────────────────────────────────────
+  build_sdist:
+    name: Build sdist
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+
+      - name: Upload sdist
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-sdist
+          path: dist
+
+  # ─────────────────────────────────────────────
+  # 5. BASIC SMOKE TEST (import check after build)
+  # ─────────────────────────────────────────────
+  test:
+    name: Smoke test (${{ matrix.os }})
+    needs: [build_wheels]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Download wheels
+        uses: actions/download-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: dist
+
+      - name: Install wheel and test
+        shell: bash
+        run: |
+          pip install --find-links dist rmath --no-index
+          pip install numpy scikit-learn
+          python -c "
+          import rmath as rm
+          import numpy as np
+          from sklearn.model_selection import train_test_split
+
+          X = rm.Array.randn(200, 10)
+          y = rm.Array.randn(200, 1)
+
+          # Fancy integer list indexing
+          idx = [0, 5, 10, 50]
+          subset = X[idx]
+          assert subset.shape == [4, 10], f'Fancy index shape failed: {subset.shape}'
+
+          # NumPy integer array indexing
+          np_idx = np.array([1, 3, 7])
+          subset2 = X[np_idx]
+          assert subset2.shape == [3, 10], f'NumPy index shape failed: {subset2.shape}'
+
+          # Boolean mask indexing
+          mask = [True, False] * 100
+          masked = X[mask]
+          assert masked.shape == [100, 10], f'Bool mask shape failed: {masked.shape}'
+
+          # Test column fancy indexing
+          cols = X[:, [0, 2, 4]]
+          assert cols.shape[1] == 3, f'Column index failed: {cols.shape}'
+
+          # Test sklearn split
+          X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.2)
+          print('All indexing and sklearn tests passed.')
+          "
+
+  # ─────────────────────────────────────────────
+  # 6. PUBLISH TO PyPI
+  # ─────────────────────────────────────────────
   publish:
     name: Publish to PyPI
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [build_wheels]
+    needs: [build_wheels, build_wheels_aarch64, build_wheels_armv7, build_sdist, test]
     runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
         with:
           pattern: wheels-*
           path: dist
           merge-multiple: true
+
+      - name: List dist contents
+        run: ls -lh dist/
 
       - name: Publish to PyPI
         uses: PyO3/maturin-action@v1
