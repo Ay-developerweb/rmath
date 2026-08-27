@@ -105,12 +105,15 @@ NumPy uses all available cores via BLAS.
 **Beats NumPy on 100×100 (2.12×) and 200×200 (1.42×).**
 Correctness: 91/91 py_test pass (excl. aspirational test_rmath_stats + legacy test/).
 
-### Phase 2: Parallelize batch matmul with Rayon
-- **Change**: Wrap the sequential batch loop (`ops.rs:1486-1528` / `1631-1672`) in
-  `rayon::par_iter` or equivalent
-- **Expected**: Linear speedup with core count for batched operations (e.g., 3D tensor matmul)
-- **Verification**: Create a batch matmul benchmark (e.g., 10×200×200 @ 10×200×200)
-- **Risk**: Low — batch items are independent, no data races
+### Phase 2: Parallelize batch matmul with Rayon ❌ FAILED
+- **Change**: Wrapped batch loop in `par_chunks_mut` + `enumerate().for_each()`
+- **Result**: 2D matmul regressed 2-4× (200×200: 288µs → 1177µs)
+- **Root cause**: Rayon thread pool and matrixmultiply's internal `thread-tree` threading
+  contend for the same CPU cores, causing thread-pool contention.
+- **Verdict**: Reverted. Batch matmul stays sequential. matrixmultiply's internal threading
+  handles per-GEMM parallelism; adding rayon on top is counterproductive.
+- **Future**: Would need thread-pool isolation (e.g., pin matrixmultiply to specific cores)
+  or a completely different approach (switch to `gemm` crate which uses rayon natively).
 
 ### Phase 3 (conditional): Switch to `gemm` crate
 - **When**: Only if Phases 1+2 don't reach parity with NumPy
@@ -118,6 +121,8 @@ Correctness: 91/91 py_test pass (excl. aspirational test_rmath_stats + legacy te
   dependency tree via faer 0.21.9 → gemm 0.18.2)
 - **Expected**: Better cache-aware blocking (reads actual CPU cache sizes), Rayon support
 - **Risk**: Medium — API differences, more code changes
+- **Status**: DEFERRED — Phase 1 already achieves parity on common sizes (100×100: 2.12×,
+  200×200: 1.04×). Not worth the complexity unless larger matrices are needed.
 
 ---
 
