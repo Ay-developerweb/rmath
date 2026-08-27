@@ -273,41 +273,313 @@ class Vector:
         ...
 
     # --- Protocol ---
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
-    def __len__(self) -> int: ...
-    def __iter__(self) -> "VectorIter": ...
-    def __contains__(self, val: float) -> bool: ...
-    def __getitem__(self, index: Union[int, slice, List[int]]) -> Union[float, "Vector"]: ...
-    def __setitem__(self, index: int, value: float) -> None: ...
-    def __delitem__(self, index: int) -> None: ...
+    def __repr__(self) -> str:
+        """Formal string representation.
+
+        Returns:
+            A string like ``Vector([1.0, 2.0], dtype=float64)``.
+
+        Example:
+            >>> repr(Vector([1, 2]))
+            'Vector([1.0, 2.0], dtype=float64)'
+        """
+        ...
+    def __str__(self) -> str:
+        """Human-readable string (same as repr).
+
+        Returns:
+            A string like ``Vector([1.0, 2.0], dtype=float64)``.
+
+        Example:
+            >>> str(Vector([1, 2]))
+            'Vector([1.0, 2.0], dtype=float64)'
+        """
+        ...
+    def __len__(self) -> int:
+        """Number of elements.
+
+        Returns:
+            The length of the vector.
+
+        Example:
+            >>> len(Vector([1, 2, 3]))
+            3
+        """
+        ...
+    def __iter__(self) -> "VectorIter":
+        """Iterate over elements.
+
+        Returns:
+            A VectorIter yielding each float in order.
+
+        Example:
+            >>> [x for x in Vector([1, 2, 3])]
+            [1.0, 2.0, 3.0]
+        """
+        ...
+    def __contains__(self, val: float) -> bool:
+        """Check if a value exists in the vector.
+
+        Args:
+            val: The value to search for.
+
+        Returns:
+            True if val is found, False otherwise.
+
+        Example:
+            >>> 2.0 in Vector([1, 2, 3])
+            True
+        """
+        ...
+    def __getitem__(self, index: Union[int, slice, List[int]]) -> Union[float, "Vector"]:
+        """Element access by index, slice, or index list.
+
+        Args:
+            index: An int index, a slice, or a list of int indices.
+
+        Returns:
+            A float for single index, a new Vector for slice or index list.
+
+        Raises:
+            IndexError: If index is out of bounds.
+
+        Example:
+            >>> Vector([10, 20, 30])[1]
+            20.0
+            >>> Vector([10, 20, 30])[0:2]
+            Vector([10.0, 20.0], dtype=float64)
+        """
+        ...
+    def __setitem__(self, index: int, value: float) -> None:
+        """Set element at index.
+
+        Args:
+            index: The position to modify.
+            value: The new value.
+
+        Example:
+            >>> v = Vector([1, 2, 3])
+            >>> v[1] = 99.0
+            >>> v
+            Vector([1.0, 99.0, 3.0], dtype=float64)
+        """
+        ...
 
     # --- Arithmetic Operators ---
-    def __add__(self, other: Union[float, "Vector"]) -> "Vector": ...
-    def __radd__(self, other: float) -> "Vector": ...
-    def __sub__(self, other: Union[float, "Vector"]) -> "Vector": ...
-    def __rsub__(self, other: float) -> "Vector": ...
-    def __mul__(self, other: Union[float, "Vector"]) -> "Vector": ...
-    def __rmul__(self, other: float) -> "Vector": ...
-    def __truediv__(self, other: Union[float, "Vector"]) -> "Vector": ...
-    def __rtruediv__(self, other: float) -> "Vector": ...
-    def __floordiv__(self, other: Union[float, "Vector"]) -> "Vector": ...
-    def __rfloordiv__(self, other: float) -> "Vector": ...
-    def __mod__(self, other: Union[float, "Vector"]) -> "Vector": ...
-    def __rmod__(self, other: float) -> "Vector": ...
-    def __pow__(self, other: Union[float, "Vector"]) -> "Vector": ...
-    def __rpow__(self, other: float) -> "Vector": ...
-    def __neg__(self) -> "Vector": ...
-    def __pos__(self) -> "Vector": ...
-    def __abs__(self) -> "Vector": ...
+    def __add__(self, other: Union[float, "Vector"]) -> "Vector":
+        """Element-wise addition.
 
-    # --- Comparison Operators (Returns Vec[bool]) ---
-    def __eq__(self, other: Any) -> List[bool]: ...
-    def __ne__(self, other: Any) -> List[bool]: ...
-    def __lt__(self, other: Union[float, "Vector"]) -> List[bool]: ...
-    def __le__(self, other: Union[float, "Vector"]) -> List[bool]: ...
-    def __gt__(self, other: Union[float, "Vector"]) -> List[bool]: ...
-    def __ge__(self, other: Union[float, "Vector"]) -> List[bool]: ...
+        Args:
+            other: A scalar or Vector to add element-wise.
+
+        Returns:
+            A new Vector with each element increased by other.
+
+        Example:
+            >>> Vector([1, 2]) + Vector([10, 20])
+            Vector([11.0, 22.0], dtype=float64)
+            >>> Vector([1, 2]) + 5.0
+            Vector([6.0, 7.0], dtype=float64)
+        """
+        ...
+    def __radd__(self, other: float) -> "Vector":
+        """Reflected element-wise addition (scalar + vector).
+
+        Args:
+            other: A scalar to add to each element.
+
+        Returns:
+            A new Vector with other added to each element.
+
+        Example:
+            >>> 5.0 + Vector([1, 2])
+            Vector([6.0, 7.0], dtype=float64)
+        """
+        ...
+    def __sub__(self, other: Union[float, "Vector"]) -> "Vector":
+        """Element-wise subtraction.
+
+        Args:
+            other: A scalar or Vector to subtract element-wise.
+
+        Returns:
+            A new Vector with each element decreased by other.
+
+        Example:
+            >>> Vector([10, 20]) - Vector([1, 2])
+            Vector([9.0, 18.0], dtype=float64)
+        """
+        ...
+    def __rsub__(self, other: float) -> "Vector":
+        """Reflected element-wise subtraction (scalar - vector).
+
+        Args:
+            other: The scalar to subtract each element from.
+
+        Returns:
+            A new Vector where each element is other - self[i].
+
+        Example:
+            >>> 10.0 - Vector([1, 2])
+            Vector([9.0, 8.0], dtype=float64)
+        """
+        ...
+    def __mul__(self, other: Union[float, "Vector"]) -> "Vector":
+        """Element-wise multiplication.
+
+        Args:
+            other: A scalar or Vector to multiply element-wise.
+
+        Returns:
+            A new Vector with each element multiplied by other.
+
+        Example:
+            >>> Vector([2, 3]) * Vector([4, 5])
+            Vector([8.0, 15.0], dtype=float64)
+            >>> Vector([2, 3]) * 10.0
+            Vector([20.0, 30.0], dtype=float64)
+        """
+        ...
+    def __rmul__(self, other: float) -> "Vector":
+        """Reflected element-wise multiplication (scalar * vector).
+
+        Args:
+            other: A scalar multiplier.
+
+        Returns:
+            A new Vector with other multiplied into each element.
+
+        Example:
+            >>> 10.0 * Vector([2, 3])
+            Vector([20.0, 30.0], dtype=float64)
+        """
+        ...
+    def __truediv__(self, other: Union[float, "Vector"]) -> "Vector":
+        """Element-wise division.
+
+        Args:
+            other: A scalar or Vector divisor.
+
+        Returns:
+            A new Vector with each element divided by other.
+
+        Raises:
+            ZeroDivisionError: If dividing by zero scalar.
+
+        Example:
+            >>> Vector([10, 20]) / Vector([2, 4])
+            Vector([5.0, 5.0], dtype=float64)
+            >>> Vector([10, 20]) / 5.0
+            Vector([2.0, 4.0], dtype=float64)
+        """
+        ...
+    def __rtruediv__(self, other: float) -> "Vector":
+        """Reflected element-wise division (scalar / vector).
+
+        Args:
+            other: The scalar dividend.
+
+        Returns:
+            A new Vector where each element is other / self[i].
+
+        Example:
+            >>> 30.0 / Vector([2, 3, 5])
+            Vector([15.0, 10.0, 6.0], dtype=float64)
+        """
+        ...
+    def __floordiv__(self, other: Union[float, "Vector"]) -> "Vector":
+        """Element-wise floor division.
+
+        Args:
+            other: A scalar or Vector divisor.
+
+        Returns:
+            A new Vector with each element floor-divided by other.
+
+        Example:
+            >>> Vector([7, 10]) // Vector([2, 3])
+            Vector([3.0, 3.0], dtype=float64)
+        """
+        ...
+    def __mod__(self, other: Union[float, "Vector"]) -> "Vector":
+        """Element-wise modulo.
+
+        Args:
+            other: A scalar or Vector modulus.
+
+        Returns:
+            A new Vector with each element modulo other.
+
+        Example:
+            >>> Vector([10, 11]) % Vector([3, 4])
+            Vector([1.0, 3.0], dtype=float64)
+        """
+        ...
+    def __pow__(self, other: Union[float, "Vector"]) -> "Vector":
+        """Element-wise exponentiation.
+
+        Args:
+            other: A scalar or Vector exponent.
+
+        Returns:
+            A new Vector with each element raised to the power of other.
+
+        Example:
+            >>> Vector([2, 3]) ** Vector([3, 2])
+            Vector([8.0, 9.0], dtype=float64)
+            >>> Vector([2, 3]) ** 2.0
+            Vector([4.0, 9.0], dtype=float64)
+        """
+        ...
+    def __neg__(self) -> "Vector":
+        """Element-wise negation.
+
+        Returns:
+            A new Vector with each element negated.
+
+        Example:
+            >>> -Vector([1, -2, 3])
+            Vector([-1.0, 2.0, -3.0], dtype=float64)
+        """
+        ...
+    def __pos__(self) -> "Vector":
+        """Element-wise unary plus (identity).
+
+        Returns:
+            A copy of the vector.
+
+        Example:
+            >>> +Vector([1, -2])
+            Vector([1.0, -2.0], dtype=float64)
+        """
+        ...
+    def __abs__(self) -> "Vector":
+        """Element-wise absolute value.
+
+        Returns:
+            A new Vector with each element replaced by its absolute value.
+
+        Example:
+            >>> abs(Vector([-3, 4, -5]))
+            Vector([3.0, 4.0, 5.0], dtype=float64)
+        """
+        ...
+
+    # --- Comparison Operators (Returns list of bool) ---
+    def __eq__(self, other: Any) -> List[bool]:
+        """Element-wise equality check (Vector == Vector).
+
+        Args:
+            other: A Vector to compare element-wise.
+
+        Returns:
+            A list of booleans: True where elements are equal.
+
+        Example:
+            >>> Vector([1, 2, 3]) == Vector([1, 5, 3])
+            [True, False, True]
+        """
+        ...
 
     # --- Functional ops (Python callbacks) ---
     def map(self, f: Callable[[float], float]) -> "Vector":
@@ -1890,25 +2162,101 @@ class Vector:
 
 class VectorIter:
     """An iterator over Vector elements."""
-    def __next__(self) -> float: ...
-    def __iter__(self) -> "VectorIter": ...
+    def __next__(self) -> float:
+        """Return the next element.
+
+        Returns:
+            The next float in the iteration.
+
+        Raises:
+            StopIteration: When all elements have been yielded.
+        """
+        ...
+    def __iter__(self) -> "VectorIter":
+        """Return self as an iterator.
+
+        Returns:
+            This VectorIter instance.
+
+        Example:
+            >>> it = iter(Vector([1, 2, 3]))
+            >>> next(it)
+            1.0
+        """
+        ...
 
 class ComplexVector:
     """A high-performance container for complex-valued signals (f64 + i*f64).
     
-    Ideal for FFTs and digital signal processing.
+    Ideal for FFTs and digital signal processing. Import from ``rmath.vector``.
     """
-    def __init__(self, real: Sequence[float], imag: Sequence[float]) -> None: ...
+    def __init__(self, real: Sequence[float], imag: Sequence[float]) -> None:
+        """Create a ComplexVector from real and imaginary parts.
+
+        Args:
+            real: Real parts of the complex numbers.
+            imag: Imaginary parts of the complex numbers (must be same length as real).
+
+        Raises:
+            ValueError: If real and imag have different lengths.
+
+        Example:
+            >>> from rmath.vector import ComplexVector
+            >>> cv = ComplexVector([1, 3], [2, 4])
+            >>> cv.to_mags()
+            Vector([2.23606798, 5.0], dtype=float64)
+        """
+        ...
     def to_mags(self) -> Vector:
-        """Calculate the magnitude (modulus) of each element."""
+        """Calculate the magnitude (modulus) of each element.
+
+        Returns:
+            A Vector of magnitudes: ``sqrt(real^2 + imag^2)``.
+
+        Example:
+            >>> from rmath.vector import ComplexVector
+            >>> ComplexVector([3, 0], [4, 5]).to_mags()
+            Vector([5.0, 5.0], dtype=float64)
+        """
         ...
     def to_phases(self) -> Vector:
-        """Calculate the phase angle (argument) of each element."""
+        """Calculate the phase angle (argument) of each element.
+
+        Returns:
+            A Vector of angles in radians: ``atan2(imag, real)``.
+
+        Example:
+            >>> from rmath.vector import ComplexVector
+            >>> ComplexVector([1, 0], [0, 1]).to_phases()
+            Vector([0.0, 1.57079633], dtype=float64)
+        """
         ...
     def mask_inplace(self, mask: List[bool]) -> None:
-        """Apply a boolean mask in-place."""
+        """Apply a boolean mask in-place (zeroes out elements where mask is False).
+
+        Args:
+            mask: A list of booleans (same length as the ComplexVector).
+
+        Example:
+            >>> from rmath.vector import ComplexVector
+            >>> cv = ComplexVector([1, 2, 3], [4, 5, 6])
+            >>> cv.mask_inplace([True, False, True])
+            >>> cv.to_mags()
+            Vector([4.12310563, 0.0, 6.70820393], dtype=float64)
+        """
         ...
-    def __len__(self) -> int: ...
+    def __len__(self) -> int:
+        """Number of complex elements.
+
+        Returns:
+            The length of the ComplexVector.
+
+        Example:
+            >>> from rmath.vector import ComplexVector
+            >>> len(ComplexVector([1, 2], [3, 4]))
+            2
+        """
+        ...
 
 # ── Functional API (Functional Wrappers) ─────────────────────────────────────
 
@@ -2853,41 +3201,352 @@ class Vector32:
         ...
 
     # ── Protocol ────────────────────────────────────────────────────────────
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
-    def __len__(self) -> int: ...
-    def __iter__(self) -> Any: ...
-    def __contains__(self, val: float) -> bool: ...
-    def __getitem__(self, index: Union[int, slice, List[int]]) -> Union[float, "Vector32"]: ...
-    def __setitem__(self, index: int, value: float) -> None: ...
-    def __array__(self, dtype: Optional[Any] = None, copy: Optional[bool] = None) -> Any: ...
-    def __getstate__(self) -> Any: ...
+    def __repr__(self) -> str:
+        """Formal string representation.
+
+        Returns:
+            A string like ``Vector32([1.0, 2.0], dtype=float32)``.
+
+        Example:
+            >>> repr(Vector32([1, 2]))
+            'Vector32([1.0, 2.0], dtype=float32)'
+        """
+        ...
+    def __str__(self) -> str:
+        """Human-readable string (same as repr).
+
+        Returns:
+            A string like ``Vector32([1.0, 2.0], dtype=float32)``.
+
+        Example:
+            >>> str(Vector32([1, 2]))
+            'Vector32([1.0, 2.0], dtype=float32)'
+        """
+        ...
+    def __len__(self) -> int:
+        """Number of elements.
+
+        Returns:
+            The length of the vector.
+
+        Example:
+            >>> len(Vector32([1, 2, 3]))
+            3
+        """
+        ...
+    def __iter__(self) -> Any:
+        """Iterate over elements.
+
+        Returns:
+            An iterator yielding each float in order.
+
+        Example:
+            >>> [x for x in Vector32([1, 2, 3])]
+            [1.0, 2.0, 3.0]
+        """
+        ...
+    def __contains__(self, val: float) -> bool:
+        """Check if a value exists in the vector.
+
+        Args:
+            val: The value to search for.
+
+        Returns:
+            True if val is found, False otherwise.
+
+        Example:
+            >>> 2.0 in Vector32([1, 2, 3])
+            True
+        """
+        ...
+    def __getitem__(self, index: Union[int, slice, List[int]]) -> Union[float, "Vector32"]:
+        """Element access by index (slice and list-of-indices not supported).
+
+        Args:
+            index: An int index.
+
+        Returns:
+            The float value at the given index.
+
+        Raises:
+            IndexError: If index is out of bounds.
+
+        Example:
+            >>> Vector32([10, 20, 30])[1]
+            20.0
+        """
+        ...
+    def __setitem__(self, index: int, value: float) -> None:
+        """Set element at index.
+
+        Args:
+            index: The position to modify.
+            value: The new value.
+
+        Example:
+            >>> v = Vector32([1, 2, 3])
+            >>> v[1] = 99.0
+            >>> v
+            Vector32([1.0, 99.0, 3.0], dtype=float32)
+        """
+        ...
+    def __array__(self, dtype: Optional[Any] = None, copy: Optional[bool] = None) -> Any:
+        """NumPy array interface (zero-copy when possible)."""
+        ...
+    def __getstate__(self) -> Any:
+        """Pickle support."""
+        ...
 
     # ── Arithmetic operators ─────────────────────────────────────────────────
     # f32 op f32  → Vector32;  f32 op f64 / Vector → Vector (upcast)
-    def __add__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]: ...
-    def __radd__(self, other: Union[float, int]) -> "Vector32": ...
-    def __sub__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]: ...
-    def __rsub__(self, other: Union[float, int]) -> "Vector32": ...
-    def __mul__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]: ...
-    def __rmul__(self, other: Union[float, int]) -> "Vector32": ...
-    def __truediv__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]: ...
-    def __rtruediv__(self, other: Union[float, int]) -> "Vector32": ...
-    def __floordiv__(self, other: Union[float, int, "Vector32"]) -> "Vector32": ...
-    def __rfloordiv__(self, other: Union[float, int]) -> "Vector32": ...
-    def __mod__(self, other: Union[float, int, "Vector32"]) -> "Vector32": ...
-    def __rmod__(self, other: Union[float, int]) -> "Vector32": ...
-    def __pow__(self, other: Union[float, int, "Vector32"]) -> "Vector32": ...
-    def __rpow__(self, other: Union[float, int]) -> "Vector32": ...
-    def __neg__(self) -> "Vector32": ...
-    def __pos__(self) -> "Vector32": ...
-    def __abs__(self) -> "Vector32": ...
+    def __add__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+        """Element-wise addition.
+
+        Args:
+            other: A scalar, Vector32, or Vector to add element-wise.
+
+        Returns:
+            Vector32 if other is scalar or Vector32; Vector if other is Vector (upcast).
+
+        Example:
+            >>> Vector32([1, 2]) + Vector32([10, 20])
+            Vector32([11.0, 22.0], dtype=float32)
+            >>> Vector32([1, 2]) + 5.0
+            Vector32([6.0, 7.0], dtype=float32)
+            >>> Vector32([1, 2]) + Vector([100, 200])
+            Vector([101.0, 202.0], dtype=float64)
+        """
+        ...
+    def __radd__(self, other: Union[float, int]) -> "Vector32":
+        """Reflected element-wise addition (scalar + vector).
+
+        Args:
+            other: A scalar to add to each element.
+
+        Returns:
+            A new Vector32 with other added to each element.
+
+        Example:
+            >>> 5.0 + Vector32([1, 2])
+            Vector32([6.0, 7.0], dtype=float32)
+        """
+        ...
+    def __sub__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+        """Element-wise subtraction.
+
+        Args:
+            other: A scalar, Vector32, or Vector to subtract element-wise.
+
+        Returns:
+            Vector32 if other is scalar or Vector32; Vector if other is Vector (upcast).
+
+        Example:
+            >>> Vector32([10, 20]) - Vector32([1, 2])
+            Vector32([9.0, 18.0], dtype=float32)
+            >>> Vector32([10, 20]) - 5.0
+            Vector32([5.0, 15.0], dtype=float32)
+        """
+        ...
+    def __rsub__(self, other: Union[float, int]) -> "Vector32":
+        """Reflected element-wise subtraction (scalar - vector).
+
+        Args:
+            other: The scalar to subtract each element from.
+
+        Returns:
+            A new Vector32 where each element is other - self[i].
+
+        Example:
+            >>> 5.0 - Vector32([1, 2])
+            Vector32([4.0, 3.0], dtype=float32)
+        """
+        ...
+    def __mul__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+        """Element-wise multiplication.
+
+        Args:
+            other: A scalar, Vector32, or Vector to multiply element-wise.
+
+        Returns:
+            Vector32 if other is scalar or Vector32; Vector if other is Vector (upcast).
+
+        Example:
+            >>> Vector32([2, 3]) * Vector32([4, 5])
+            Vector32([8.0, 15.0], dtype=float32)
+            >>> Vector32([2, 3]) * 10.0
+            Vector32([20.0, 30.0], dtype=float32)
+        """
+        ...
+    def __rmul__(self, other: Union[float, int]) -> "Vector32":
+        """Reflected element-wise multiplication (scalar * vector).
+
+        Args:
+            other: A scalar multiplier.
+
+        Returns:
+            A new Vector32 with other multiplied into each element.
+
+        Example:
+            >>> 10.0 * Vector32([2, 3])
+            Vector32([20.0, 30.0], dtype=float32)
+        """
+        ...
+    def __truediv__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+        """Element-wise division.
+
+        Args:
+            other: A scalar, Vector32, or Vector divisor.
+
+        Returns:
+            Vector32 if other is scalar or Vector32; Vector if other is Vector (upcast).
+
+        Raises:
+            ZeroDivisionError: If dividing by zero.
+
+        Example:
+            >>> Vector32([10, 20]) / Vector32([2, 4])
+            Vector32([5.0, 5.0], dtype=float32)
+            >>> Vector32([10, 20]) / 5.0
+            Vector32([2.0, 4.0], dtype=float32)
+        """
+        ...
+    def __rtruediv__(self, other: Union[float, int]) -> "Vector32":
+        """Reflected element-wise division (scalar / vector).
+
+        Args:
+            other: The scalar dividend.
+
+        Returns:
+            A new Vector32 where each element is other / self[i].
+
+        Example:
+            >>> 30.0 / Vector32([2, 3, 5])
+            Vector32([15.0, 10.0, 6.0], dtype=float32)
+        """
+        ...
+    def __floordiv__(self, other: Union[float, int, "Vector32"]) -> "Vector32":
+        """Element-wise floor division.
+
+        Args:
+            other: A scalar or Vector32 divisor.
+
+        Returns:
+            A new Vector32 with each element floor-divided by other.
+
+        Example:
+            >>> Vector32([7, 10]) // Vector32([2, 3])
+            Vector32([3.0, 3.0], dtype=float32)
+        """
+        ...
+    def __mod__(self, other: Union[float, int, "Vector32"]) -> "Vector32":
+        """Element-wise modulo.
+
+        Args:
+            other: A scalar or Vector32 modulus.
+
+        Returns:
+            A new Vector32 with each element modulo other.
+
+        Example:
+            >>> Vector32([10, 11]) % Vector32([3, 4])
+            Vector32([1.0, 3.0], dtype=float32)
+        """
+        ...
+    def __pow__(self, other: Union[float, int, "Vector32"]) -> "Vector32":
+        """Element-wise exponentiation.
+
+        Args:
+            other: A scalar or Vector32 exponent.
+
+        Returns:
+            A new Vector32 with each element raised to the power of other.
+
+        Example:
+            >>> Vector32([2, 3]) ** Vector32([3, 2])
+            Vector32([8.0, 9.0], dtype=float32)
+            >>> Vector32([2, 3]) ** 2.0
+            Vector32([4.0, 9.0], dtype=float32)
+        """
+        ...
+    def __neg__(self) -> "Vector32":
+        """Element-wise negation.
+
+        Returns:
+            A new Vector32 with each element negated.
+
+        Example:
+            >>> -Vector32([1, -2, 3])
+            Vector32([-1.0, 2.0, -3.0], dtype=float32)
+        """
+        ...
+    def __pos__(self) -> "Vector32":
+        """Element-wise unary plus (identity).
+
+        Returns:
+            A copy of the Vector32.
+
+        Example:
+            >>> +Vector32([1, -2])
+            Vector32([1.0, -2.0], dtype=float32)
+        """
+        ...
+    def __abs__(self) -> "Vector32":
+        """Element-wise absolute value.
+
+        Returns:
+            A new Vector32 with each element replaced by its absolute value.
+
+        Example:
+            >>> abs(Vector32([-3, 4, -5]))
+            Vector32([3.0, 4.0, 5.0], dtype=float32)
+        """
+        ...
 
     # ── In-place operators ───────────────────────────────────────────────────
-    def __iadd__(self, other: Union[float, "Vector32"]) -> "Vector32": ...
-    def __isub__(self, other: Union[float, "Vector32"]) -> "Vector32": ...
-    def __imul__(self, other: Union[float, "Vector32"]) -> "Vector32": ...
-    def __itruediv__(self, other: Union[float, "Vector32"]) -> "Vector32": ...
+    def __iadd__(self, other: Union[float, "Vector32"]) -> "Vector32":
+        """In-place element-wise addition.
+
+        Args:
+            other: A scalar or Vector32 to add in-place.
+
+        Example:
+            >>> v = Vector32([1, 2, 3]); v += 5.0; v
+            Vector32([6.0, 7.0, 8.0], dtype=float32)
+        """
+        ...
+    def __isub__(self, other: Union[float, "Vector32"]) -> "Vector32":
+        """In-place element-wise subtraction.
+
+        Args:
+            other: A scalar or Vector32 to subtract in-place.
+
+        Example:
+            >>> v = Vector32([10, 20, 30]); v -= Vector32([1, 2, 3]); v
+            Vector32([9.0, 18.0, 27.0], dtype=float32)
+        """
+        ...
+    def __imul__(self, other: Union[float, "Vector32"]) -> "Vector32":
+        """In-place element-wise multiplication.
+
+        Args:
+            other: A scalar or Vector32 to multiply in-place.
+
+        Example:
+            >>> v = Vector32([1, 2, 3]); v *= 2.0; v
+            Vector32([2.0, 4.0, 6.0], dtype=float32)
+        """
+        ...
+    def __itruediv__(self, other: Union[float, "Vector32"]) -> "Vector32":
+        """In-place element-wise division.
+
+        Args:
+            other: A scalar or Vector32 to divide by in-place.
+
+        Example:
+            >>> v = Vector32([10, 20, 30]); v /= Vector32([2, 4, 5]); v
+            Vector32([5.0, 5.0, 6.0], dtype=float32)
+        """
+        ...
 
     # ── Named arithmetic ─────────────────────────────────────────────────────
     def add(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
