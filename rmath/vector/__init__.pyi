@@ -1912,98 +1912,643 @@ class ComplexVector:
 
 # ── Functional API (Functional Wrappers) ─────────────────────────────────────
 
-def rand(n: int) -> Vector: ...
-def randn(n: int) -> Vector: ...
-def rand_seeded(n: int, seed: int) -> Vector: ...
-def randn_seeded(n: int, seed: int) -> Vector: ...
+def rand(n: int) -> Vector:
+    """Create a Vector of n uniform random values in [0, 1).
 
-def linspace(start: float, stop: float, num: int) -> Vector: ...
-def arange(start: float, stop: Optional[float] = None, step: float = 1.0) -> Vector: ...
-def range(start: float, stop: Optional[float] = None, step: float = 1.0) -> Vector: ...
-def sum_range(start: float, stop: Optional[float] = None, step: float = 1.0) -> float: ...
+    Args:
+        n: Length of the new vector.
 
-def zeros(n: int) -> Vector: ...
-def ones(n: int) -> Vector: ...
-def full(n: int, val: float) -> Vector: ...
+    Returns:
+        A new Vector of length n with random values.
+    """
+    ...
+def randn(n: int) -> Vector:
+    """Create a Vector of n standard normal random values (Z ~ N(0,1)).
+
+    Args:
+        n: Length of the new vector.
+
+    Returns:
+        A new Vector of length n with normally distributed values.
+    """
+    ...
+def rand_seeded(n: int, seed: int) -> Vector:
+    """Create a reproducible uniform-random Vector using a fixed seed.
+
+    Args:
+        n: Length of the new vector.
+        seed: Random seed for reproducibility.
+
+    Returns:
+        A new Vector of length n with deterministic random values.
+    """
+    ...
+def randn_seeded(n: int, seed: int) -> Vector:
+    """Create a reproducible standard-normal Vector using a fixed seed.
+
+    Args:
+        n: Length of the new vector.
+        seed: Random seed for reproducibility.
+
+    Returns:
+        A new Vector of length n with deterministic normal values.
+    """
+    ...
+
+def linspace(start: float, stop: float, num: int) -> Vector:
+    """Create a Vector with evenly spaced values over a closed interval.
+
+    Args:
+        start: Start of the interval (inclusive).
+        stop: End of the interval (inclusive).
+        num: Number of points to generate.
+
+    Returns:
+        A new Vector of length num.
+
+    Raises:
+        ValueError: If num is less than 2.
+    """
+    ...
+def arange(start: float, stop: Optional[float] = None, step: float = 1.0) -> Vector:
+    """Create a range Vector.
+
+    Args:
+        start: End value (exclusive) if stop is None, else start value.
+        stop: End value (exclusive). If None, start is treated as stop.
+        step: Step size between elements. Defaults to 1.0.
+
+    Returns:
+        A new Vector with evenly spaced values.
+    """
+    ...
+def range(start: float, stop: Optional[float] = None, step: float = 1.0) -> Vector:
+    """Alias for ``arange()``.
+
+    Args:
+        start: End value (exclusive) if stop is None, else start value.
+        stop: End value (exclusive). If None, start is treated as stop.
+        step: Step size between elements. Defaults to 1.0.
+
+    Returns:
+        A new Vector with evenly spaced values.
+    """
+    ...
+def sum_range(start: float, stop: Optional[float] = None, step: float = 1.0) -> float:
+    """Closed-form arithmetic sum of a range in O(1) time without allocation.
+
+    Args:
+        start: Start value (inclusive). If stop is None, treated as end.
+        stop: End value (exclusive). If None, start is treated as end.
+        step: Step size between elements. Defaults to 1.0.
+
+    Returns:
+        The arithmetic sum of range(start, stop, step).
+
+    Example:
+        >>> sum_range(1, 101)  # sum of 1..100
+        5050.0
+    """
+    ...
+
+def zeros(n: int) -> Vector:
+    """Create a zero-filled Vector.
+
+    Args:
+        n: Length of the new vector.
+
+    Returns:
+        A new Vector of length n filled with 0.0.
+    """
+    ...
+def ones(n: int) -> Vector:
+    """Create a ones-filled Vector.
+
+    Args:
+        n: Length of the new vector.
+
+    Returns:
+        A new Vector of length n filled with 1.0.
+    """
+    ...
+def full(n: int, val: float) -> Vector:
+    """Create a Vector filled with a constant value.
+
+    Args:
+        n: Length of the new vector.
+        val: Value to fill every element with.
+
+    Returns:
+        A new Vector of length n filled with val.
+    """
+    ...
 def from_numpy(arr: Any) -> Vector:
-    """Create a Vector directly from a NumPy ndarray without Python iteration."""
+    """Create a Vector directly from a NumPy ndarray without Python iteration.
+
+    Args:
+        arr: A NumPy ndarray with any numeric dtype.
+
+    Returns:
+        A new Vector with the array data (copied).
+    """
     ...
 def sort(v: Vector) -> Vector:
-    """Return a new Vector sorted ascending."""
+    """Return a new Vector sorted in ascending order.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        A new sorted Vector.
+    """
     ...
 def argsort(v: Vector) -> List[int]:
-    """Indices that would sort ``v`` ascending."""
+    """Return the indices that would sort the vector in ascending order.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        A list of indices that would produce ascending order.
+    """
     ...
 def unique(v: Vector, sorted: bool = True) -> Vector:
-    """Distinct values, optionally sorted."""
+    """Return unique elements from the vector.
+
+    Args:
+        v: The input Vector.
+        sorted: If True (default), return sorted unique values.
+
+    Returns:
+        A new Vector of deduplicated values.
+    """
     ...
 def topk(v: Vector, k: int, largest: bool = True) -> Tuple[Vector, List[int]]:
-    """Top-k values and their indices."""
+    """Return the k largest (or smallest) elements and their indices.
+
+    Args:
+        v: The input Vector.
+        k: Number of elements to return.
+        largest: If True (default), return largest; if False, return smallest.
+
+    Returns:
+        A tuple of (values Vector, indices list).
+
+    Raises:
+        ValueError: If k is greater than the vector length.
+    """
     ...
 
-def sin(v: Vector)  -> Vector: ...
-def cos(v: Vector)  -> Vector: ...
-def tan(v: Vector)  -> Vector: ...
-def asin(v: Vector) -> Vector: ...
-def acos(v: Vector) -> Vector: ...
-def atan(v: Vector) -> Vector: ...
-def sinh(v: Vector) -> Vector: ...
-def cosh(v: Vector) -> Vector: ...
-def tanh(v: Vector) -> Vector: ...
-def exp(v: Vector)  -> Vector: ...
-def exp2(v: Vector) -> Vector: ...
-def expm1(v: Vector)-> Vector: ...
-def log(v: Vector)  -> Vector: ...
-def log2(v: Vector) -> Vector: ...
-def log10(v: Vector)-> Vector: ...
-def log1p(v: Vector)-> Vector: ...
-def sqrt(v: Vector) -> Vector: ...
-def cbrt(v: Vector) -> Vector: ...
-def abs(v: Vector)  -> Vector: ...
-def ceil(v: Vector) -> Vector: ...
-def floor(v: Vector)-> Vector: ...
-def round(v: Vector)-> Vector: ...
-def trunc(v: Vector)-> Vector: ...
-def fract(v: Vector)-> Vector: ...
-def signum(v: Vector)->Vector: ...
-def recip(v: Vector)-> Vector: ...
+def sin(v: Vector) -> Vector:
+    """Element-wise sine."""
+    ...
+def cos(v: Vector) -> Vector:
+    """Element-wise cosine."""
+    ...
+def tan(v: Vector) -> Vector:
+    """Element-wise tangent."""
+    ...
+def asin(v: Vector) -> Vector:
+    """Element-wise inverse sine (arcsin)."""
+    ...
+def acos(v: Vector) -> Vector:
+    """Element-wise inverse cosine (arccos)."""
+    ...
+def atan(v: Vector) -> Vector:
+    """Element-wise inverse tangent (arctan)."""
+    ...
+def sinh(v: Vector) -> Vector:
+    """Element-wise hyperbolic sine."""
+    ...
+def cosh(v: Vector) -> Vector:
+    """Element-wise hyperbolic cosine."""
+    ...
+def tanh(v: Vector) -> Vector:
+    """Element-wise hyperbolic tangent."""
+    ...
+def exp(v: Vector) -> Vector:
+    """Element-wise natural exponential: e^x."""
+    ...
+def exp2(v: Vector) -> Vector:
+    """Element-wise base-2 exponential: 2^x."""
+    ...
+def expm1(v: Vector) -> Vector:
+    """Element-wise e^x - 1, accurate for small x."""
+    ...
+def log(v: Vector) -> Vector:
+    """Element-wise natural logarithm (base e)."""
+    ...
+def log2(v: Vector) -> Vector:
+    """Element-wise base-2 logarithm."""
+    ...
+def log10(v: Vector) -> Vector:
+    """Element-wise base-10 logarithm."""
+    ...
+def log1p(v: Vector) -> Vector:
+    """Element-wise ln(1 + x), accurate for small x."""
+    ...
+def sqrt(v: Vector) -> Vector:
+    """Element-wise square root."""
+    ...
+def cbrt(v: Vector) -> Vector:
+    """Element-wise cube root."""
+    ...
+def abs(v: Vector) -> Vector:
+    """Element-wise absolute value."""
+    ...
+def ceil(v: Vector) -> Vector:
+    """Element-wise ceiling (round toward +inf)."""
+    ...
+def floor(v: Vector) -> Vector:
+    """Element-wise floor (round toward -inf)."""
+    ...
+def round(v: Vector) -> Vector:
+    """Element-wise rounding to nearest integer."""
+    ...
+def trunc(v: Vector) -> Vector:
+    """Element-wise truncation toward zero."""
+    ...
+def fract(v: Vector) -> Vector:
+    """Element-wise fractional part: x - floor(x)."""
+    ...
+def signum(v: Vector) -> Vector:
+    """Element-wise signum: -1, 0, or +1."""
+    ...
+def recip(v: Vector) -> Vector:
+    """Element-wise reciprocal: 1/x."""
+    ...
 
-def vsum(v: Vector) -> float: ...
-def prod(v: Vector) -> float: ...
-def mean(v: Vector) -> float: ...
-def variance(v: Vector) -> float: ...
-def pop_variance(v: Vector) -> float: ...
-def std_dev(v: Vector) -> float: ...
-def pop_std_dev(v: Vector) -> float: ...
-def median(v: Vector) -> float: ...
-def percentile(v: Vector, q: float) -> float: ...
-def vmin(v: Vector) -> float: ...
-def vmax(v: Vector) -> float: ...
-def argmin(v: Vector) -> int: ...
-def argmax(v: Vector) -> int: ...
-def norm(v: Vector) -> float: ...
-def norm_l1(v: Vector) -> float: ...
-def norm_inf(v: Vector) -> float: ...
-def norm_lp(v: Vector, p: float) -> float: ...
-def dot(v1: Vector, v2: Vector) -> float: ...
+def vsum(v: Vector) -> float:
+    """Sum all elements using Kahan compensated summation.
 
-def add_scalar(v: Vector, s: float) -> Vector: ...
-def sub_scalar(v: Vector, s: float) -> Vector: ...
-def mul_scalar(v: Vector, s: float) -> Vector: ...
-def div_scalar(v: Vector, s: float) -> Vector: ...
-def pow_scalar(v: Vector, e: float) -> Vector: ...
-def clamp(v: Vector, lo: float, hi: float) -> Vector: ...
+    Args:
+        v: The input Vector.
 
-def add_vec(v1: Vector, v2: Vector) -> Vector: ...
-def sub_vec(v1: Vector, v2: Vector) -> Vector: ...
-def mul_vec(v1: Vector, v2: Vector) -> Vector: ...
-def div_vec(v1: Vector, v2: Vector) -> Vector: ...
+    Returns:
+        The sum of all elements.
+    """
+    ...
+def prod(v: Vector) -> float:
+    """Product of all elements.
 
-def isnan(v: Vector)     -> List[bool]: ...
-def isfinite(v: Vector)  -> List[bool]: ...
-def isinf(v: Vector)     -> List[bool]: ...
-def is_integer(v: Vector)-> List[bool]: ...
-def is_prime(v: Vector)  -> List[bool]: ...
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The product of all elements.
+    """
+    ...
+def mean(v: Vector) -> float:
+    """Arithmetic mean.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The average of all elements.
+
+    Raises:
+        ValueError: If the vector is empty.
+    """
+    ...
+def variance(v: Vector) -> float:
+    """Sample variance (Bessel's correction, n-1 divisor).
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The sample variance.
+    """
+    ...
+def pop_variance(v: Vector) -> float:
+    """Population variance (n divisor).
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The population variance.
+    """
+    ...
+def std_dev(v: Vector) -> float:
+    """Sample standard deviation.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The sample standard deviation.
+    """
+    ...
+def pop_std_dev(v: Vector) -> float:
+    """Population standard deviation.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The population standard deviation.
+    """
+    ...
+def median(v: Vector) -> float:
+    """Median value.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The median. Returns NaN for empty vectors.
+    """
+    ...
+def percentile(v: Vector, q: float) -> float:
+    """Value at the q-th percentile (0-100, linear interpolation).
+
+    Args:
+        v: The input Vector.
+        q: Percentile value between 0 and 100.
+
+    Returns:
+        The interpolated value at the given percentile.
+    """
+    ...
+def vmin(v: Vector) -> float:
+    """Minimum element.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The smallest value.
+    """
+    ...
+def vmax(v: Vector) -> float:
+    """Maximum element.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The largest value.
+    """
+    ...
+def argmin(v: Vector) -> int:
+    """Index of the minimum element.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The index of the smallest value. Returns -1 for empty vectors.
+    """
+    ...
+def argmax(v: Vector) -> int:
+    """Index of the maximum element.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The index of the largest value. Returns -1 for empty vectors.
+    """
+    ...
+def norm(v: Vector) -> float:
+    """Euclidean (L2) norm: sqrt(sum(x^2)).
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The L2 norm.
+    """
+    ...
+def norm_l1(v: Vector) -> float:
+    """Manhattan (L1) norm: sum(|x|).
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The L1 norm.
+    """
+    ...
+def norm_inf(v: Vector) -> float:
+    """Infinity (max) norm: max(|x|).
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        The L-infinity norm.
+    """
+    ...
+def norm_lp(v: Vector, p: float) -> float:
+    """General Lp norm: (sum(|x|^p))^(1/p).
+
+    Args:
+        v: The input Vector.
+        p: The norm order (must be > 0).
+
+    Returns:
+        The Lp norm.
+
+    Raises:
+        ValueError: If p is not positive.
+    """
+    ...
+def dot(v1: Vector, v2: Vector) -> float:
+    """Dot product of two vectors.
+
+    Args:
+        v1: First Vector.
+        v2: Second Vector (same length as v1).
+
+    Returns:
+        The scalar dot product.
+
+    Raises:
+        ValueError: If lengths differ.
+    """
+    ...
+
+def add_scalar(v: Vector, s: float) -> Vector:
+    """Add a scalar to every element.
+
+    Args:
+        v: The input Vector.
+        s: The scalar value to add.
+
+    Returns:
+        A new Vector where each element is v[i] + s.
+    """
+    ...
+def sub_scalar(v: Vector, s: float) -> Vector:
+    """Subtract a scalar from every element.
+
+    Args:
+        v: The input Vector.
+        s: The scalar value to subtract.
+
+    Returns:
+        A new Vector where each element is v[i] - s.
+    """
+    ...
+def mul_scalar(v: Vector, s: float) -> Vector:
+    """Multiply every element by a scalar.
+
+    Args:
+        v: The input Vector.
+        s: The scalar multiplier.
+
+    Returns:
+        A new Vector where each element is v[i] * s.
+    """
+    ...
+def div_scalar(v: Vector, s: float) -> Vector:
+    """Divide every element by a scalar.
+
+    Args:
+        v: The input Vector.
+        s: The scalar divisor.
+
+    Returns:
+        A new Vector where each element is v[i] / s.
+
+    Raises:
+        ZeroDivisionError: If s is zero.
+    """
+    ...
+def pow_scalar(v: Vector, e: float) -> Vector:
+    """Raise every element to a scalar power.
+
+    Args:
+        v: The input Vector.
+        e: The exponent.
+
+    Returns:
+        A new Vector where each element is v[i] ** e.
+    """
+    ...
+def clamp(v: Vector, lo: float, hi: float) -> Vector:
+    """Clamp every element to [lo, hi].
+
+    Args:
+        v: The input Vector.
+        lo: Lower bound.
+        hi: Upper bound.
+
+    Returns:
+        A new Vector with elements clamped.
+    """
+    ...
+
+def add_vec(v1: Vector, v2: Vector) -> Vector:
+    """Element-wise addition of two vectors.
+
+    Args:
+        v1: First Vector.
+        v2: Second Vector (same length as v1).
+
+    Returns:
+        A new Vector where each element is v1[i] + v2[i].
+
+    Raises:
+        ValueError: If lengths differ.
+    """
+    ...
+def sub_vec(v1: Vector, v2: Vector) -> Vector:
+    """Element-wise subtraction of two vectors.
+
+    Args:
+        v1: First Vector.
+        v2: Second Vector (same length as v1).
+
+    Returns:
+        A new Vector where each element is v1[i] - v2[i].
+
+    Raises:
+        ValueError: If lengths differ.
+    """
+    ...
+def mul_vec(v1: Vector, v2: Vector) -> Vector:
+    """Element-wise multiplication of two vectors.
+
+    Args:
+        v1: First Vector.
+        v2: Second Vector (same length as v1).
+
+    Returns:
+        A new Vector where each element is v1[i] * v2[i].
+
+    Raises:
+        ValueError: If lengths differ.
+    """
+    ...
+def div_vec(v1: Vector, v2: Vector) -> Vector:
+    """Element-wise division of two vectors.
+
+    Args:
+        v1: First Vector.
+        v2: Second Vector (same length as v1).
+
+    Returns:
+        A new Vector where each element is v1[i] / v2[i].
+
+    Raises:
+        ValueError: If lengths differ.
+    """
+    ...
+
+def isnan(v: Vector) -> List[bool]:
+    """Element-wise NaN check.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        A list of booleans: True where the element is NaN.
+    """
+    ...
+def isfinite(v: Vector) -> List[bool]:
+    """Element-wise finiteness check (not NaN or inf).
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        A list of booleans: True where the element is finite.
+    """
+    ...
+def isinf(v: Vector) -> List[bool]:
+    """Element-wise infinity check.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        A list of booleans: True where the element is inf or -inf.
+    """
+    ...
+def is_integer(v: Vector) -> List[bool]:
+    """Element-wise check for integer values.
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        A list of booleans: True where the element is an integer (e.g. 3.0).
+    """
+    ...
+def is_prime(v: Vector) -> List[bool]:
+    """Element-wise primality check (elements truncated to integers).
+
+    Args:
+        v: The input Vector.
+
+    Returns:
+        A list of booleans: True where the truncated element is prime.
+    """
+    ...
 
 
 # ── Vector32 (single-precision f32) ──────────────────────────────────────────
