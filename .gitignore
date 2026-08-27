@@ -41,7 +41,13 @@ Thumbs.db
 /scratch/
 /trashee/
 /experiments/
+/comparison_test/
 apply_ui.py
+AGENTS.md
+target.md
+
+# Python build artifacts
+*.egg-info/
 
 # Keep these in Git (important for library visibility)
 !/benchmarks/
