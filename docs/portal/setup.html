@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Development Setup — RMath</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="container">
+      <div class="logo">rmath</div>
+      <nav>
+        <a href="index.html">Home</a>
+        <a href="install.html">Install</a>
+        <a href="quickstart.html">Quickstart</a>
+        <a href="scalar.html">API</a>
+        <a href="architecture.html" class="active">Dev</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="layout container">
+    <aside class="sidebar">
+      <h4>Developer</h4>
+      <a href="architecture.html">Architecture</a>
+      <a href="setup.html" class="active">Setup</a>
+      <a href="testing.html">Testing</a>
+    </aside>
+
+    <main>
+      <h1>Development Setup</h1>
+
+      <h2>Prerequisites</h2>
+      <ul>
+        <li>Python 3.10+</li>
+        <li>Rust (stable)</li>
+        <li>Git</li>
+      </ul>
+
+      <h2>Quick Start</h2>
+<pre><code>git clone https://github.com/Ay-developerweb/rmath.git
+cd rmath
+
+# Create virtual environment
+python -m venv venv
+source venv/bin/activate        # Linux/macOS
+.\venv\Scripts\Activate.ps1     # Windows
+
+# Install build tools
+pip install maturin pytest numpy
+
+# Build extension
+maturin develop --release
+
+# Run tests
+pytest py_test test -q</code></pre>
+
+      <h2>Project Structure</h2>
+<pre><code>rmath/
+├── src/                    # Rust source code
+│   ├── lib.rs              # Module registration
+│   ├── scalar/             # Scalar math
+│   ├── vector/             # 1D parallel engine
+│   ├── array/              # N-dimensional arrays
+│   ├── stats/              # Statistics
+│   ├── linalg/             # Linear algebra
+│   ├── calculus/           # Autodiff, integration
+│   ├── geometry/           # Computational geometry
+│   ├── signal/             # FFT, convolution
+│   ├── nn/                 # Neural network primitives
+│   ├── special/            # Special functions
+│   └── constants/          # Mathematical constants
+├── rmath/                  # Python package (stubs + built .pyd)
+├── py_test/                # Primary test suite (~421 tests)
+├── test/                   # Legacy test suite
+├── benchmarks/             # Performance benchmarks
+├── docs/                   # Documentation
+└── Cargo.toml              # Rust manifest</code></pre>
+
+      <h2>Building</h2>
+<pre><code># Development build (fast, no optimizations)
+maturin develop
+
+# Release build (optimized, slow)
+maturin develop --release
+
+# Check without building
+cargo check
+
+# Lint
+cargo clippy --all-targets</code></pre>
+
+      <h2>Testing</h2>
+<pre><code># Run all tests
+pytest py_test test -q
+
+# Run specific module
+pytest py_test/test_rmath_vector.py -q
+
+# Run with output
+pytest py_test/test_rmath_stats.py -s</code></pre>
+
+      <h2>Code Style</h2>
+      <ul>
+        <li><strong>Rust:</strong> No custom rustfmt config. Follow existing patterns.</li>
+        <li><strong>Python:</strong> Follow existing stub style in <code>rmath/**/*.pyi</code>.</li>
+        <li><strong>PyO3:</strong> Use Bound API only (no GIL-Refs). Return <code>PyResult</code> errors.</li>
+      </ul>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>

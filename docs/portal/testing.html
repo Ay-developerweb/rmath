@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Testing — RMath</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="container">
+      <div class="logo">rmath</div>
+      <nav>
+        <a href="index.html">Home</a>
+        <a href="install.html">Install</a>
+        <a href="quickstart.html">Quickstart</a>
+        <a href="scalar.html">API</a>
+        <a href="architecture.html" class="active">Dev</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="layout container">
+    <aside class="sidebar">
+      <h4>Developer</h4>
+      <a href="architecture.html">Architecture</a>
+      <a href="setup.html">Setup</a>
+      <a href="testing.html" class="active">Testing</a>
+    </aside>
+
+    <main>
+      <h1>Testing</h1>
+
+      <h2>Test Suites</h2>
+      <table>
+        <thead><tr><th>Location</th><th>Count</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code>py_test/</code></td><td>~421 tests</td><td>Primary test suite</td></tr>
+          <tr><td><code>test/</code></td><td>~50 tests</td><td>Legacy tests</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Running Tests</h2>
+<pre><code># All tests
+pytest py_test test -q
+
+# Specific module
+pytest py_test/test_rmath_vector.py -q
+
+# With output
+pytest py_test/test_rmath_stats.py -s
+
+# Stop on first failure
+pytest py_test test -x
+
+# Verbose
+pytest py_test test -v</code></pre>
+
+      <h2>Test Structure</h2>
+      <table>
+        <thead><tr><th>Module</th><th>Test File</th></tr></thead>
+        <tbody>
+          <tr><td><code>rmath.scalar</code></td><td><code>py_test/test_rmath_scalar.py</code></td></tr>
+          <tr><td><code>rmath.vector</code></td><td><code>py_test/test_rmath_vector.py</code></td></tr>
+          <tr><td><code>rmath.array</code></td><td><code>py_test/test_rmath_array.py</code></td></tr>
+          <tr><td><code>rmath.stats</code></td><td><code>py_test/test_rmath_stats.py</code></td></tr>
+          <tr><td><code>rmath.linalg</code></td><td><code>py_test/test_rmath_linalg.py</code></td></tr>
+          <tr><td><code>rmath.special</code></td><td><code>py_test/test_rmath_special.py</code></td></tr>
+          <tr><td><code>rmath.geometry</code></td><td><code>py_test/test_rmath_geometry.py</code></td></tr>
+          <tr><td><code>rmath.signal</code></td><td><code>py_test/test_rmath_signal.py</code></td></tr>
+          <tr><td><code>rmath.nn</code></td><td><code>py_test/test_rmath_nn.py</code></td></tr>
+          <tr><td><code>rmath.calculus</code></td><td><code>py_test/test_rmath_calculus.py</code></td></tr>
+        </tbody>
+      </table>
+
+      <h2>Writing Tests</h2>
+
+      <h3>Numerical tests</h3>
+      <p>Use tolerance comparisons, not exact equality:</p>
+<pre><code>def test_mean():
+    data = [1.0, 2.0, 3.0]
+    assert rs.mean(data) == pytest.approx(2.0)</code></pre>
+
+      <h3>Error tests</h3>
+<pre><code>def test_empty_raises():
+    with pytest.raises(ValueError, match="mean requires at least one element"):
+        rs.mean([])</code></pre>
+
+      <h3>Vector/Array tests</h3>
+      <p>Test both list and Vector/Array inputs:</p>
+<pre><code>def test_mean_vector():
+    data = [1.0, 2.0, 3.0]
+    v = Vector(data)
+    assert rs.mean(v) == pytest.approx(rs.mean(data))</code></pre>
+
+      <h2>CI</h2>
+      <p>GitHub Actions runs on every push/PR:</p>
+      <ol>
+        <li><code>cargo fmt --check</code></li>
+        <li><code>cargo clippy</code></li>
+        <li><code>cargo test</code></li>
+        <li><code>maturin develop --release</code></li>
+        <li><code>pytest py_test test -x -q</code></li>
+      </ol>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
