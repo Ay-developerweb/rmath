@@ -34,8 +34,15 @@ pub fn correlation(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResult<f64> {
 fn correlation_internal(vx: &Vector, vy: &Vector) -> PyResult<f64> {
     vx.with_slice(|sx| vy.with_slice(|sy| {
         let n = sx.len();
-        if n != sy.len() || n < 2 {
-            return Err(pyo3::exceptions::PyValueError::new_err("Size mismatch or n < 2"));
+        if n != sy.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "correlation requires inputs of the same length",
+            ));
+        }
+        if n < 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "correlation requires at least two elements",
+            ));
         }
         let mx = sx.par_iter().sum::<f64>() / n as f64;
         let my = sy.par_iter().sum::<f64>() / n as f64;

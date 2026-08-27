@@ -45,16 +45,20 @@ Examples:
 ")?;
 
     // Descriptive Statistics
+    m.add_function(wrap_pyfunction!(descriptive::sum, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::mean, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::variance, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::std_dev, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::median, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::mode, m)?)?;
+    m.add_function(wrap_pyfunction!(descriptive::geometric_mean, m)?)?;
+    m.add_function(wrap_pyfunction!(descriptive::harmonic_mean, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::describe, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::skewness, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::kurtosis, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::iqr, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::mad, m)?)?;
+    m.add_function(wrap_pyfunction!(descriptive::z_scores, m)?)?;
     
     // Inferential Statistics
     m.add_function(wrap_pyfunction!(inferential::correlation, m)?)?;

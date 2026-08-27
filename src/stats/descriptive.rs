@@ -125,7 +125,11 @@ pub fn describe(data: Bound<'_, PyAny>) -> PyResult<HashMap<String, f64>> {
 #[pyfunction]
 pub fn mean(data: Bound<'_, PyAny>) -> PyResult<f64> {
     dispatch_stats_op!(data, slice, {
-        if slice.is_empty() { return Ok(f64::NAN); }
+        if slice.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "mean requires at least one element",
+            ));
+        }
         Ok(slice.par_iter().sum::<f64>() / slice.len() as f64)
     })
 }
@@ -135,8 +139,17 @@ pub fn mean(data: Bound<'_, PyAny>) -> PyResult<f64> {
 /// Uses Welford's algorithm for numerical stability.
 #[pyfunction]
 pub fn variance(data: Bound<'_, PyAny>) -> PyResult<f64> {
-    let d = describe(data)?;
-    Ok(*d.get("variance").unwrap_or(&0.0))
+    dispatch_stats_op!(data, slice, {
+        if slice.len() < 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "variance requires at least two elements",
+            ));
+        }
+        let n = slice.len() as f64;
+        let m = slice.par_iter().sum::<f64>() / n;
+        let var = slice.par_iter().map(|&x| (x - m).powi(2)).sum::<f64>() / (n - 1.0);
+        Ok(var)
+    })
 }
 
 /// Calculate the sample standard deviation.
@@ -144,8 +157,17 @@ pub fn variance(data: Bound<'_, PyAny>) -> PyResult<f64> {
 /// Uses Welford's algorithm for numerical stability.
 #[pyfunction]
 pub fn std_dev(data: Bound<'_, PyAny>) -> PyResult<f64> {
-    let d = describe(data)?;
-    Ok(*d.get("std").unwrap_or(&0.0))
+    dispatch_stats_op!(data, slice, {
+        if slice.len() < 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "variance requires at least two elements",
+            ));
+        }
+        let n = slice.len() as f64;
+        let m = slice.par_iter().sum::<f64>() / n;
+        let var = slice.par_iter().map(|&x| (x - m).powi(2)).sum::<f64>() / (n - 1.0);
+        Ok(var.sqrt())
+    })
 }
 
 /// Calculate the median of a dataset.
@@ -200,7 +222,16 @@ pub fn median(data: Bound<'_, PyAny>) -> PyResult<f64> {
 #[pyfunction]
 pub fn mode(data: Bound<'_, PyAny>) -> PyResult<f64> {
     dispatch_stats_op!(data, slice, {
-        if slice.is_empty() { return Ok(f64::NAN); }
+        if slice.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "mode requires at least one element",
+            ));
+        }
+        if slice.iter().any(|x| x.is_nan()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "mode does not support NaN",
+            ));
+        }
         
         // (count, first_index)
         let mut counts: HashMap<u64, (usize, usize)> = HashMap::new();
@@ -281,6 +312,98 @@ pub fn kurtosis(data: Bound<'_, PyAny>) -> PyResult<f64> {
 /// Calculate the skewness of a dataset.
 #[pyfunction]
 pub fn skewness(data: Bound<'_, PyAny>) -> PyResult<f64> {
-    let d = describe(data)?;
-    Ok(*d.get("skewness").unwrap_or(&0.0))
+    dispatch_stats_op!(data, slice, {
+        if slice.len() < 3 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "skewness requires at least three elements",
+            ));
+        }
+        let n = slice.len() as f64;
+        let m = slice.par_iter().sum::<f64>() / n;
+        let s = slice.par_iter().map(|&x| (x - m).powi(2)).sum::<f64>();
+        if s == 0.0 { return Ok(0.0); }
+        let std = (s / (n - 1.0)).sqrt();
+        let m3: f64 = slice.par_iter().map(|&x| ((x - m) / std).powi(3)).sum();
+        Ok((n / ((n - 1.0) * (n - 2.0))) * m3)
+    })
+}
+
+// ── sum ─────────────────────────────────────────────────────────────────────
+
+#[pyfunction]
+pub fn sum(data: Bound<'_, PyAny>) -> PyResult<f64> {
+    dispatch_stats_op!(data, slice, {
+        Ok(slice.par_iter().sum::<f64>())
+    })
+}
+
+// ── geometric_mean ──────────────────────────────────────────────────────────
+
+#[pyfunction]
+pub fn geometric_mean(data: Bound<'_, PyAny>) -> PyResult<f64> {
+    dispatch_stats_op!(data, slice, {
+        if slice.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "geometric_mean requires at least one element",
+            ));
+        }
+        if slice.iter().any(|x| x.is_nan()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "geometric_mean does not support NaN",
+            ));
+        }
+        if slice.iter().any(|&x| x <= 0.0) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "geometric_mean requires all values to be positive",
+            ));
+        }
+        let log_sum: f64 = slice.par_iter().map(|x| x.ln()).sum();
+        Ok((log_sum / slice.len() as f64).exp())
+    })
+}
+
+// ── harmonic_mean ───────────────────────────────────────────────────────────
+
+#[pyfunction]
+pub fn harmonic_mean(data: Bound<'_, PyAny>) -> PyResult<f64> {
+    dispatch_stats_op!(data, slice, {
+        if slice.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "harmonic_mean requires at least one element",
+            ));
+        }
+        if slice.iter().any(|x| x.is_nan()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "harmonic_mean does not support NaN",
+            ));
+        }
+        if slice.iter().any(|&x| x == 0.0) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "harmonic_mean requires all values to be non-zero",
+            ));
+        }
+        let recip_sum: f64 = slice.par_iter().map(|x| 1.0 / x).sum();
+        Ok(slice.len() as f64 / recip_sum)
+    })
+}
+
+// ── z_scores ────────────────────────────────────────────────────────────────
+
+#[pyfunction]
+pub fn z_scores(data: Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
+    dispatch_stats_op!(data, slice, {
+        if slice.len() < 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "z_scores requires at least two elements",
+            ));
+        }
+        let n = slice.len() as f64;
+        let m = slice.par_iter().sum::<f64>() / n;
+        let var = slice.par_iter().map(|&x| (x - m).powi(2)).sum::<f64>() / (n - 1.0);
+        let std = var.sqrt();
+        if std == 0.0 {
+            return Ok(slice.iter().map(|_| 0.0).collect());
+        }
+        Ok(slice.iter().map(|&x| (x - m) / std).collect())
+    })
 }
