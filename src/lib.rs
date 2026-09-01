@@ -109,6 +109,8 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Root-level class aliases
     m.add_class::<scalar::Scalar>()?;
     m.add_class::<vector::Vector>()?;
+    m.add_class::<vector::VectorInt>()?;
+    m.add("IntVector", m.getattr("VectorInt")?)?;
     m.add_class::<array::Array>()?;
     m.add_class::<array::autograd::Tensor>()?;
     m.add_class::<array::lazy::LazyArray>()?;

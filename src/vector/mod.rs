@@ -3,9 +3,12 @@ pub mod ops;
 pub mod complex;
 pub mod kernels;
 pub mod vector32;
+pub mod vector_int;
 
 pub use core::{Vector, VectorIter};
 pub use vector32::Vector32;
+pub use vector_int::VectorInt;
+pub use vector_int::VectorIntIter;
 // pub(crate) use ops::{vector_rand, vector_randn, vector_rand_seeded};
 
 use pyo3::prelude::*;
@@ -13,7 +16,7 @@ use pyo3::prelude::*;
 /// Register the entire vector subsystem into a Python submodule.
 ///
 /// Exposes:
-///   Classes  : Vector, VectorIter, Vector32, Float32Vector
+///   Classes  : Vector, VectorIter, Vector32, Float32Vector, VectorInt, IntVector
 ///   Constructors: zeros, ones, full, arange, linspace, rand, randn,
 ///                 rand_seeded, randn_seeded, sum_range
 ///   Math fns : sin, cos, tan, asin, acos, atan, sinh, cosh, tanh,
@@ -60,6 +63,9 @@ Usage:
     m.add_class::<VectorIter>()?;
     m.add_class::<vector32::Vector32>()?;
     m.add("Float32Vector", m.getattr("Vector32")?)?;
+    m.add_class::<vector_int::VectorInt>()?;
+    m.add_class::<vector_int::VectorIntIter>()?;
+    m.add("IntVector", m.getattr("VectorInt")?)?;
     m.add_class::<complex::ComplexVector>()?;
 
     // --- Constructors ---

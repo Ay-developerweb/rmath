@@ -15,3 +15,5 @@ for name in dir(_vector):
 from .._rmath import Vector
 Vector32 = _vector.Vector32
 Float32Vector = _vector.Float32Vector
+VectorInt = _vector.VectorInt
+IntVector = _vector.VectorInt

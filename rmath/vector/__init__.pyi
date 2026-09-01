@@ -2185,6 +2185,371 @@ class VectorIter:
         """
         ...
 
+class VectorInt:
+    """High-performance 64-bit signed integer vector with tiered inline/heap storage."""
+
+    def __init__(self, data: Any = None) -> None:
+        """Create a VectorInt from a list, sequence, or another vector.
+
+        Args:
+            data: Initial data (list of ints, VectorInt, etc.). Empty if None.
+
+        Example:
+            >>> VectorInt([1, 2, 3])
+            VectorInt([1, 2, 3], dtype=int64)
+        """
+        ...
+
+    @property
+    def dtype(self) -> str:
+        """Data type string (``'int64'``)."""
+        ...
+    @property
+    def shape(self) -> List[int]:
+        """Shape of the vector as a list."""
+        ...
+    @property
+    def size(self) -> int:
+        """Number of elements."""
+        ...
+    @property
+    def ndim(self) -> int:
+        """Number of dimensions (always 1)."""
+        ...
+
+    @staticmethod
+    def zeros(n: int) -> "VectorInt":
+        """Create a zero-filled VectorInt.
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new VectorInt of length n filled with 0.
+        """
+        ...
+
+    @staticmethod
+    def ones(n: int) -> "VectorInt":
+        """Create a ones-filled VectorInt.
+
+        Args:
+            n: Length of the new vector.
+
+        Returns:
+            A new VectorInt of length n filled with 1.
+        """
+        ...
+
+    @staticmethod
+    def full(n: int, val: int) -> "VectorInt":
+        """Create a VectorInt filled with a constant value.
+
+        Args:
+            n: Length of the new vector.
+            val: Value to fill every element with.
+
+        Returns:
+            A new VectorInt of length n filled with val.
+        """
+        ...
+
+    @staticmethod
+    def range(start: Any, stop: Any = None, step: Any = None) -> "VectorInt":
+        """Create a range VectorInt.
+
+        Args:
+            start: End value (exclusive) if stop is None, else start value.
+            stop: End value (exclusive). If None, start is treated as stop.
+            step: Step size. Defaults to 1.
+
+        Returns:
+            A new VectorInt with evenly spaced values.
+        """
+        ...
+
+    @staticmethod
+    def arange(start: Any, stop: Any = None, step: Any = None) -> "VectorInt":
+        """Alias for ``range()``.
+
+        Args:
+            start: End value (exclusive) if stop is None, else start value.
+            stop: End value (exclusive). If None, start is treated as stop.
+            step: Step size. Defaults to 1.
+
+        Returns:
+            A new VectorInt with evenly spaced values.
+        """
+        ...
+
+    def to_f64(self) -> Vector:
+        """Convert to float64 Vector.
+
+        Returns:
+            A new Vector with f64 values.
+        """
+        ...
+
+    def to_f32(self) -> Vector32:
+        """Convert to float32 Vector32.
+
+        Returns:
+            A new Vector32 with f32 values.
+        """
+        ...
+
+    def astype(self, dtype: str) -> Any:
+        """Cast to a different dtype.
+
+        Args:
+            dtype: ``'int64'``, ``'float64'``, or ``'float32'``.
+
+        Returns:
+            A new vector of the requested type.
+        """
+        ...
+
+    def __len__(self) -> int: ...
+    def __repr__(self) -> str: ...
+    def __str__(self) -> str: ...
+    def __getitem__(self, key: Any) -> Any: ...
+    def __add__(self, other: Any) -> Any: ...
+    def __radd__(self, other: Any) -> Any: ...
+    def __sub__(self, other: Any) -> Any: ...
+    def __rsub__(self, other: Any) -> Any: ...
+    def __mul__(self, other: Any) -> Any: ...
+    def __rmul__(self, other: Any) -> Any: ...
+    def __truediv__(self, other: Any) -> Any: ...
+    def __rtruediv__(self, other: Any) -> Any: ...
+    def __floordiv__(self, other: Any) -> Any: ...
+    def __rfloordiv__(self, other: Any) -> Any: ...
+    def __mod__(self, other: Any) -> Any: ...
+    def __rmod__(self, other: Any) -> Any: ...
+    def __pow__(self, other: Any, modulus: Any = None) -> Any: ...
+    def __neg__(self) -> "VectorInt": ...
+    def __pos__(self) -> "VectorInt": ...
+    def __abs__(self) -> "VectorInt": ...
+    def __and__(self, other: Any) -> Any: ...
+    def __or__(self, other: Any) -> Any: ...
+    def __xor__(self, other: Any) -> Any: ...
+    def __lshift__(self, other: Any) -> Any: ...
+    def __rshift__(self, other: Any) -> Any: ...
+    def __invert__(self) -> "VectorInt": ...
+
+    def add(self, other: Any) -> Any:
+        """Element-wise addition."""
+        ...
+    def sub(self, other: Any) -> Any:
+        """Element-wise subtraction."""
+        ...
+    def mul(self, other: Any) -> Any:
+        """Element-wise multiplication."""
+        ...
+    def div(self, other: Any) -> Any:
+        """True division (returns float Vector)."""
+        ...
+    def floordiv(self, other: Any) -> Any:
+        """Floor division (returns VectorInt)."""
+        ...
+    def modulo(self, other: Any) -> Any:
+        """Modulo operation."""
+        ...
+
+    def add_(self, other: Any) -> "VectorInt":
+        """In-place addition."""
+        ...
+    def sub_(self, other: Any) -> "VectorInt":
+        """In-place subtraction."""
+        ...
+    def mul_(self, other: Any) -> "VectorInt":
+        """In-place multiplication."""
+        ...
+    def div_(self, other: Any) -> "VectorInt":
+        """In-place floor division."""
+        ...
+
+    def sum(self) -> int:
+        """Sum of all elements."""
+        ...
+    def prod(self) -> int:
+        """Product of all elements."""
+        ...
+    def min(self) -> int:
+        """Minimum element."""
+        ...
+    def max(self) -> int:
+        """Maximum element."""
+        ...
+    def argmin(self) -> int:
+        """Index of the minimum element."""
+        ...
+    def argmax(self) -> int:
+        """Index of the maximum element."""
+        ...
+
+    def sort(self) -> "VectorInt":
+        """Return a new sorted VectorInt."""
+        ...
+    def sort_desc(self) -> "VectorInt":
+        """Return a new reverse-sorted VectorInt."""
+        ...
+    def argsort(self) -> List[int]:
+        """Return the indices that would sort this vector."""
+        ...
+    def reverse(self) -> "VectorInt":
+        """Return a new reversed VectorInt."""
+        ...
+
+    def any(self) -> bool:
+        """True if any element is non-zero."""
+        ...
+    def all(self) -> bool:
+        """True if all elements are non-zero."""
+        ...
+    def is_zero(self) -> List[bool]:
+        """Element-wise zero check."""
+        ...
+    def is_positive(self) -> List[bool]:
+        """Element-wise positive check."""
+        ...
+    def is_negative(self) -> List[bool]:
+        """Element-wise negative check."""
+        ...
+
+    def map(self, f: Any) -> "VectorInt":
+        """Apply a Python callable elementwise."""
+        ...
+    def zip_map(self, other: "VectorInt", f: Any) -> "VectorInt":
+        """Pairwise binary map."""
+        ...
+    def cumulative_sum(self) -> "VectorInt":
+        """Cumulative sum."""
+        ...
+    def cumulative_product(self) -> "VectorInt":
+        """Cumulative product."""
+        ...
+
+    def cumsum(self) -> "VectorInt":
+        """Cumulative sum (alias)."""
+        ...
+    def cumprod(self) -> "VectorInt":
+        """Cumulative product (alias)."""
+        ...
+
+    def diff(self, n: int = 1) -> "VectorInt":
+        """Compute the n-th discrete difference.
+
+        Args:
+            n: Number of times to apply differencing.
+
+        Returns:
+            A new VectorInt with the differences.
+        """
+        ...
+
+    def dot(self, other: "VectorInt") -> int:
+        """Integer dot product.
+
+        Args:
+            other: Another VectorInt of the same length.
+
+        Returns:
+            The sum of element-wise products.
+        """
+        ...
+
+    def head(self, n: int) -> "VectorInt":
+        """Return the first n elements.
+
+        Args:
+            n: Number of elements from the start.
+
+        Returns:
+            A new VectorInt of the first n elements.
+        """
+        ...
+
+    def tail(self, n: int) -> "VectorInt":
+        """Return the last n elements.
+
+        Args:
+            n: Number of elements from the end.
+
+        Returns:
+            A new VectorInt of the last n elements.
+        """
+        ...
+
+    def unique(self) -> "VectorInt":
+        """Return sorted unique values."""
+        ...
+
+    def topk(self, k: int) -> Tuple["VectorInt", List[int]]:
+        """Return the top-k largest values and their indices.
+
+        Args:
+            k: Number of elements to return.
+
+        Returns:
+            A tuple (values VectorInt, indices list).
+        """
+        ...
+
+    def eq_mask(self, val: int) -> List[bool]:
+        """Element-wise equality mask."""
+        ...
+    def gt_mask(self, val: int) -> List[bool]:
+        """Element-wise greater-than mask."""
+        ...
+    def lt_mask(self, val: int) -> List[bool]:
+        """Element-wise less-than mask."""
+        ...
+
+    def filter_gt(self, val: int) -> "VectorInt":
+        """Return elements greater than val."""
+        ...
+    def filter_lt(self, val: int) -> "VectorInt":
+        """Return elements less than val."""
+        ...
+    def filter_by_mask(self, mask: List[bool]) -> "VectorInt":
+        """Return elements where mask is True."""
+        ...
+    def where_(self, mask: List[bool], other: "VectorInt") -> "VectorInt":
+        """Element-wise conditional: self where mask, else other."""
+        ...
+
+    def is_prime(self) -> List[bool]:
+        """Element-wise primality check."""
+        ...
+    def is_integer(self) -> List[bool]:
+        """Always True for integer vectors."""
+        ...
+    def isfinite(self) -> List[bool]:
+        """Always True for integer vectors."""
+        ...
+    def isinf(self) -> List[bool]:
+        """Always False for integer vectors."""
+        ...
+    def isnan(self) -> List[bool]:
+        """Always False for integer vectors."""
+        ...
+
+    def __iter__(self) -> Any: ...
+    def __contains__(self, val: int) -> bool: ...
+    def __setitem__(self, key: Any, val: Any) -> None: ...
+    def __array__(self, dtype: Any = None, copy: Any = None) -> Any: ...
+    def to_numpy(self) -> Any: ...
+
+    def copy(self) -> "VectorInt":
+        """Return a copy of this vector."""
+        ...
+    def to_list(self) -> List[int]:
+        """Convert to a Python list of ints."""
+        ...
+    def tolist(self) -> List[int]:
+        """Alias for ``to_list()``."""
+        ...
+
 class ComplexVector:
     """A high-performance container for complex-valued signals (f64 + i*f64).
     
@@ -2318,28 +2683,32 @@ def linspace(start: float, stop: float, num: int) -> Vector:
         ValueError: If num is less than 2.
     """
     ...
-def arange(start: float, stop: Optional[float] = None, step: float = 1.0) -> Vector:
-    """Create a range Vector.
+def arange(start: Any, stop: Any = None, step: Any = None) -> Union[VectorInt, Vector]:
+    """Create a range Vector or VectorInt with auto-dtype detection.
+
+    If all arguments are integers, returns VectorInt. If any is float, returns Vector.
 
     Args:
         start: End value (exclusive) if stop is None, else start value.
         stop: End value (exclusive). If None, start is treated as stop.
-        step: Step size between elements. Defaults to 1.0.
+        step: Step size between elements. Defaults to 1.
 
     Returns:
-        A new Vector with evenly spaced values.
+        A new VectorInt or Vector with evenly spaced values.
     """
     ...
-def range(start: float, stop: Optional[float] = None, step: float = 1.0) -> Vector:
-    """Alias for ``arange()``.
+def range(start: Any, stop: Any = None, step: Any = None) -> Union[VectorInt, Vector]:
+    """Alias for ``arange()`` with auto-dtype detection.
+
+    If all arguments are integers, returns VectorInt. If any is float, returns Vector.
 
     Args:
         start: End value (exclusive) if stop is None, else start value.
         stop: End value (exclusive). If None, start is treated as stop.
-        step: Step size between elements. Defaults to 1.0.
+        step: Step size between elements. Defaults to 1.
 
     Returns:
-        A new Vector with evenly spaced values.
+        A new VectorInt or Vector with evenly spaced values.
     """
     ...
 def sum_range(start: float, stop: Optional[float] = None, step: float = 1.0) -> float:
@@ -2359,35 +2728,39 @@ def sum_range(start: float, stop: Optional[float] = None, step: float = 1.0) -> 
     """
     ...
 
-def zeros(n: int) -> Vector:
-    """Create a zero-filled Vector.
+def zeros(n: int, dtype: Optional[str] = None) -> Union[VectorInt, Vector]:
+    """Create a zero-filled Vector or VectorInt.
 
     Args:
         n: Length of the new vector.
+        dtype: If ``"int64"`` or ``"int"``, returns VectorInt. Default (None) returns Vector.
 
     Returns:
-        A new Vector of length n filled with 0.0.
+        A new Vector or VectorInt of length n filled with zeros.
     """
     ...
-def ones(n: int) -> Vector:
-    """Create a ones-filled Vector.
+def ones(n: int, dtype: Optional[str] = None) -> Union[VectorInt, Vector]:
+    """Create a ones-filled Vector or VectorInt.
 
     Args:
         n: Length of the new vector.
+        dtype: If ``"int64"`` or ``"int"``, returns VectorInt. Default (None) returns Vector.
 
     Returns:
-        A new Vector of length n filled with 1.0.
+        A new Vector or VectorInt of length n filled with ones.
     """
     ...
-def full(n: int, val: float) -> Vector:
-    """Create a Vector filled with a constant value.
+def full(n: int, val: Any) -> Union[VectorInt, Vector]:
+    """Create a Vector or VectorInt filled with a constant value.
+
+    If val is an integer, returns VectorInt. If val is a float, returns Vector.
 
     Args:
         n: Length of the new vector.
         val: Value to fill every element with.
 
     Returns:
-        A new Vector of length n filled with val.
+        A new Vector or VectorInt of length n filled with val.
     """
     ...
 def from_numpy(arr: Any) -> Vector:
@@ -4528,11 +4901,13 @@ class Vector32:
 
 #: Alias: ``Float32Vector`` is the same class as ``Vector32``.
 Float32Vector = Vector32
+IntVector = VectorInt
 
 __all__ = [
     "Vector",
     "Vector32",
     "Float32Vector",
+    "VectorInt",
     "VectorIter",
     "ComplexVector",
     # functional wrappers

@@ -1,9 +1,11 @@
 use super::core::Vector;
+use super::vector_int::VectorInt;
 use ::rand::prelude::*;
 use ::rand::rngs::StdRng;
 use ::rand::SeedableRng;
 use ::rand_distr::{Distribution, StandardNormal};
 use pyo3::prelude::*;
+use pyo3::types::PyList;
 use rayon::prelude::*;
 
 // ---------------------------------------------------------------------------
@@ -83,20 +85,67 @@ pub fn vector_rand_seeded(n: usize, seed: u64) -> Vector {
 ///     >>> arange(1, 5)
 ///     Vector([1.0, 2.0, 3.0, 4.0])
 #[pyfunction]
-#[pyo3(signature = (start, stop = None, step = 1.0))]
-pub fn arange(start: f64, stop: Option<f64>, step: f64) -> PyResult<Vector> {
-    if step == 0.0 {
-        return Err(pyo3::exceptions::PyValueError::new_err(
-            "step cannot be zero",
-        ));
-    }
-    Ok(Vector::arange(start, stop, step))
+#[pyo3(signature = (start, stop = None, step = None))]
+pub fn arange(
+    start: &Bound<'_, PyAny>,
+    stop: Option<&Bound<'_, PyAny>>,
+    step: Option<&Bound<'_, PyAny>>,
+) -> PyResult<PyObject> {
+    vector_range(start, stop, step)
 }
 
 #[pyfunction(name = "range")]
-#[pyo3(signature = (start, stop = None, step = 1.0))]
-pub fn vector_range(start: f64, stop: Option<f64>, step: f64) -> PyResult<Vector> {
-    arange(start, stop, step)
+#[pyo3(signature = (start, stop = None, step = None))]
+pub fn vector_range(
+    start: &Bound<'_, PyAny>,
+    stop: Option<&Bound<'_, PyAny>>,
+    step: Option<&Bound<'_, PyAny>>,
+) -> PyResult<PyObject> {
+    Python::with_gil(|py| {
+        // Detect if all arguments are integers
+        let all_int = start.extract::<i64>().is_ok()
+            && stop.as_ref().map_or(true, |s| s.extract::<i64>().is_ok())
+            && step.as_ref().map_or(true, |s| s.extract::<i64>().is_ok());
+
+        if all_int {
+            let s = start.extract::<i64>()?;
+            let e = match &stop {
+                Some(x) => x.extract::<i64>()?,
+                None => 0,
+            };
+            let st = match &step {
+                Some(x) => x.extract::<i64>()?,
+                None => 1,
+            };
+            if st == 0 {
+                return Err(pyo3::exceptions::PyValueError::new_err("step cannot be zero"));
+            }
+            let (start_val, stop_val) = if stop.is_some() { (s, e) } else { (0, s) };
+            let mut out = Vec::new();
+            let mut cur = start_val;
+            if st > 0 {
+                while cur < stop_val { out.push(cur); cur += st; }
+            } else {
+                while cur > stop_val { out.push(cur); cur += st; }
+            }
+            Ok(VectorInt::new(out).into_py(py))
+        } else {
+            let s = start.extract::<f64>()?;
+            let e = match &stop {
+                Some(x) => x.extract::<f64>()?,
+                None => 0.0,
+            };
+            let st = match &step {
+                Some(x) => x.extract::<f64>()?,
+                None => 1.0,
+            };
+            if st == 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err("step cannot be zero"));
+            }
+            let (start_val, stop_val) = if stop.is_some() { (s, e) } else { (0.0, s) };
+            Ok(Vector::arange(start_val, Some(stop_val), st).into_py(py))
+        }
+    })
 }
 
 /// Create a Vector directly from a NumPy ndarray without Python iteration.
@@ -121,25 +170,49 @@ pub fn linspace(start: f64, stop: f64, num: usize) -> Vector {
 /// Create a new Vector of length `n` filled with zeros.
 ///
 /// Optimized for zero-allocation when `n <= 32`.
+/// If dtype="int64", returns a VectorInt instead.
 #[pyfunction]
-pub fn zeros(n: usize) -> Vector {
-    Vector::zeros_internal(n)
+#[pyo3(signature = (n, dtype = None))]
+pub fn zeros(n: usize, dtype: Option<&str>) -> PyObject {
+    Python::with_gil(|py| {
+        match dtype {
+            Some("int64") | Some("int") | Some("i64") => VectorInt::zeros_internal(n).into_py(py),
+            _ => Vector::zeros_internal(n).into_py(py),
+        }
+    })
 }
 
 /// Create a new Vector of length `n` filled with ones.
 ///
 /// Optimized for zero-allocation when `n <= 32`.
+/// If dtype="int64", returns a VectorInt instead.
 #[pyfunction]
-pub fn ones(n: usize) -> Vector {
-    Vector::ones_internal(n)
+#[pyo3(signature = (n, dtype = None))]
+pub fn ones(n: usize, dtype: Option<&str>) -> PyObject {
+    Python::with_gil(|py| {
+        match dtype {
+            Some("int64") | Some("int") | Some("i64") => VectorInt::ones_internal(n).into_py(py),
+            _ => Vector::ones_internal(n).into_py(py),
+        }
+    })
 }
 
 /// Create a new Vector of length `n` filled with a specific value.
 ///
 /// Optimized for zero-allocation when `n <= 32`.
+/// If val is an integer, returns VectorInt; if float, returns Vector.
 #[pyfunction]
-pub fn full(n: usize, val: f64) -> Vector {
-    Vector::full_internal(n, val)
+#[pyo3(signature = (n, val))]
+pub fn full(n: usize, val: &Bound<'_, PyAny>) -> PyObject {
+    Python::with_gil(|py| {
+        if let Ok(i) = val.extract::<i64>() {
+            VectorInt::full_internal(n, i).into_py(py)
+        } else if let Ok(f) = val.extract::<f64>() {
+            Vector::full_internal(n, f).into_py(py)
+        } else {
+            Vector::full_internal(n, 0.0).into_py(py)
+        }
+    })
 }
 
 #[pyfunction]
