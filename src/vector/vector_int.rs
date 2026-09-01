@@ -1202,6 +1202,36 @@ impl VectorInt {
     pub fn cumsum(&self) -> VectorInt { self.cumulative_sum() }
     pub fn cumprod(&self) -> VectorInt { self.cumulative_product() }
 
+    // ── Math / Trig (promote to Vector f64) ────────────────────────────────
+
+    pub fn sin(&self) -> Vector { self.to_f64().sin() }
+    pub fn cos(&self) -> Vector { self.to_f64().cos() }
+    pub fn tan(&self) -> Vector { self.to_f64().tan() }
+    pub fn asin(&self) -> Vector { self.to_f64().asin() }
+    pub fn acos(&self) -> Vector { self.to_f64().acos() }
+    pub fn atan(&self) -> Vector { self.to_f64().atan() }
+    pub fn sinh(&self) -> Vector { self.to_f64().sinh() }
+    pub fn cosh(&self) -> Vector { self.to_f64().cosh() }
+    pub fn tanh(&self) -> Vector { self.to_f64().tanh() }
+    pub fn exp(&self) -> Vector { self.to_f64().exp() }
+    pub fn exp2(&self) -> Vector { self.to_f64().exp2() }
+    pub fn expm1(&self) -> Vector { self.to_f64().expm1() }
+    pub fn log(&self) -> Vector { self.to_f64().log() }
+    pub fn log2(&self) -> Vector { self.to_f64().log2() }
+    pub fn log10(&self) -> Vector { self.to_f64().log10() }
+    pub fn log1p(&self) -> Vector { self.to_f64().log1p() }
+    pub fn sqrt(&self) -> Vector { self.to_f64().sqrt() }
+    pub fn cbrt(&self) -> Vector { self.to_f64().cbrt() }
+    pub fn abs(&self) -> Vector { self.to_f64().abs() }
+    pub fn ceil(&self) -> Vector { self.to_f64().ceil() }
+    pub fn floor(&self) -> Vector { self.to_f64().floor() }
+    pub fn round(&self) -> Vector { self.to_f64().round() }
+    pub fn trunc(&self) -> Vector { self.to_f64().trunc() }
+    pub fn fract(&self) -> Vector { self.to_f64().fract() }
+    pub fn signum(&self) -> Vector { self.to_f64().signum() }
+    pub fn recip(&self) -> Vector { self.to_f64().recip() }
+    pub fn sigmoid(&self) -> Vector { self.to_f64().sigmoid() }
+
     // ── Iteration (proper) ──────────────────────────────────────────────────
 
     pub fn __iter__(slf: PyRef<'_, Self>) -> VectorIntIter {

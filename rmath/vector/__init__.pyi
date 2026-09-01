@@ -2534,6 +2534,225 @@ class VectorInt:
         """Always False for integer vectors."""
         ...
 
+    # ── Math / Trig (promote to Vector f64) ─────────────────────────────────
+
+    def sin(self) -> "Vector":
+        """Element-wise sine. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1, 2]).sin()
+            Vector([0.0, 0.8414709848078965, 0.9092974268256817], dtype=float64)
+        """
+        ...
+    def cos(self) -> "Vector":
+        """Element-wise cosine. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1, 2]).cos()
+            Vector([1.0, 0.5403023058681399, -0.4161468365471424], dtype=float64)
+        """
+        ...
+    def tan(self) -> "Vector":
+        """Element-wise tangent. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1]).tan()
+            Vector([0.0, 1.5574077246549023], dtype=float64)
+        """
+        ...
+    def asin(self) -> "Vector":
+        """Element-wise inverse sine. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1]).asin()
+            Vector([0.0, 1.5707963267948966], dtype=float64)
+        """
+        ...
+    def acos(self) -> "Vector":
+        """Element-wise inverse cosine. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1]).acos()
+            Vector([0.0], dtype=float64)
+        """
+        ...
+    def atan(self) -> "Vector":
+        """Element-wise inverse tangent. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1]).atan()
+            Vector([0.0, 0.7853981633974483], dtype=float64)
+        """
+        ...
+    def sinh(self) -> "Vector":
+        """Element-wise hyperbolic sine. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1]).sinh()
+            Vector([0.0, 1.1752011936438014], dtype=float64)
+        """
+        ...
+    def cosh(self) -> "Vector":
+        """Element-wise hyperbolic cosine. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1]).cosh()
+            Vector([1.0, 1.5430806348152437], dtype=float64)
+        """
+        ...
+    def tanh(self) -> "Vector":
+        """Element-wise hyperbolic tangent. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1]).tanh()
+            Vector([0.0, 0.7615941559557649], dtype=float64)
+        """
+        ...
+    def exp(self) -> "Vector":
+        """Element-wise natural exponential e^x. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1, 2]).exp()
+            Vector([1.0, 2.7182818284589283, 7.38905609893065], dtype=float64)
+        """
+        ...
+    def exp2(self) -> "Vector":
+        """Element-wise base-2 exponential 2^x. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1, 2]).exp2()
+            Vector([1.0, 2.0, 4.0], dtype=float64)
+        """
+        ...
+    def expm1(self) -> "Vector":
+        """Element-wise e^x - 1 (accurate near x=0). Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1]).expm1()
+            Vector([0.0, 1.7182818284590453], dtype=float64)
+        """
+        ...
+    def log(self) -> "Vector":
+        """Element-wise natural logarithm ln(x). Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 2, 3]).log()
+            Vector([0.0, 0.6931471805599453, 1.0986122886681098], dtype=float64)
+        """
+        ...
+    def log2(self) -> "Vector":
+        """Element-wise base-2 logarithm. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 2, 4]).log2()
+            Vector([0.0, 1.0, 2.0], dtype=float64)
+        """
+        ...
+    def log10(self) -> "Vector":
+        """Element-wise base-10 logarithm. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 10, 100]).log10()
+            Vector([0.0, 1.0, 2.0], dtype=float64)
+        """
+        ...
+    def log1p(self) -> "Vector":
+        """Element-wise ln(1 + x) (accurate near x=0). Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1]).log1p()
+            Vector([0.0, 0.6931471805599453], dtype=float64)
+        """
+        ...
+    def sqrt(self) -> "Vector":
+        """Element-wise square root. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0, 1, 4, 9]).sqrt()
+            Vector([0.0, 1.0, 2.0, 3.0], dtype=float64)
+        """
+        ...
+    def cbrt(self) -> "Vector":
+        """Element-wise cube root. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 8, 27]).cbrt()
+            Vector([1.0, 2.0, 3.0], dtype=float64)
+        """
+        ...
+    def abs(self) -> "Vector":
+        """Element-wise absolute value. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([-3, -1, 0, 2]).abs()
+            Vector([3.0, 1.0, 0.0, 2.0], dtype=float64)
+        """
+        ...
+    def ceil(self) -> "Vector":
+        """Element-wise ceiling. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 2]).ceil()
+            Vector([1.0, 2.0], dtype=float64)
+        """
+        ...
+    def floor(self) -> "Vector":
+        """Element-wise floor. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 2]).floor()
+            Vector([1.0, 2.0], dtype=float64)
+        """
+        ...
+    def round(self) -> "Vector":
+        """Element-wise rounding. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 2]).round()
+            Vector([1.0, 2.0], dtype=float64)
+        """
+        ...
+    def trunc(self) -> "Vector":
+        """Element-wise truncation toward zero. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 2]).trunc()
+            Vector([1.0, 2.0], dtype=float64)
+        """
+        ...
+    def fract(self) -> "Vector":
+        """Element-wise fractional part. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 2]).fract()
+            Vector([0.0, 0.0], dtype=float64)
+        """
+        ...
+    def signum(self) -> "Vector":
+        """Element-wise signum (-1, 0, or +1). Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([-5, 0, 5]).signum()
+            Vector([-1.0, 0.0, 1.0], dtype=float64)
+        """
+        ...
+    def recip(self) -> "Vector":
+        """Element-wise reciprocal 1/x. Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([1, 2, 4]).recip()
+            Vector([1.0, 0.5, 0.25], dtype=float64)
+        """
+        ...
+    def sigmoid(self) -> "Vector":
+        """Element-wise sigmoid 1/(1+e^-x). Returns Vector (f64).
+
+        Example:
+            >>> VectorInt([0]).sigmoid()
+            Vector([0.5], dtype=float64)
+        """
+        ...
+
     def __iter__(self) -> Any: ...
     def __contains__(self, val: int) -> bool: ...
     def __setitem__(self, key: Any, val: Any) -> None: ...
