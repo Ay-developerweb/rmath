@@ -2213,28 +2213,187 @@ class Tensor:
         """
         ...
 
-    def __repr__(self) -> str: ...
-    def __getitem__(self, key: Any) -> Any: ...
-    def __add__(self, other: Any) -> "Tensor": ...
-    def __radd__(self, other: Any) -> "Tensor": ...
-    def __sub__(self, other: Any) -> "Tensor": ...
-    def __rsub__(self, other: Any) -> "Tensor": ...
-    def __mul__(self, other: Any) -> "Tensor": ...
-    def __rmul__(self, other: Any) -> "Tensor": ...
-    def __truediv__(self, other: Any) -> "Tensor": ...
-    def __rtruediv__(self, other: Any) -> "Tensor": ...
-    def __matmul__(self, other: Any) -> "Tensor": ...
-    def __rmatmul__(self, other: Any) -> "Tensor": ...
-    def matmul(self, other: Any) -> "Tensor": ...
-    def add(self, other: Any) -> "Tensor": ...
-    def sub(self, other: Any) -> "Tensor": ...
-    def mul(self, other: Any) -> "Tensor": ...
-    def div(self, other: Any) -> "Tensor": ...
-    def add_(self, other: Any) -> "Tensor": ...
-    def sub_(self, other: Any) -> "Tensor": ...
-    def mul_(self, other: Any) -> "Tensor": ...
-    def div_(self, other: Any) -> "Tensor": ...
-    def __neg__(self) -> "Tensor": ...
+    def item(self) -> float:
+        """Return the scalar value of a single-element Tensor.
+
+        Returns:
+            The scalar float value.
+
+        Raises:
+            ValueError: If the Tensor has more than one element.
+
+        Example:
+            >>> Tensor([42.0]).item()
+            42.0
+        """
+        ...
+
+    def __float__(self) -> float:
+        """Convert a single-element Tensor to a Python float.
+
+        Returns:
+            The scalar value as a float.
+
+        Example:
+            >>> float(Tensor([3.14]))
+            3.14
+        """
+        ...
+
+    def truediv(self, other: Any) -> "Tensor":
+        """Element-wise division (tracked by autograd).
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            A new Tensor.
+
+        Example:
+            >>> Tensor([2.0, 4.0]).truediv(2)
+            Tensor(data=Array([1.0, 2.0]), ...)
+        """
+        ...
+
+    def __getattr__(self, name: str) -> Any:
+        """Attribute fallback: delegates to the underlying Array.
+
+        Args:
+            name: Attribute name to look up on the data Array.
+
+        Returns:
+            The attribute from the underlying Array.
+
+        Raises:
+            AttributeError: If the data Array doesn't have the attribute.
+        """
+        ...
+
+    def __repr__(self) -> str:
+        """String representation for debugging."""
+    def __getitem__(self, key: Any) -> Any:
+        """Index access: ``t[i]``.
+
+        Args:
+            key: Integer index or slice.
+
+        Returns:
+            A Tensor for integer index, or an Array for slice.
+        """
+    def __add__(self, other: Any) -> "Tensor":
+        """Element-wise addition (tracked by autograd)."""
+        ...
+    def __radd__(self, other: Any) -> "Tensor":
+        """Reflected element-wise addition (tracked by autograd)."""
+        ...
+    def __sub__(self, other: Any) -> "Tensor":
+        """Element-wise subtraction (tracked by autograd)."""
+        ...
+    def __rsub__(self, other: Any) -> "Tensor":
+        """Reflected element-wise subtraction (tracked by autograd)."""
+        ...
+    def __mul__(self, other: Any) -> "Tensor":
+        """Element-wise multiplication (tracked by autograd)."""
+        ...
+    def __rmul__(self, other: Any) -> "Tensor":
+        """Reflected element-wise multiplication (tracked by autograd)."""
+        ...
+    def __truediv__(self, other: Any) -> "Tensor":
+        """Element-wise division (tracked by autograd)."""
+        ...
+    def __rtruediv__(self, other: Any) -> "Tensor":
+        """Reflected element-wise division (tracked by autograd)."""
+        ...
+    def __matmul__(self, other: Any) -> "Tensor":
+        """Matrix multiplication (tracked by autograd)."""
+        ...
+    def __rmatmul__(self, other: Any) -> "Tensor":
+        """Reflected matrix multiplication (tracked by autograd)."""
+        ...
+    def matmul(self, other: Any) -> "Tensor":
+        """Matrix multiplication (tracked by autograd).
+
+        Args:
+            other: Another Tensor or Array.
+
+        Returns:
+            A new Tensor with the result.
+        """
+    def add(self, other: Any) -> "Tensor":
+        """Element-wise addition (tracked by autograd).
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            A new Tensor.
+        """
+    def sub(self, other: Any) -> "Tensor":
+        """Element-wise subtraction (tracked by autograd).
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            A new Tensor.
+        """
+    def mul(self, other: Any) -> "Tensor":
+        """Element-wise multiplication (tracked by autograd).
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            A new Tensor.
+        """
+    def div(self, other: Any) -> "Tensor":
+        """Element-wise division (tracked by autograd).
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            A new Tensor.
+        """
+    def add_(self, other: Any) -> "Tensor":
+        """In-place element-wise addition.
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            self (for chaining).
+        """
+    def sub_(self, other: Any) -> "Tensor":
+        """In-place element-wise subtraction.
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            self (for chaining).
+        """
+    def mul_(self, other: Any) -> "Tensor":
+        """In-place element-wise multiplication.
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            self (for chaining).
+        """
+    def div_(self, other: Any) -> "Tensor":
+        """In-place element-wise division.
+
+        Args:
+            other: A scalar, list, Array, or Tensor.
+
+        Returns:
+            self (for chaining).
+        """
+    def __neg__(self) -> "Tensor":
+        """Element-wise negation (tracked by autograd)."""
+        ...
 
     def abs(self) -> "Tensor":
         """Element-wise absolute value (tracked by autograd).
@@ -2363,8 +2522,6 @@ class Tensor:
         """
         ...
 
-        """Element-wise ReLU (tracked by autograd)."""
-        ...
     def sum(self) -> "Tensor":
         """Sum all elements into a scalar Tensor (tracked by autograd).
 
@@ -2399,9 +2556,6 @@ class Tensor:
     def t(self) -> "Tensor":
         """Shorthand for ``transpose()``.
 
-        Returns:
-            A new transposed Tensor.
-        """
         Returns:
             A new transposed Tensor.
         """
