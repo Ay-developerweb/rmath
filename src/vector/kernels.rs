@@ -7,9 +7,9 @@
 
 use rayon::prelude::*;
 
-const PAR_THRESHOLD: usize = 8_192;
+const PAR_THRESHOLD: usize = 32_768;
 
-// Target 2 (see target.md): elementwise Array kernels stay single-threaded up
+// Elementwise Array kernels stay single-threaded up
 // to this size — the workload is memory-bound there and Rayon task
 // synchronization costs more than it saves. Above it we fall back to chunked
 // parallel execution.
