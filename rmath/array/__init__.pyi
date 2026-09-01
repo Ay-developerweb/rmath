@@ -203,6 +203,26 @@ class Array:
         """
         ...
     @staticmethod
+    def rand(*shape: int) -> "Array":
+        """Create an Array with uniform random values in [0, 1) (alias for rand_uniform)."""
+        ...
+    @staticmethod
+    def rand_seeded(shape: Sequence[int], seed: int) -> "Array":
+        """Create a reproducible uniform random Array from a fixed seed."""
+        ...
+    @staticmethod
+    def randn_seeded(shape: Sequence[int], seed: int) -> "Array":
+        """Create a reproducible standard normal random Array from a fixed seed."""
+        ...
+    @staticmethod
+    def uniform(low: float, high: float, *shape: int) -> "Array":
+        """Create an Array with uniform random values in [low, high)."""
+        ...
+    @staticmethod
+    def normal(loc: float, scale: float, *shape: int) -> "Array":
+        """Create an Array with normal random values from N(loc, scale^2)."""
+        ...
+    @staticmethod
     def arange(start: float, stop: float, step: float) -> "Array":
         """Create a 1D Array from ``start`` to ``stop`` by ``step`` (exclusive).
 
@@ -2779,6 +2799,21 @@ def randn(*shape: int) -> Array:
     ...
 def rand_uniform(*shape: int) -> Array:
     """Create an Array with uniform random values in [0, 1)."""
+    ...
+def rand(*shape: int) -> Array:
+    """Create an Array with uniform random values in [0, 1) (alias for rand_uniform)."""
+    ...
+def rand_seeded(shape: Sequence[int], seed: int) -> Array:
+    """Create a reproducible uniform random Array from a fixed seed."""
+    ...
+def randn_seeded(shape: Sequence[int], seed: int) -> Array:
+    """Create a reproducible standard normal random Array from a fixed seed."""
+    ...
+def uniform(low: float, high: float, *shape: int) -> Array:
+    """Create an Array with uniform random values in [low, high)."""
+    ...
+def normal(loc: float, scale: float, *shape: int) -> Array:
+    """Create an Array with normal random values from N(loc, scale^2)."""
     ...
 
 # Submodules

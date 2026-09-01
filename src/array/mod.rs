@@ -74,6 +74,11 @@ Examples:
     m.add_function(wrap_pyfunction!(ops::ones, m)?)?;
     m.add_function(wrap_pyfunction!(ops::randn, m)?)?;
     m.add_function(wrap_pyfunction!(ops::rand_uniform, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::array_rand, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::rand_seeded, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::randn_seeded, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::uniform, m)?)?;
+    m.add_function(wrap_pyfunction!(ops::normal, m)?)?;
 
     Ok(())
 }

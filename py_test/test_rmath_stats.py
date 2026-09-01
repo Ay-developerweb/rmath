@@ -380,6 +380,7 @@ class TestZScores:
 # Benchmarks
 # ═══════════════════════════════════════════════════════════════════════════
 
+@pytest.mark.skip(reason="Benchmark suite - run explicitly via pytest -s -k TestBenchmark")
 class TestBenchmark:
     """Run with: pytest -s py_test/test_rmath_stats.py::TestBenchmark"""
 

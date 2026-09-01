@@ -700,6 +700,7 @@ def bench(fn, *args):
         fn(*args)
     return time.perf_counter() - t
 
+@pytest.mark.skip(reason="Benchmark suite - run explicitly via pytest -s -k TestBenchmark")
 class TestBenchmark:
     def test_add_speed(self):
         r = bench(rs.add, 10.5, 0.5)

@@ -992,6 +992,31 @@ pub fn rand_uniform(shape: Vec<usize>) -> Array {
     Array::rand_uniform(shape)
 }
 
+#[pyfunction(name = "rand", signature = (*shape))]
+pub fn array_rand(shape: Vec<usize>) -> Array {
+    Array::rand_uniform(shape)
+}
+
+#[pyfunction]
+pub fn rand_seeded(shape: Vec<usize>, seed: u64) -> Array {
+    Array::rand_seeded(shape, seed)
+}
+
+#[pyfunction]
+pub fn randn_seeded(shape: Vec<usize>, seed: u64) -> Array {
+    Array::randn_seeded(shape, seed)
+}
+
+#[pyfunction(signature = (low, high, *shape))]
+pub fn uniform(low: f64, high: f64, shape: Vec<usize>) -> Array {
+    Array::uniform(low, high, shape)
+}
+
+#[pyfunction(signature = (loc, scale, *shape))]
+pub fn normal(loc: f64, scale: f64, shape: Vec<usize>) -> Array {
+    Array::normal(loc, scale, shape)
+}
+
 // ── Internal non-pymethods ────────────────────────────────────────────────────
 
 impl Array {

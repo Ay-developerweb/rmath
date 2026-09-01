@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 use rayon::prelude::*;
+use rand::SeedableRng;
 use statrs::distribution::{Continuous, ContinuousCDF, Discrete, DiscreteCDF};
 use statrs::distribution::{Normal as SNormal, StudentsT as SStudentT, Poisson as SPoisson, Exp as SExp};
 use statrs::statistics::Distribution;
@@ -45,17 +46,26 @@ impl Normal {
     /// Sample `n` values from the distribution into a high-performance Vector.
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
-    pub fn sample(&self, n: usize) -> crate::vector::Vector {
+    #[pyo3(signature = (n, seed = None))]
+    pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
         let dist = self.inner;
-        let data: Vec<f64> = if n >= PAR_THRESHOLD {
-            (0..n).into_par_iter()
-                .map_init(|| rand::thread_rng(), move |rng, _| {
-                    rand::distributions::Distribution::sample(&dist, rng)
-                })
-                .collect()
-        } else {
-            let mut rng = rand::thread_rng();
-            (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+        let data: Vec<f64> = match seed {
+            Some(s) => {
+                let mut rng = rand::rngs::StdRng::seed_from_u64(s);
+                (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+            }
+            None => {
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter()
+                        .map_init(|| rand::thread_rng(), move |rng, _| {
+                            rand::distributions::Distribution::sample(&dist, rng)
+                        })
+                        .collect()
+                } else {
+                    let mut rng = rand::thread_rng();
+                    (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+                }
+            }
         };
         crate::vector::Vector::new(data)
     }
@@ -92,17 +102,26 @@ impl StudentT {
     /// Sample `n` values from the distribution into a high-performance Vector.
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
-    pub fn sample(&self, n: usize) -> crate::vector::Vector {
+    #[pyo3(signature = (n, seed = None))]
+    pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
         let dist = self.inner;
-        let data: Vec<f64> = if n >= PAR_THRESHOLD {
-            (0..n).into_par_iter()
-                .map_init(|| rand::thread_rng(), move |rng, _| {
-                    rand::distributions::Distribution::sample(&dist, rng)
-                })
-                .collect()
-        } else {
-            let mut rng = rand::thread_rng();
-            (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+        let data: Vec<f64> = match seed {
+            Some(s) => {
+                let mut rng = rand::rngs::StdRng::seed_from_u64(s);
+                (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+            }
+            None => {
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter()
+                        .map_init(|| rand::thread_rng(), move |rng, _| {
+                            rand::distributions::Distribution::sample(&dist, rng)
+                        })
+                        .collect()
+                } else {
+                    let mut rng = rand::thread_rng();
+                    (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+                }
+            }
         };
         crate::vector::Vector::new(data)
     }
@@ -140,17 +159,26 @@ impl Poisson {
     /// Sample `n` values from the distribution into a high-performance Vector.
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
-    pub fn sample(&self, n: usize) -> crate::vector::Vector {
+    #[pyo3(signature = (n, seed = None))]
+    pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
         let dist = self.inner;
-        let data: Vec<f64> = if n >= PAR_THRESHOLD {
-            (0..n).into_par_iter()
-                .map_init(|| rand::thread_rng(), move |rng, _| {
-                    rand::distributions::Distribution::sample(&dist, rng)
-                })
-                .collect()
-        } else {
-            let mut rng = rand::thread_rng();
-            (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+        let data: Vec<f64> = match seed {
+            Some(s) => {
+                let mut rng = rand::rngs::StdRng::seed_from_u64(s);
+                (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+            }
+            None => {
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter()
+                        .map_init(|| rand::thread_rng(), move |rng, _| {
+                            rand::distributions::Distribution::sample(&dist, rng)
+                        })
+                        .collect()
+                } else {
+                    let mut rng = rand::thread_rng();
+                    (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+                }
+            }
         };
         crate::vector::Vector::new(data)
     }
@@ -186,17 +214,26 @@ impl Exponential {
     /// Sample `n` values from the distribution into a high-performance Vector.
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
-    pub fn sample(&self, n: usize) -> crate::vector::Vector {
+    #[pyo3(signature = (n, seed = None))]
+    pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
         let dist = self.inner;
-        let data: Vec<f64> = if n >= PAR_THRESHOLD {
-            (0..n).into_par_iter()
-                .map_init(|| rand::thread_rng(), move |rng, _| {
-                    rand::distributions::Distribution::sample(&dist, rng)
-                })
-                .collect()
-        } else {
-            let mut rng = rand::thread_rng();
-            (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+        let data: Vec<f64> = match seed {
+            Some(s) => {
+                let mut rng = rand::rngs::StdRng::seed_from_u64(s);
+                (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+            }
+            None => {
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter()
+                        .map_init(|| rand::thread_rng(), move |rng, _| {
+                            rand::distributions::Distribution::sample(&dist, rng)
+                        })
+                        .collect()
+                } else {
+                    let mut rng = rand::thread_rng();
+                    (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
+                }
+            }
         };
         crate::vector::Vector::new(data)
     }

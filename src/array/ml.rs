@@ -3,7 +3,7 @@ use super::core::Array;
 use crate::vector::kernels::fast_exp;
 use crate::vector::Vector;
 use rayon::prelude::*;
-use rand::Rng;
+use rand::{Rng, SeedableRng};
 
 pub fn register_nn(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.setattr(
@@ -55,49 +55,87 @@ fn register_initializers(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
+fn get_fan_in_out(shape: &[usize]) -> (usize, usize) {
+    match shape.len() {
+        0 => (1, 1),
+        1 => (shape[0].max(1), shape[0].max(1)),
+        _ => (shape[1].max(1), shape[0].max(1)),
+    }
+}
+
 #[pyfunction]
-#[pyo3(signature = (*shape))]
-pub fn glorot_uniform(shape: Vec<usize>) -> Array {
-    let fan_in = if shape.len() > 1 { shape[1] } else { shape[0] };
-    let fan_out = shape[0];
+#[pyo3(signature = (*shape, seed = None))]
+pub fn glorot_uniform(shape: Vec<usize>, seed: Option<u64>) -> Array {
+    let (fan_in, fan_out) = get_fan_in_out(&shape);
     let limit = (6.0 / (fan_in as f64 + fan_out as f64)).sqrt();
     let n: usize = shape.iter().product();
-    let mut rng = rand::thread_rng();
-    let data = (0..n).map(|_| rng.gen_range(-limit..limit)).collect();
+    let data = match seed {
+        Some(s) => {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(s);
+            (0..n).map(|_| rng.gen_range(-limit..limit)).collect()
+        }
+        None => {
+            let mut rng = rand::thread_rng();
+            (0..n).map(|_| rng.gen_range(-limit..limit)).collect()
+        }
+    };
     Array::from_flat(data, shape)
 }
 
 #[pyfunction]
-#[pyo3(signature = (*shape))]
-pub fn glorot_normal(shape: Vec<usize>) -> Array {
-    let fan_in = if shape.len() > 1 { shape[1] } else { shape[0] };
-    let fan_out = shape[0];
+#[pyo3(signature = (*shape, seed = None))]
+pub fn glorot_normal(shape: Vec<usize>, seed: Option<u64>) -> Array {
+    let (fan_in, fan_out) = get_fan_in_out(&shape);
     let std = (2.0 / (fan_in as f64 + fan_out as f64)).sqrt();
     let n: usize = shape.iter().product();
-    let mut rng = rand::thread_rng();
-    let data = (0..n).map(|_| rng.sample::<f64, _>(rand_distr::StandardNormal) * std).collect();
+    let data = match seed {
+        Some(s) => {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(s);
+            (0..n).map(|_| rng.sample::<f64, _>(rand_distr::StandardNormal) * std).collect()
+        }
+        None => {
+            let mut rng = rand::thread_rng();
+            (0..n).map(|_| rng.sample::<f64, _>(rand_distr::StandardNormal) * std).collect()
+        }
+    };
     Array::from_flat(data, shape)
 }
 
 #[pyfunction]
-#[pyo3(signature = (*shape))]
-pub fn he_uniform(shape: Vec<usize>) -> Array {
-    let fan_in = if shape.len() > 1 { shape[1] } else { shape[0] };
+#[pyo3(signature = (*shape, seed = None))]
+pub fn he_uniform(shape: Vec<usize>, seed: Option<u64>) -> Array {
+    let (fan_in, _) = get_fan_in_out(&shape);
     let limit = (6.0 / fan_in as f64).sqrt();
     let n: usize = shape.iter().product();
-    let mut rng = rand::thread_rng();
-    let data = (0..n).map(|_| rng.gen_range(-limit..limit)).collect();
+    let data = match seed {
+        Some(s) => {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(s);
+            (0..n).map(|_| rng.gen_range(-limit..limit)).collect()
+        }
+        None => {
+            let mut rng = rand::thread_rng();
+            (0..n).map(|_| rng.gen_range(-limit..limit)).collect()
+        }
+    };
     Array::from_flat(data, shape)
 }
 
 #[pyfunction]
-#[pyo3(signature = (*shape))]
-pub fn he_normal(shape: Vec<usize>) -> Array {
-    let fan_in = if shape.len() > 1 { shape[1] } else { shape[0] };
+#[pyo3(signature = (*shape, seed = None))]
+pub fn he_normal(shape: Vec<usize>, seed: Option<u64>) -> Array {
+    let (fan_in, _) = get_fan_in_out(&shape);
     let std = (2.0 / fan_in as f64).sqrt();
     let n: usize = shape.iter().product();
-    let mut rng = rand::thread_rng();
-    let data = (0..n).map(|_| rng.sample::<f64, _>(rand_distr::StandardNormal) * std).collect();
+    let data = match seed {
+        Some(s) => {
+            let mut rng = rand::rngs::StdRng::seed_from_u64(s);
+            (0..n).map(|_| rng.sample::<f64, _>(rand_distr::StandardNormal) * std).collect()
+        }
+        None => {
+            let mut rng = rand::thread_rng();
+            (0..n).map(|_| rng.sample::<f64, _>(rand_distr::StandardNormal) * std).collect()
+        }
+    };
     Array::from_flat(data, shape)
 }
 

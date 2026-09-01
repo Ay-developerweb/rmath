@@ -1113,6 +1113,61 @@ impl Array {
         Self::from_flat(data, shape)
     }
 
+    #[staticmethod]
+    #[pyo3(name = "rand", signature = (*shape))]
+    pub fn rand_alias(shape: Vec<usize>) -> Self {
+        Self::rand_uniform(shape)
+    }
+
+    #[staticmethod]
+    pub fn rand_seeded(shape: Vec<usize>, seed: u64) -> Self {
+        let n: usize = shape.iter().product();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+        let data: Vec<f64> = (0..n).map(|_| rng.r#gen::<f64>()).collect();
+        Self::from_flat(data, shape)
+    }
+
+    #[staticmethod]
+    pub fn randn_seeded(shape: Vec<usize>, seed: u64) -> Self {
+        let n: usize = shape.iter().product();
+        let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+        let data: Vec<f64> = (0..n).map(|_| rng.sample(StandardNormal)).collect();
+        Self::from_flat(data, shape)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (low, high, *shape))]
+    pub fn uniform(low: f64, high: f64, shape: Vec<usize>) -> Self {
+        let n: usize = shape.iter().product();
+        let range = high - low;
+        let data: Vec<f64> = if n >= PAR_THRESHOLD {
+            (0..n)
+                .into_par_iter()
+                .map_init(thread_rng, move |rng, _| low + rng.r#gen::<f64>() * range)
+                .collect()
+        } else {
+            let mut rng = thread_rng();
+            (0..n).map(|_| low + rng.r#gen::<f64>() * range).collect()
+        };
+        Self::from_flat(data, shape)
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (loc, scale, *shape))]
+    pub fn normal(loc: f64, scale: f64, shape: Vec<usize>) -> Self {
+        let n: usize = shape.iter().product();
+        let data: Vec<f64> = if n >= PAR_THRESHOLD {
+            (0..n)
+                .into_par_iter()
+                .map_init(thread_rng, move |rng, _| loc + rng.sample::<f64, _>(StandardNormal) * scale)
+                .collect()
+        } else {
+            let mut rng = thread_rng();
+            (0..n).map(|_| loc + rng.sample::<f64, _>(StandardNormal) * scale).collect()
+        };
+        Self::from_flat(data, shape)
+    }
+
     /// Create a 1D Array with a range of values.
     ///
     /// The values are generated in the interval `[start, stop)` with a step of `step`.
