@@ -2331,8 +2331,13 @@ impl Vector {
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b));
         }
+        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, or Vector32",
+            "Expected float, Vector, Vector32, or VectorInt",
         ))
     }
 
@@ -2361,8 +2366,13 @@ impl Vector {
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b));
         }
+        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, or Vector32",
+            "Expected float, Vector, Vector32, or VectorInt",
         ))
     }
 
@@ -2382,8 +2392,13 @@ impl Vector {
             let other = v32.to_f64();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b));
         }
+        if let Ok(vi) = lhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, or Vector32",
+            "Expected float, Vector, Vector32, or VectorInt",
         ))
     }
 
@@ -2407,8 +2422,13 @@ impl Vector {
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b));
         }
+        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, or Vector32",
+            "Expected float, Vector, Vector32, or VectorInt",
         ))
     }
 
@@ -2445,8 +2465,13 @@ impl Vector {
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b));
         }
+        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, or Vector32",
+            "Expected float, Vector, Vector32, or VectorInt",
         ))
     }
 
@@ -2466,8 +2491,13 @@ impl Vector {
             let other = v32.to_f64();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b));
         }
+        if let Ok(vi) = lhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, or Vector32",
+            "Expected float, Vector, Vector32, or VectorInt",
         ))
     }
 
@@ -2487,8 +2517,13 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| (a / b).floor()));
         }
+        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| (a / b).floor()));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, or VectorInt",
         ))
     }
 
@@ -2508,8 +2543,18 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a % b));
         }
+        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a % b));
+        }
+        if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
+            let this = self.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a % b));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, Vector32, or VectorInt",
         ))
     }
 

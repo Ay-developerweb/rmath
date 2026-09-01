@@ -881,6 +881,10 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x + y)?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x + y)?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for +"))
         })
     }
@@ -904,6 +908,10 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x - y)?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x - y)?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for -"))
         })
     }
@@ -923,6 +931,10 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(v.zip_map_internal(&a, |x, y| x - y)?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(vi_f32.zip_map_internal(self, |x, y| x - y)?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for -"))
         })
     }
@@ -941,6 +953,10 @@ impl Vector32 {
             if let Ok(v) = other.extract::<PyRef<Vector>>() {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x * y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x * y)?.into_py(py));
             }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for *"))
         })
@@ -965,6 +981,10 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x / y)?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x / y)?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for /"))
         })
     }
@@ -983,6 +1003,10 @@ impl Vector32 {
             if let Ok(v) = other.extract::<PyRef<Vector>>() {
                 let a = self.to_f64();
                 return Ok(v.zip_map_internal(&a, |x, y| x / y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(vi_f32.zip_map_internal(self, |x, y| x / y)?.into_py(py));
             }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for /"))
         })
@@ -1020,7 +1044,11 @@ impl Vector32 {
         if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
             return self.zip_map_internal(&v, |a, b| (a / b).floor());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let vi_f32 = vi.to_f32();
+            return self.zip_map_internal(&vi_f32, |a, b| (a / b).floor());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector32, or VectorInt"))
     }
 
     pub fn __mod__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector32> {
@@ -1031,7 +1059,11 @@ impl Vector32 {
         if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
             return self.zip_map_internal(&v, |a, b| a % b);
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+            let vi_f32 = vi.to_f32();
+            return self.zip_map_internal(&vi_f32, |a, b| a % b);
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector32, or VectorInt"))
     }
 
     // Named arithmetic methods

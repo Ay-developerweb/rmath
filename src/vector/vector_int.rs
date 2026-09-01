@@ -601,7 +601,7 @@ impl VectorInt {
         })
     }
 
-    /// Floor division (`//`) returns VectorInt.
+    /// Floor division (`//`) returns VectorInt for int args, Vector for float args.
     pub fn __floordiv__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
             if let Ok(s) = other.extract::<i64>() {
@@ -616,7 +616,17 @@ impl VectorInt {
                 })?.into_py(py));
             }
             if let Ok(s) = other.extract::<f64>() {
-                return Ok(self.to_f64().map_internal(move |x| (x / s).floor() as i64 as f64).into_py(py));
+                let a = self.to_f64();
+                return Ok(a.map_internal(move |x| (x / s).floor()).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(a.zip_map_internal(&v, |x, y| (x / y).floor())?.into_py(py));
+            }
+            if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+                let a = self.to_f64();
+                let b = v32.to_f64();
+                return Ok(a.zip_map_internal(&b, |x, y| (x / y).floor())?.into_py(py));
             }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for //"))
         })
@@ -626,6 +636,19 @@ impl VectorInt {
         Python::with_gil(|py| {
             if let Ok(s) = other.extract::<i64>() {
                 return Ok(self.map_internal(move |x| s / x).into_py(py));
+            }
+            if let Ok(s) = other.extract::<f64>() {
+                let a = self.to_f64();
+                return Ok(a.map_internal(move |x| (s / x).floor()).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(v.zip_map_internal(&a, |x, y| (x / y).floor())?.into_py(py));
+            }
+            if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+                let a = self.to_f64();
+                let b = v32.to_f64();
+                return Ok(b.zip_map_internal(&a, |x, y| (x / y).floor())?.into_py(py));
             }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for //"))
         })
@@ -644,6 +667,19 @@ impl VectorInt {
                     if b == 0 { 0 } else { a % b }
                 })?.into_py(py));
             }
+            if let Ok(s) = other.extract::<f64>() {
+                let a = self.to_f64();
+                return Ok(a.map_internal(move |x| x % s).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(a.zip_map_internal(&v, |x, y| x % y)?.into_py(py));
+            }
+            if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+                let a = self.to_f64();
+                let b = v32.to_f64();
+                return Ok(a.zip_map_internal(&b, |x, y| x % y)?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for %"))
         })
     }
@@ -652,6 +688,19 @@ impl VectorInt {
         Python::with_gil(|py| {
             if let Ok(s) = other.extract::<i64>() {
                 return Ok(self.map_internal(move |x| s % x).into_py(py));
+            }
+            if let Ok(s) = other.extract::<f64>() {
+                let a = self.to_f64();
+                return Ok(a.map_internal(move |x| s % x).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(v.zip_map_internal(&a, |x, y| x % y)?.into_py(py));
+            }
+            if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+                let a = self.to_f64();
+                let b = v32.to_f64();
+                return Ok(b.zip_map_internal(&a, |x, y| x % y)?.into_py(py));
             }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for %"))
         })
@@ -958,14 +1007,23 @@ impl VectorInt {
 
     // ── NumPy Interop ───────────────────────────────────────────────────────
 
-    pub fn __array__<'py>(&self, py: Python<'py>, dtype: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
+    #[pyo3(signature = (dtype=None, copy=None))]
+    pub fn __array__<'py>(
+        &self,
+        py: Python<'py>,
+        dtype: Option<Bound<'py, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<Bound<'py, PyAny>> {
         let np = py.import("numpy")?;
         let list = self.to_list_internal();
         let arr = np.call_method1("array", (list,))?;
-        if let Some(dtype_arg) = dtype {
-            if let Ok(dtype_str) = dtype_arg.extract::<String>() {
-                return arr.call_method1("astype", (dtype_str,));
+        if let Some(dt) = dtype {
+            let kwargs = pyo3::types::PyDict::new(py);
+            kwargs.set_item("dtype", dt)?;
+            if let Some(c) = copy {
+                kwargs.set_item("copy", c)?;
             }
+            return arr.call_method("__array__", (), Some(&kwargs));
         }
         Ok(arr)
     }
