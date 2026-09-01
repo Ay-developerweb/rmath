@@ -520,8 +520,12 @@ impl Vector32 {
             match dtype.to_lowercase().as_str() {
                 "float32" | "f32" | "single" => Ok(self.clone().into_py(py)),
                 "float64" | "f64" | "float" | "double" => Ok(self.to_f64().into_py(py)),
+                "int64" | "i64" | "int" => {
+                    let int_vec: Vec<i64> = self.with_slice(|s| s.iter().map(|&x| x as i64).collect());
+                    Ok(super::vector_int::VectorInt::new(int_vec).into_py(py))
+                }
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'float32' or 'float64'",
+                    "Unsupported dtype: '{}'. Choose 'float64', 'float32', or 'int64'",
                     dtype
                 ))),
             }
