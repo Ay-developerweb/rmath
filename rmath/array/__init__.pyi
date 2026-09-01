@@ -1482,221 +1482,644 @@ class Array:
         """
         ...
     def cbrt(self) -> "Array":
-        """Element-wise cube root."""
+        """Element-wise cube root.
+
+        Example:
+            >>> Array([8, 27]).cbrt()
+            Array([2.0000, 3.0000])
+        """
         ...
     def exp(self) -> "Array":
-        """Element-wise ``e^x``."""
+        """Element-wise ``e^x`` (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def exp2(self) -> "Array":
-        """Element-wise ``2^x``."""
+        """Element-wise base-2 exponential: ``2^x``.
+
+        Example:
+            >>> Array([0, 1, 2]).exp2()
+            Array([1.0000, 2.0000, 4.0000])
+        """
         ...
     def expm1(self) -> "Array":
-        """Element-wise ``e^x - 1``, accurate for small x."""
+        """Element-wise ``e^x - 1``, accurate for small x.
+
+        Example:
+            >>> Array([0, 0.001]).expm1()
+            Array([0.0000, 0.0010])
+        """
         ...
     def log(self) -> "Array":
-        """Element-wise natural logarithm."""
+        """Element-wise natural logarithm (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def log2(self) -> "Array":
-        """Element-wise base-2 logarithm."""
+        """Element-wise base-2 logarithm.
+
+        Example:
+            >>> Array([1, 2, 4]).log2()
+            Array([0.0000, 1.0000, 2.0000])
+        """
         ...
     def log10(self) -> "Array":
-        """Element-wise base-10 logarithm."""
+        """Element-wise base-10 logarithm.
+
+        Example:
+            >>> Array([1, 10, 100]).log10()
+            Array([0.0000, 1.0000, 2.0000])
+        """
         ...
     def log1p(self) -> "Array":
-        """Element-wise ``ln(1+x)``, accurate for small x."""
+        """Element-wise ``ln(1+x)``, accurate for small x.
+
+        Example:
+            >>> Array([0, 0.001]).log1p()
+            Array([0.0000, 0.0010])
+        """
         ...
     def sin(self) -> "Array":
-        """Element-wise sine."""
+        """Element-wise sine.
+
+        Example:
+            >>> Array([0, 1]).sin()
+            Array([0.0000, 0.8415])
+        """
         ...
     def cos(self) -> "Array":
-        """Element-wise cosine."""
+        """Element-wise cosine.
+
+        Example:
+            >>> Array([0, 1]).cos()
+            Array([1.0000, 0.5403])
+        """
         ...
     def tan(self) -> "Array":
-        """Element-wise tangent."""
+        """Element-wise tangent.
+
+        Example:
+            >>> Array([0, 1]).tan()
+            Array([0.0000, 1.5574])
+        """
         ...
     def asin(self) -> "Array":
-        """Element-wise arcsine."""
+        """Element-wise arcsine.
+
+        Example:
+            >>> Array([0, 0.5]).asin()
+            Array([0.0000, 0.5236])
+        """
         ...
     def acos(self) -> "Array":
-        """Element-wise arccosine."""
+        """Element-wise arccosine.
+
+        Example:
+            >>> Array([1, 0.5]).acos()
+            Array([0.0000, 1.0472])
+        """
         ...
     def atan(self) -> "Array":
-        """Element-wise arctangent."""
+        """Element-wise arctangent.
+
+        Example:
+            >>> Array([0, 1]).atan()
+            Array([0.0000, 0.7854])
+        """
         ...
     def sinh(self) -> "Array":
-        """Element-wise hyperbolic sine."""
+        """Element-wise hyperbolic sine.
+
+        Example:
+            >>> Array([0, 1]).sinh()
+            Array([0.0000, 1.1752])
+        """
         ...
     def cosh(self) -> "Array":
-        """Element-wise hyperbolic cosine."""
+        """Element-wise hyperbolic cosine.
+
+        Example:
+            >>> Array([0, 1]).cosh()
+            Array([1.0000, 1.5431])
+        """
         ...
     def tanh(self) -> "Array":
-        """Element-wise hyperbolic tangent."""
+        """Element-wise hyperbolic tangent (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def ceil(self) -> "Array":
-        """Round each element up."""
+        """Round each element toward +infinity.
+
+        Example:
+            >>> Array([1.5, 2.7, -1.3]).ceil()
+            Array([2.0000, 3.0000, -1.0000])
+        """
         ...
     def floor(self) -> "Array":
-        """Round each element down."""
+        """Round each element toward -infinity.
+
+        Example:
+            >>> Array([1.5, 2.7, -1.3]).floor()
+            Array([1.0000, 2.0000, -2.0000])
+        """
         ...
     def round(self) -> "Array":
-        """Round each element to nearest integer."""
+        """Round each element to the nearest integer.
+
+        Example:
+            >>> Array([1.5, 2.7, -1.3]).round()
+            Array([2.0000, 3.0000, -1.0000])
+        """
         ...
     def trunc(self) -> "Array":
-        """Truncate each element toward zero."""
+        """Truncate each element toward zero.
+
+        Example:
+            >>> Array([1.5, 2.7, -1.3]).trunc()
+            Array([1.0000, 2.0000, -1.0000])
+        """
         ...
     def fract(self) -> "Array":
-        """Fractional part of each element."""
+        """Fractional part: ``x - floor(x)``.
+
+        Example:
+            >>> Array([1.5, 2.7, -1.3]).fract()
+            Array([0.5000, 0.7000, -0.3000])
+        """
         ...
     def signum(self) -> "Array":
-        """Element-wise sign: ``-1.0``, ``0.0``, or ``1.0``."""
+        """Element-wise sign: ``-1.0``, ``0.0``, or ``1.0``.
+
+        Example:
+            >>> Array([1.5, 0.0, -1.3]).signum()
+            Array([1.0000, 0.0000, -1.0000])
+        """
         ...
     def recip(self) -> "Array":
-        """Element-wise reciprocal: ``1/x``."""
+        """Element-wise reciprocal: ``1/x``.
+
+        Example:
+            >>> Array([1, 2]).recip()
+            Array([1.0000, 0.5000])
+        """
         ...
     def pow_scalar(self, p: float) -> "Array":
-        """Raise every element to the power ``p``."""
+        """Raise every element to the power ``p``.
+
+        Args:
+            p: The exponent.
+
+        Example:
+            >>> Array([1, 2, 3]).pow_scalar(2.0)
+            Array([1.0000, 4.0000, 9.0000])
+        """
         ...
     def clamp(self, lo: float, hi: float) -> "Array":
-        """Clamp every element to ``[lo, hi]``."""
+        """Clamp values in range [min, max].
+
+        Args:
+            min: Lower bound.
+            max: Upper bound.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def atan2_scalar(self, other: float) -> "Array":
-        """Element-wise ``atan2(self, other)``."""
+        """Element-wise ``atan2(self, other)``.
+
+        Example:
+            >>> Array([1, 0]).atan2_scalar(0.0)
+            Array([1.5708, 0.0000])
+        """
         ...
     def lerp_scalar(self, other: float, t: float) -> "Array":
-        """Element-wise linear interpolation toward ``other``."""
+        """Element-wise linear interpolation toward ``other``.
+
+        Example:
+            >>> Array([0, 1, 2]).lerp_scalar(10.0, 0.5)
+            Array([5.0000, 5.5000, 6.0000])
+        """
         ...
     def fma(self, mul: float, add: float) -> "Array":
-        """Fused multiply-add: ``self * mul + add``."""
+        """Fused multiply-add: ``self * mul + add``.
+
+        Example:
+            >>> Array([1, 2, 3]).fma(2.0, 1.0)
+            Array([3.0000, 5.0000, 7.0000])
+        """
         ...
 
     # --- Machine Learning / NN ---
     def sigmoid(self) -> "Array":
-        """Element-wise sigmoid: ``1 / (1 + exp(-x))``."""
+        """Element-wise sigmoid (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def sigmoid_deriv(self) -> "Array":
-        """Sigmoid derivative: ``sigmoid(x) * (1 - sigmoid(x))``."""
+        """Sigmoid derivative: ``sigmoid(x) * (1 - sigmoid(x))``.
+
+        Example:
+            >>> Array([0, 1]).sigmoid_deriv()
+            Array([0.2500, 0.1966])
+        """
         ...
     def relu(self) -> "Array":
-        """Rectified Linear Unit: ``max(0, x)``."""
+        """Element-wise Rectified Linear Unit.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def relu_deriv(self) -> "Array":
-        """ReLU derivative: ``1`` if ``x > 0`` else ``0``."""
+        """ReLU derivative: ``1`` if ``x > 0`` else ``0``.
+
+        Example:
+            >>> Array([-1, 0, 1]).relu_deriv()
+            Array([0.0000, 0.0000, 1.0000])
+        """
         ...
     def leaky_relu(self, alpha: float) -> "Array":
-        """Leaky ReLU: ``x`` if ``x > 0`` else ``alpha * x``."""
+        """Leaky ReLU activation.
+
+        Args:
+            alpha: Slope for negative values (default 0.01).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def leaky_relu_deriv(self, alpha: float) -> "Array":
-        """Leaky ReLU derivative."""
+        """Leaky ReLU derivative.
+
+        Args:
+            alpha: Slope for negative values.
+
+        Example:
+            >>> Array([-1, 0, 1]).leaky_relu_deriv(0.01)
+            Array([0.0100, 0.0100, 1.0000])
+        """
         ...
     def elu(self, alpha: float) -> "Array":
-        """Exponential Linear Unit."""
+        """Exponential Linear Unit: ``x`` if ``x > 0`` else ``alpha * (e^x - 1)``.
+
+        Args:
+            alpha: Scale for negative values.
+
+        Example:
+            >>> Array([-1, 0, 1]).elu(1.0)
+            Array([-0.6321, 0.0000, 1.0000])
+        """
         ...
     def selu(self) -> "Array":
-        """Scaled Exponential Linear Unit."""
+        """Scaled Exponential Linear Unit.
+
+        Example:
+            >>> Array([-1, 0, 1]).selu()
+            Array([-1.0507, 0.0000, 1.0507])
+        """
         ...
     def gelu(self) -> "Array":
-        """Gaussian Error Linear Unit."""
+        """GELU activation.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def swish(self) -> "Array":
-        """Swish activation: ``x * sigmoid(x)``."""
+        """Swish activation.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def mish(self) -> "Array":
-        """Mish activation: ``x * tanh(softplus(x))``."""
+        """Mish activation: ``x * tanh(softplus(x))``.
+
+        Example:
+            >>> Array([-1, 0, 1]).mish()
+            Array([-0.3034, 0.0000, 0.8651])
+        """
         ...
     def softplus(self) -> "Array":
-        """Softplus: ``ln(1 + exp(x))``."""
+        """Softplus: ``ln(1 + exp(x))``.
+
+        Example:
+            >>> Array([-1, 0, 1]).softplus()
+            Array([0.3133, 0.6931, 1.3133])
+        """
         ...
     def softmax(self) -> "Array":
-        """Row-wise softmax normalization."""
+        """Softmax activation.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def log_softmax(self) -> "Array":
-        """Numerically stable ``log(softmax(x))``."""
+        """Log Softmax activation.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def hardswish(self) -> "Array":
-        """Hard Swish activation."""
+        """Hard Swish activation.
+
+        Example:
+            >>> Array([-1, 0, 1]).hardswish()
+            Array([0.0000, 0.0000, 0.7500])
+        """
         ...
     def mse_loss(self, target: "Array") -> float:
-        """Mean Squared Error loss."""
+        """Mean Squared Error loss: ``mean((pred - target)^2)``.
+
+        Args:
+            target: The target Array (same shape).
+
+        Returns:
+            The scalar MSE loss.
+
+        Example:
+            >>> Array([1, 2, 3]).mse_loss(Array([1, 2, 4]))
+            0.3333333333333333
+        """
         ...
     def mae_loss(self, target: "Array") -> float:
-        """Mean Absolute Error loss."""
+        """Mean Absolute Error loss: ``mean(|pred - target|)``.
+
+        Args:
+            target: The target Array (same shape).
+
+        Returns:
+            The scalar MAE loss.
+
+        Example:
+            >>> Array([1, 2, 3]).mae_loss(Array([1, 2, 4]))
+            0.3333333333333333
+        """
         ...
     def binary_cross_entropy(self, target: "Array") -> float:
-        """Binary cross-entropy loss."""
+        """Binary cross-entropy loss.
+
+        Args:
+            target: Binary target Array (0.0 or 1.0).
+
+        Returns:
+            The scalar binary cross-entropy loss.
+
+        Example:
+            >>> Array([0.9, 0.1]).binary_cross_entropy(Array([1, 0]))
+            0.10536051565782628
+        """
         ...
     def cross_entropy_loss(self, labels: List[int]) -> float:
-        """Categorical cross-entropy loss."""
+        """Categorical cross-entropy loss.
+
+        Args:
+            labels: List of integer class indices.
+
+        Returns:
+            The scalar cross-entropy loss.
+
+        Example:
+            >>> Array([[0.1, 0.9]]).cross_entropy_loss([1])
+            0.10536051565782628
+        """
         ...
     def batch_norm(self, mu: Vector, sigma: Vector, gamma: Vector, beta: Vector) -> "Array":
-        """Batch normalization."""
+        """Batch normalization.
+
+        Args:
+            mu: Running mean Vector.
+            sigma: Running std Vector.
+            gamma: Scale Vector.
+            beta: Shift Vector.
+        """
         ...
     def layer_norm(self, eps: float) -> "Array":
-        """Layer normalization."""
+        """Layer normalization.
+
+        Args:
+            eps: Small constant for numerical stability.
+
+        Example:
+            >>> Array([[1, 2, 3]]).layer_norm(1e-5)
+            Array([[-1.2247, 0.0000, 1.2247]])
+        """
         ...
     def dropout(self, p: float) -> "Array":
-        """Randomly zero elements with probability ``p``."""
+        """Randomly zero elements with probability ``p`` during training.
+
+        Args:
+            p: Probability of zeroing each element.
+        """
         ...
     def max_pool2d(self, kernel_size: int) -> "Array":
-        """2D max pooling."""
+        """2D max pooling.
+
+        Args:
+            kernel_size: Size of the pooling window.
+        """
         ...
     def avg_pool2d(self, kernel_size: int) -> "Array":
-        """2D average pooling."""
+        """2D average pooling.
+
+        Args:
+            kernel_size: Size of the pooling window.
+        """
         ...
     def mse_grad(self, target: "Array") -> "Array":
-        """Gradient of MSE loss w.r.t. predictions."""
+        """Gradient of MSE loss w.r.t. predictions: ``2 * (pred - target) / n``.
+
+        Args:
+            target: The target Array (same shape).
+
+        Returns:
+            A new Array with the gradient.
+
+        Example:
+            >>> Array([1, 2, 3]).mse_grad(Array([1, 2, 4]))
+            Array([0.0000, 0.0000, -0.6667])
+        """
         ...
     def softmax_ce_grad(self, labels: List[int]) -> "Array":
-        """Gradient of softmax + cross-entropy loss."""
+        """Gradient of softmax + cross-entropy loss (numerically stable).
+
+        Args:
+            labels: List of integer class indices.
+
+        Returns:
+            A new Array with the gradient.
+
+        Example:
+            >>> Array([[0.1, 0.9]]).softmax_ce_grad([1])
+            Array([[0.1000, -0.1000]])
+        """
         ...
 
     # --- Interop ---
     def to_list(self) -> List[List[float]]:
-        """Convert to a nested Python list."""
+        """Convert to a nested Python list.
+
+        Returns:
+            A list of lists (2D) or list of floats (1D).
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).to_list()
+            [[1.0, 2.0], [3.0, 4.0]]
+        """
         ...
     def to_numpy(self) -> Any:
-        """Convert to a NumPy ndarray."""
+        """Convert to a NumPy ndarray (copies data).
+
+        Returns:
+            A NumPy ndarray with the same data.
+
+        Example:
+            >>> import numpy as np; type(Array([1, 2]).to_numpy())
+            <class 'numpy.ndarray'>
+        """
         ...
     def to_torch(self) -> Any:
-        """Convert to a PyTorch tensor."""
+        """Convert to a PyTorch tensor.
+
+        Returns:
+            A PyTorch tensor with the same data.
+        """
         ...
     def to_jax(self) -> Any:
-        """Convert to a JAX array."""
+        """Convert to a JAX array.
+
+        Returns:
+            A JAX array with the same data.
+        """
         ...
     def to_dataframe(self, columns: Optional[List[str]] = None) -> Any:
-        """Convert to a pandas DataFrame."""
+        """Convert to a pandas DataFrame.
+
+        Args:
+            columns: Optional column names.
+
+        Returns:
+            A pandas DataFrame.
+        """
         ...
     def to_series(self, name: Optional[str] = None) -> Any:
-        """Convert to a pandas Series (1D only)."""
+        """Convert to a pandas Series (1D only).
+
+        Args:
+            name: Optional series name.
+
+        Returns:
+            A pandas Series.
+        """
         ...
     def into_vector(self) -> Vector:
-        """Zero-copy conversion to 64-bit Vector."""
+        """Zero-copy conversion to 64-bit Vector.
+
+        Returns:
+            A Vector wrapping the same data.
+
+        Example:
+            >>> Array([1, 2, 3]).into_vector()
+            Vector([1.0, 2.0, 3.0], dtype=float64)
+        """
         ...
     def into_vector32(self) -> Vector32:
-        """Zero-copy conversion to 32-bit Vector32."""
+        """Zero-copy conversion to 32-bit Vector32.
+
+        Returns:
+            A Vector32 wrapping the same data.
+
+        Example:
+            >>> Array([1, 2, 3]).into_vector32()
+            Vector32([1.0, 2.0, 3.0], dtype=float32)
+        """
         ...
     def to_flat_py(self) -> List[float]:
-        """Flatten to a Python list of floats."""
+        """Flatten to a Python list of floats.
+
+        Returns:
+            A flat list.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).to_flat_py()
+            [1.0, 2.0, 3.0, 4.0]
+        """
         ...
     def to_flat_list(self) -> List[float]:
-        """Alias for ``to_flat_py``."""
+        """Alias for ``to_flat_py``.
+
+        Returns:
+            A flat list.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).to_flat_list()
+            [1.0, 2.0, 3.0, 4.0]
+        """
         ...
     def tolist(self) -> List[List[float]]:
-        """Alias for ``to_list``."""
+        """Alias for ``to_list``.
+
+        Returns:
+            A list of lists.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).tolist()
+            [[1.0, 2.0], [3.0, 4.0]]
+        """
         ...
     def lazy(self) -> "LazyArray":
-        """Bridge into a deferred execution pipeline."""
+        """Bridge into a deferred execution pipeline.
+
+        Returns:
+            A LazyArray wrapping this Array.
+        """
         ...
     def sklearn_shape(self) -> Tuple[int, int]:
-        """Return ``(n_samples, n_features)`` for scikit-learn compatibility."""
+        """Return ``(n_samples, n_features)`` for scikit-learn.
+
+        Returns:
+            A tuple (rows, cols).
+
+        Example:
+            >>> Array([[1, 2], [3, 4], [5, 6]]).sklearn_shape()
+            (3, 2)
+        """
         ...
     def validate_sklearn(self) -> None:
-        """Raise if array is not 2D (scikit-learn requirement)."""
+        """Raise if array is not 2D (scikit-learn requirement).
+
+        Raises:
+            ValueError: If ndim != 2.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).validate_sklearn()
+        """
         ...
     def memory_bytes(self) -> int:
-        """Actual memory usage in bytes."""
+        """Actual memory usage in bytes.
+
+        Returns:
+            The number of bytes allocated.
+        """
         ...
     def estimated_bytes(self) -> int:
-        """Estimated memory usage in bytes."""
+        """Estimated memory usage in bytes.
+
+        Returns:
+            The estimated number of bytes.
+        """
         ...
 
 class Tensor:
@@ -1707,18 +2130,33 @@ class Tensor:
         ...
     
     def astype(self, dtype: str) -> "Tensor":
-        """Cast Tensor to 'float32' or 'float64'."""
+        """Cast Tensor to a different dtype.
+
+        Args:
+            dtype: Target dtype (``'float32'`` or ``'float64'``).
+
+        Returns:
+            A new Tensor with the requested dtype.
+        """
         ...
     def to_f32(self) -> "Tensor":
-        """Convert Tensor to 32-bit single precision."""
+        """Convert Tensor to 32-bit single precision.
+
+        Returns:
+            A new Tensor with ``float32`` dtype.
+        """
         ...
     def to_f64(self) -> "Tensor":
-        """Convert Tensor to 64-bit double precision."""
+        """Convert Tensor to 64-bit double precision.
+
+        Returns:
+            A new Tensor with ``float64`` dtype.
+        """
         ...
 
     @property
     def dtype(self) -> str:
-        """Data type string ('float32' / 'float64')."""
+        """Data type string (``'float32'`` or ``'float64'``)."""
         ...
 
     @property
@@ -1732,30 +2170,52 @@ class Tensor:
     @grad.setter
     def grad(self, value: Optional[Array]) -> None: ...
     @property
-    def shape(self) -> Tuple[int, ...]: ...
+    def shape(self) -> Tuple[int, ...]:
+        """Shape of the Tensor as a list of ints."""
+        ...
     @property
-    def ndim(self) -> int: ...
+    def ndim(self) -> int:
+        """Number of dimensions."""
+        ...
     @property
-    def dtype(self) -> str: ...
-    @property
-    def requires_grad(self) -> bool: ...
+    def requires_grad(self) -> bool:
+        """Whether this Tensor is tracking gradients."""
+        ...
     @requires_grad.setter
     def requires_grad(self, value: bool) -> None: ...
     
     def backward(self) -> None:
-        """Compute gradients via reverse-mode autodiff."""
+        """Compute gradients via reverse-mode autodiff.
+
+        Propagates gradients through the computation graph.
+        """
         ...
     def zero_grad(self) -> None:
-        """Reset accumulated gradient to None."""
+        """Reset all parameter gradients to None."""
         ...
     def build_topo(self) -> List["Tensor"]:
-        """Return topological ordering of the computation graph."""
+        """Return topological ordering of the computation graph.
+
+        Returns:
+            A list of Tensors in topological order.
+        """
         ...
     def requires_grad_(self, requires_grad: bool) -> "Tensor":
-        """Set requires_grad in-place, returns self."""
+        """Set requires_grad in-place, returns self.
+
+        Args:
+            requires_grad: Whether to track gradients.
+
+        Returns:
+            self (for chaining).
+        """
         ...
     def update_data(self, new_data: Array) -> None:
-        """Replace underlying data (for optimizer weight updates)."""
+        """Replace underlying data (for optimizer weight updates).
+
+        Args:
+            new_data: The new Array to use as data.
+        """
         ...
 
     def __repr__(self) -> str: ...
@@ -1782,87 +2242,209 @@ class Tensor:
     def __neg__(self) -> "Tensor": ...
 
     def abs(self) -> "Tensor":
-        """Element-wise absolute value (tracked by autograd)."""
+        """Element-wise absolute value (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def sqrt(self) -> "Tensor":
-        """Element-wise square root."""
+        """Element-wise square root (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def clamp(self, min: float, max: float) -> "Tensor":
-        """Clamp values in range [min, max]."""
+        """Clamp values in range [min, max].
+
+        Args:
+            min: Lower bound.
+            max: Upper bound.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def leaky_relu(self, alpha: float = 0.01) -> "Tensor":
-        """Leaky ReLU activation."""
+        """Leaky ReLU activation.
+
+        Args:
+            alpha: Slope for negative values (default 0.01).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def gelu(self) -> "Tensor":
-        """GELU activation."""
+        """GELU activation.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def swish(self) -> "Tensor":
-        """Swish activation."""
+        """Swish activation.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def softmax(self) -> "Tensor":
-        """Softmax activation."""
+        """Softmax activation.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def log_softmax(self) -> "Tensor":
-        """Log Softmax activation."""
+        """Log Softmax activation.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def exp(self) -> "Tensor":
-        """Element-wise ``e^x`` (tracked by autograd)."""
+        """Element-wise ``e^x`` (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def log(self) -> "Tensor":
-        """Element-wise natural logarithm (tracked by autograd)."""
+        """Element-wise natural logarithm (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def tanh(self) -> "Tensor":
-        """Element-wise hyperbolic tangent (tracked by autograd)."""
+        """Element-wise hyperbolic tangent (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def sigmoid(self) -> "Tensor":
-        """Element-wise sigmoid (tracked by autograd)."""
+        """Element-wise sigmoid (tracked by autograd).
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def relu(self) -> "Tensor":
-        """Element-wise Rectified Linear Unit."""
+        """Element-wise Rectified Linear Unit.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     def min(self) -> "Tensor":
-        """Minimum value across all elements."""
+        """Minimum value across all elements.
+
+        Returns:
+            A scalar Tensor.
+        """
         ...
     def max(self) -> "Tensor":
-        """Maximum value across all elements."""
+        """Maximum value across all elements.
+
+        Returns:
+            A scalar Tensor.
+        """
         ...
     def std_dev(self) -> "Tensor":
-        """Standard deviation of all elements."""
+        """Standard deviation of all elements.
+
+        Returns:
+            A scalar Tensor.
+        """
         ...
     def variance(self) -> "Tensor":
-        """Variance of all elements."""
+        """Variance of all elements.
+
+        Returns:
+            A scalar Tensor.
+        """
         ...
 
         """Element-wise ReLU (tracked by autograd)."""
         ...
     def sum(self) -> "Tensor":
-        """Sum all elements into a scalar Tensor (tracked by autograd)."""
+        """Sum all elements into a scalar Tensor (tracked by autograd).
+
+        Returns:
+            A scalar Tensor.
+        """
         ...
     def mean(self) -> "Tensor":
-        """Mean of all elements as a scalar Tensor (tracked by autograd)."""
+        """Mean of all elements as a scalar Tensor (tracked by autograd).
+
+        Returns:
+            A scalar Tensor.
+        """
         ...
     def reshape(self, shape: List[int]) -> "Tensor":
-        """Reshape the Tensor (tracked by autograd)."""
+        """Reshape the Tensor (tracked by autograd).
+
+        Args:
+            shape: Desired shape as a list of ints.
+
+        Returns:
+            A new Tensor with the requested shape.
+        """
         ...
     def transpose(self) -> "Tensor":
-        """Transpose the Tensor (tracked by autograd)."""
+        """Transpose the Tensor (tracked by autograd).
+
+        Returns:
+            A new Tensor with axes swapped.
+        """
         ...
     @property
     def t(self) -> "Tensor":
-        """Shorthand for ``transpose()``."""
+        """Shorthand for ``transpose()``.
+
+        Returns:
+            A new transposed Tensor.
+        """
         ...
 
     @staticmethod
     def zeros(*shape: int, requires_grad: bool = False, **kwargs: Any) -> "Tensor":
-        """Create a zero-filled Tensor."""
+        """Create a zero-filled Tensor.
+
+        Args:
+            *shape: Dimension sizes.
+            requires_grad: Whether to track gradients.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     @staticmethod
     def ones(*shape: int, requires_grad: bool = False, **kwargs: Any) -> "Tensor":
-        """Create a ones-filled Tensor."""
+        """Create a ones-filled Tensor.
+
+        Args:
+            *shape: Dimension sizes.
+            requires_grad: Whether to track gradients.
+
+        Returns:
+            A new Tensor.
+        """
         ...
     @staticmethod
     def randn(*shape: int, requires_grad: bool = False, **kwargs: Any) -> "Tensor":
-        """Create a Tensor with standard normal random values."""
+        """Create a Tensor with standard normal random values.
+
+        Args:
+            *shape: Dimension sizes.
+            requires_grad: Whether to track gradients.
+
+        Returns:
+            A new Tensor.
+        """
         ...
 
 class SGD:
@@ -1871,10 +2453,10 @@ class SGD:
         """Create an SGD optimizer for the given parameters."""
         ...
     def step(self) -> None:
-        """Apply one optimization step."""
+        """Apply one optimization step (update parameters in-place)."""
         ...
     def zero_grad(self) -> None:
-        """Reset all parameter gradients."""
+        """Reset all parameter gradients to None."""
         ...
 
 class Adam:
@@ -1883,24 +2465,44 @@ class Adam:
         """Create an Adam optimizer for the given parameters."""
         ...
     def step(self) -> None:
-        """Apply one optimization step."""
+        """Apply one optimization step (update parameters in-place)."""
         ...
     def zero_grad(self) -> None:
-        """Reset all parameter gradients."""
+        """Reset all parameter gradients to None."""
         ...
 
 class LazyArray:
     """Deferred execution pipeline for fused array operations."""
     @staticmethod
     def open(path: str) -> "LazyArray":
-        """Open a CSV file for lazy processing."""
+        """Open a CSV file for lazy processing.
+
+        Args:
+            path: Path to a CSV file.
+
+        Returns:
+            A LazyArray for deferred computation.
+        """
         ...
     @staticmethod
     def open_bin(path: str, rows: int, cols: int) -> "LazyArray":
-        """Open a binary file for lazy processing."""
+        """Open a binary file for lazy processing.
+
+        Args:
+            path: Path to a binary file.
+            rows: Number of rows.
+            cols: Number of columns.
+
+        Returns:
+            A LazyArray for deferred computation.
+        """
         ...
     def peek(self) -> List[int]:
-        """Return the shape without loading data."""
+        """Return the shape without loading data.
+
+        Returns:
+            A list of [rows, cols].
+        """
         ...
     def sin(self) -> "LazyArray": ...
     def cos(self) -> "LazyArray": ...
@@ -1911,19 +2513,46 @@ class LazyArray:
     def abs(self) -> "LazyArray": ...
     def pow(self, val: float) -> "LazyArray": ...
     def execute(self) -> Array:
-        """Execute the pipeline and return the result as an Array."""
+        """Execute the pipeline and return the result as an Array.
+
+        Returns:
+            The computed Array.
+        """
         ...
     def load(self) -> Array:
-        """Load all data into memory as an Array."""
+        """Load all data into memory as an Array.
+
+        Returns:
+            The loaded Array.
+        """
         ...
     def load_rows(self, start: int, end: int) -> Array:
-        """Load rows ``[start, end)`` into memory."""
+        """Load rows ``[start, end)`` into memory.
+
+        Args:
+            start: First row index (inclusive).
+            end: Last row index (exclusive).
+
+        Returns:
+            An Array with the selected rows.
+        """
         ...
     def chunks(self, chunk_size: int) -> Iterator[Array]:
-        """Iterate over the data in chunks of ``chunk_size`` rows."""
+        """Iterate over the data in chunks of ``chunk_size`` rows.
+
+        Args:
+            chunk_size: Number of rows per chunk.
+
+        Returns:
+            An iterator yielding Array chunks.
+        """
         ...
     def sum(self) -> float:
-        """Sum all elements without loading the full array."""
+        """Sum all elements into a scalar Tensor (tracked by autograd).
+
+        Returns:
+            A scalar Tensor.
+        """
         ...
 
 class ChunkIterator:
@@ -1935,20 +2564,48 @@ class MmapArray:
     """Memory-mapped array for processing datasets larger than RAM."""
     @staticmethod
     def mmap(path: str, rows: int, cols: int) -> "MmapArray":
-        """Memory-map a binary file."""
+        """Memory-map a binary file.
+
+        Args:
+            path: Path to a binary file.
+            rows: Number of rows.
+            cols: Number of columns.
+
+        Returns:
+            A MmapArray.
+        """
         ...
     @property
     def shape(self) -> Tuple[int, int]:
         """Shape of the memory-mapped array."""
         ...
     def load_all(self) -> Array:
-        """Load the entire file into an in-memory Array."""
+        """Load the entire file into an in-memory Array.
+
+        Returns:
+            The loaded Array.
+        """
         ...
     def get_element(self, r: int, c: int) -> float:
-        """Read a single element at row ``r``, column ``c``."""
+        """Read a single element at row ``r``, column ``c``.
+
+        Args:
+            r: Row index.
+            c: Column index.
+
+        Returns:
+            The float value at (r, c).
+        """
         ...
     def chunks(self, chunk_size: int) -> Iterator[Array]:
-        """Iterate over the file in chunks of ``chunk_size`` rows."""
+        """Iterate over the data in chunks of ``chunk_size`` rows.
+
+        Args:
+            chunk_size: Number of rows per chunk.
+
+        Returns:
+            An iterator yielding Array chunks.
+        """
         ...
 
 class MmapChunkIterator:
