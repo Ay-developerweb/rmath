@@ -3726,99 +3726,245 @@ class Vector32:
 
     # ── In-place named mutations ─────────────────────────────────────────────
     def add_(self, other: "Vector32") -> None:
-        """In-place element-wise addition with another Vector32."""
+        """In-place element-wise addition with another Vector32.
+
+        Args:
+            other: A Vector32 or scalar to add in-place.
+        """
         ...
     def sub_(self, other: "Vector32") -> None:
-        """In-place element-wise subtraction with another Vector32."""
+        """In-place element-wise subtraction with another Vector32.
+
+        Args:
+            other: A Vector32 or scalar to subtract.
+        """
         ...
     def mul_(self, other: "Vector32") -> None:
-        """In-place element-wise multiplication with another Vector32."""
+        """In-place element-wise multiplication with another Vector32.
+
+        Args:
+            other: A Vector32 or scalar multiplier.
+        """
         ...
     def div_(self, other: "Vector32") -> None:
-        """In-place element-wise division with another Vector32."""
+        """In-place element-wise division with another Vector32.
+
+        Args:
+            other: A Vector32 or scalar divisor.
+        """
         ...
     def add_scalar_(self, s: float) -> None:
-        """In-place addition of a scalar to every element."""
+        """In-place addition of a scalar to every element.
+
+        Args:
+            s: The scalar value to add.
+        """
         ...
     def sub_scalar_(self, s: float) -> None:
-        """In-place subtraction of a scalar from every element."""
+        """In-place subtraction of a scalar from every element.
+
+        Args:
+            s: The scalar to subtract.
+        """
         ...
     def mul_scalar_(self, s: float) -> None:
-        """In-place multiplication of every element by a scalar."""
+        """In-place multiplication of every element by a scalar.
+
+        Args:
+            s: The scalar multiplier.
+        """
         ...
     def div_scalar_(self, s: float) -> None:
-        """In-place division of every element by a scalar."""
+        """In-place division of every element by a scalar.
+
+        Args:
+            s: The scalar divisor.
+        """
         ...
     def sin_(self) -> None:
-        """In-place element-wise sine."""
+        """In-place element-wise sine.
+
+        Example:
+            >>> v = Vector32([0, 1]); v.sin_(); v
+            Vector32([0.0, 0.841471], dtype=float32)
+        """
         ...
     def cos_(self) -> None:
-        """In-place element-wise cosine."""
+        """In-place element-wise cosine.
+
+        Example:
+            >>> v = Vector32([0, 1]); v.cos_(); v
+            Vector32([1.0, 0.540302], dtype=float32)
+        """
         ...
     def exp_(self) -> None:
-        """In-place element-wise natural exponential."""
+        """In-place element-wise natural exponential.
+
+        Example:
+            >>> v = Vector32([0, 1, 2]); v.exp_(); v
+            Vector32([1.0, 2.718279, 7.389056], dtype=float32)
+        """
         ...
     def sqrt_(self) -> None:
-        """In-place element-wise square root."""
+        """In-place element-wise square root.
+
+        Example:
+            >>> v = Vector32([4, 9]); v.sqrt_(); v
+            Vector32([2.0, 3.0], dtype=float32)
+        """
         ...
     def abs_(self) -> None:
-        """In-place element-wise absolute value."""
+        """In-place element-wise absolute value.
+
+        Example:
+            >>> v = Vector32([-1, 2, -3]); v.abs_(); v
+            Vector32([1.0, 2.0, 3.0], dtype=float32)
+        """
         ...
     def clamp_(self, lo: float, hi: float) -> None:
-        """In-place clamp elements to [lo, hi]."""
+        """In-place clamp elements to [lo, hi].
+
+        Args:
+            lo: Lower bound.
+            hi: Upper bound.
+        """
         ...
 
     # ── Element-wise math ────────────────────────────────────────────────────
     def ceil(self) -> "Vector32":
-        """Round each element toward +infinity."""
+        """Round each element toward +infinity.
+
+        Example:
+            >>> Vector32([1.2, 2.7]).ceil()
+            Vector32([2.0, 3.0], dtype=float32)
+        """
         ...
     def floor(self) -> "Vector32":
-        """Round each element toward -infinity."""
+        """Round each element toward -infinity.
+
+        Example:
+            >>> Vector32([1.2, 2.7]).floor()
+            Vector32([1.0, 2.0], dtype=float32)
+        """
         ...
     def round(self) -> "Vector32":
-        """Round each element to the nearest integer."""
+        """Round each element to the nearest integer.
+
+        Example:
+            >>> Vector32([1.2, 2.7]).round()
+            Vector32([1.0, 3.0], dtype=float32)
+        """
         ...
     def trunc(self) -> "Vector32":
-        """Truncate each element toward zero."""
+        """Truncate each element toward zero.
+
+        Example:
+            >>> Vector32([-1.5, 0.5, 2.7]).trunc()
+            Vector32([-1.0, 0.0, 2.0], dtype=float32)
+        """
         ...
     def fract(self) -> "Vector32":
-        """Return the fractional part of each element."""
+        """Return the fractional part of each element.
+
+        Example:
+            >>> Vector32([1.5, 2.7]).fract()
+            Vector32([0.5, 0.7], dtype=float32)
+        """
         ...
     def abs(self) -> "Vector32":
-        """Element-wise absolute value."""
+        """Element-wise absolute value.
+
+        Example:
+            >>> Vector32([1, 2, 3]).abs()
+            Vector32([1.0, 2.0, 3.0], dtype=float32)
+        """
         ...
     def sqrt(self) -> "Vector32":
-        """Element-wise square root."""
+        """Element-wise square root.
+
+        Example:
+            >>> Vector32([4, 9]).sqrt()
+            Vector32([2.0, 3.0], dtype=float32)
+        """
         ...
     def cbrt(self) -> "Vector32":
-        """Element-wise cube root."""
+        """Element-wise cube root.
+
+        Example:
+            >>> Vector32([8, 27]).cbrt()
+            Vector32([2.0, 3.0], dtype=float32)
+        """
         ...
     def signum(self) -> "Vector32":
-        """Element-wise sign: -1.0, 0.0, or 1.0."""
+        """Element-wise sign: -1.0, 0.0, or 1.0.
+
+        Example:
+            >>> Vector32([-2, 0, 3]).signum()
+            Vector32([-1.0, 0.0, 1.0], dtype=float32)
+        """
         ...
     def recip(self) -> "Vector32":
-        """Element-wise reciprocal: 1/x."""
+        """Element-wise reciprocal: 1/x.
+
+        Example:
+            >>> Vector32([1, 2]).recip()
+            Vector32([1.0, 0.5], dtype=float32)
+        """
         ...
     def sigmoid(self) -> "Vector32":
-        """Element-wise sigmoid: ``1 / (1 + exp(-x))``."""
+        """Element-wise sigmoid: ``1 / (1 + exp(-x))``.
+
+        Example:
+            >>> Vector32([-1, 0, 1]).sigmoid()
+            Vector32([0.268941, 0.5, 0.731059], dtype=float32)
+        """
         ...
     def softmax(self) -> "Vector32":
         """Softmax transformation: ``exp(x_i - max) / sum(exp(x - max))``."""
         ...
     def standardize(self) -> "Vector32":
-        """Standardize to zero-mean, unit-variance."""
+        """Standardize to zero-mean, unit-variance.
+
+        Returns:
+            A new standardized Vector32.
+
+        Example:
+            >>> Vector32([1, 2, 3]).standardize()
+            Vector32([-1.0, 0.0, 1.0], dtype=float32)
+        """
         ...
     def clamp(self, lo: float, hi: float) -> "Vector32":
-        """Clamp every element to [lo, hi]."""
+        """Clamp every element to [lo, hi].
+
+        Args:
+            lo: Lower bound.
+            hi: Upper bound.
+
+        Returns:
+            A new Vector32 with elements clamped.
+        """
         ...
     def clip(self, lo: float, hi: float) -> "Vector32":
-        """Alias for ``clamp``."""
+        """Alias for ``clamp``.
+
+        Args:
+            lo: Lower bound.
+            hi: Upper bound.
+        """
         ...
     def lerp_scalar(self, other: float, t: float) -> "Vector32":
         """Element-wise linear interpolation: ``self[i] + t * (other - self[i])``."""
         ...
     def hypot_scalar(self, y: float) -> "Vector32":
-        """Element-wise hypotenuse: ``sqrt(self[i]^2 + y^2)``."""
+        """Element-wise hypotenuse: ``sqrt(self[i]^2 + y^2)``.
+
+        Args:
+            y: The second leg length.
+
+        Example:
+            >>> Vector32([3, 4]).hypot_scalar(0.0)
+            Vector32([3.0, 4.0], dtype=float32)
+        """
         ...
     def atan2_scalar(self, x: float) -> "Vector32":
         """Element-wise two-argument arctangent: ``atan2(self[i], x)``."""
@@ -3826,136 +3972,322 @@ class Vector32:
 
     # ── Trigonometric ────────────────────────────────────────────────────────
     def sin(self) -> "Vector32":
-        """Element-wise sine."""
+        """Element-wise sine.
+
+        Example:
+            >>> Vector32([0, 1]).sin()
+            Vector32([0.0, 0.841471], dtype=float32)
+        """
         ...
     def cos(self) -> "Vector32":
-        """Element-wise cosine."""
+        """Element-wise cosine.
+
+        Example:
+            >>> Vector32([0, 1]).cos()
+            Vector32([1.0, 0.540302], dtype=float32)
+        """
         ...
     def tan(self) -> "Vector32":
-        """Element-wise tangent."""
+        """Element-wise tangent.
+
+        Example:
+            >>> Vector32([0, 1]).tan()
+            Vector32([0.0, 1.557408], dtype=float32)
+        """
         ...
     def asin(self) -> "Vector32":
-        """Element-wise inverse sine (arcsin)."""
+        """Element-wise inverse sine (arcsin).
+
+        Example:
+            >>> Vector32([0, 0.5]).asin()
+            Vector32([0.0, 0.523599], dtype=float32)
+        """
         ...
     def acos(self) -> "Vector32":
-        """Element-wise inverse cosine (arccos)."""
+        """Element-wise inverse cosine (arccos).
+
+        Example:
+            >>> Vector32([1, 0.5]).acos()
+            Vector32([0.0, 1.047198], dtype=float32)
+        """
         ...
     def atan(self) -> "Vector32":
-        """Element-wise inverse tangent (arctan)."""
+        """Element-wise inverse tangent (arctan).
+
+        Example:
+            >>> Vector32([0, 1]).atan()
+            Vector32([0.0, 0.785398], dtype=float32)
+        """
         ...
     def sinh(self) -> "Vector32":
-        """Element-wise hyperbolic sine."""
+        """Element-wise hyperbolic sine.
+
+        Example:
+            >>> Vector32([0, 1]).sinh()
+            Vector32([0.0, 1.175201], dtype=float32)
+        """
         ...
     def cosh(self) -> "Vector32":
-        """Element-wise hyperbolic cosine."""
+        """Element-wise hyperbolic cosine.
+
+        Example:
+            >>> Vector32([0, 1]).cosh()
+            Vector32([1.0, 1.543081], dtype=float32)
+        """
         ...
     def tanh(self) -> "Vector32":
-        """Element-wise hyperbolic tangent."""
+        """Element-wise hyperbolic tangent.
+
+        Example:
+            >>> Vector32([0, 1]).tanh()
+            Vector32([0.0, 0.761594], dtype=float32)
+        """
         ...
 
     # ── Exponential / Logarithm ──────────────────────────────────────────────
     def exp(self) -> "Vector32":
-        """Element-wise natural exponential: ``e^x``."""
+        """Element-wise natural exponential: ``e^x``.
+
+        Example:
+            >>> Vector32([0, 1, 2]).exp()
+            Vector32([1.0, 2.718279, 7.389056], dtype=float32)
+        """
         ...
     def exp2(self) -> "Vector32":
-        """Element-wise base-2 exponential: ``2^x``."""
+        """Element-wise base-2 exponential: ``2^x``.
+
+        Example:
+            >>> Vector32([0, 1, 2]).exp2()
+            Vector32([1.0, 2.0, 4.0], dtype=float32)
+        """
         ...
     def expm1(self) -> "Vector32":
-        """Element-wise ``e^x - 1``, accurate for small x."""
+        """Element-wise ``e^x - 1``, accurate for small x.
+
+        Example:
+            >>> Vector32([0, 0.001]).expm1()
+            Vector32([0.0, 0.001001], dtype=float32)
+        """
         ...
     def log(self) -> "Vector32":
-        """Element-wise natural logarithm (base e)."""
+        """Element-wise natural logarithm (base e).
+
+        Example:
+            >>> Vector32([1, 2, 3]).log()
+            Vector32([0.0, 0.693147, 1.098612], dtype=float32)
+        """
         ...
     def log2(self) -> "Vector32":
-        """Element-wise base-2 logarithm."""
+        """Element-wise base-2 logarithm.
+
+        Example:
+            >>> Vector32([1, 2, 4]).log2()
+            Vector32([0.0, 1.0, 2.0], dtype=float32)
+        """
         ...
     def log10(self) -> "Vector32":
-        """Element-wise base-10 logarithm."""
+        """Element-wise base-10 logarithm.
+
+        Example:
+            >>> Vector32([1, 10]).log10()
+            Vector32([0.0, 1.0], dtype=float32)
+        """
         ...
     def log1p(self) -> "Vector32":
-        """Element-wise ``ln(1 + x)``, accurate for small x."""
+        """Element-wise ``ln(1 + x)``, accurate for small x.
+
+        Example:
+            >>> Vector32([0, 0.001]).log1p()
+            Vector32([0.0, 0.001], dtype=float32)
+        """
         ...
 
     # ── Statistics & Reductions ──────────────────────────────────────────────
     def sum(self) -> float:
-        """Sum all elements using Kahan compensated summation."""
+        """Sum all elements using Kahan compensated summation.
+
+        Returns:
+            The sum of all elements.
+        """
         ...
     def vsum(self) -> float:
-        """Vectorized parallel sum (alias for ``sum()``)."""
+        """Vectorized parallel sum (alias for ``sum()``).
+
+        Returns:
+            The sum of all elements.
+        """
         ...
     def prod(self) -> float:
-        """Product of all elements."""
+        """Product of all elements.
+
+        Returns:
+            The product of all elements.
+        """
         ...
     def mean(self) -> float:
         """Arithmetic mean. Returns ``NaN`` for empty vectors."""
         ...
     def median(self) -> float:
-        """Median value."""
+        """Median value.
+
+        Returns:
+            The median of the vector.
+        """
         ...
     def percentile(self, q: float) -> float:
-        """Value at the q-th percentile (0-100)."""
+        """Value at the q-th percentile (0-100).
+
+        Args:
+            q: Percentile value between 0 and 100.
+
+        Returns:
+            The interpolated value.
+        """
         ...
     def variance(self) -> float:
-        """Sample variance (n-1 divisor)."""
+        """Sample variance (n-1 divisor).
+
+        Returns:
+            The sample variance.
+        """
         ...
     def pop_variance(self) -> float:
-        """Population variance (n divisor)."""
+        """Population variance (n divisor).
+
+        Returns:
+            The population variance.
+        """
         ...
     def std_dev(self) -> float:
-        """Sample standard deviation."""
+        """Sample standard deviation.
+
+        Returns:
+            The sample std dev (n-1 divisor).
+        """
         ...
     def pop_std_dev(self) -> float:
-        """Population standard deviation."""
+        """Population standard deviation.
+
+        Returns:
+            The population std dev (n divisor).
+        """
         ...
     def min(self) -> float:
-        """Minimum element."""
+        """Minimum element.
+
+        Returns:
+            The smallest value.
+        """
         ...
     def vmin(self) -> float:
-        """Alias for ``min()``."""
+        """Alias for ``min()``.
+
+        Returns:
+            The smallest value.
+        """
         ...
     def max(self) -> float:
-        """Maximum element."""
+        """Maximum element.
+
+        Returns:
+            The largest value.
+        """
         ...
     def vmax(self) -> float:
-        """Alias for ``max()``."""
+        """Alias for ``max()``.
+
+        Returns:
+            The largest value.
+        """
         ...
     def argmin(self) -> int:
-        """Index of the minimum element."""
+        """Index of the minimum element.
+
+        Returns:
+            The index of the smallest value.
+        """
         ...
     def argmax(self) -> int:
-        """Index of the maximum element."""
+        """Index of the maximum element.
+
+        Returns:
+            The index of the largest value.
+        """
         ...
     def norm(self) -> float:
-        """Euclidean (L2) norm: ``sqrt(sum(x^2))``."""
+        """Euclidean (L2) norm: ``sqrt(sum(x^2))``.
+
+        Returns:
+            The L2 norm.
+        """
         ...
     def norm_l1(self) -> float:
-        """Manhattan (L1) norm: ``sum(|x|)``."""
+        """Manhattan (L1) norm: ``sum(|x|)``.
+
+        Returns:
+            The L1 norm.
+        """
         ...
     def norm_inf(self) -> float:
-        """Infinity (max) norm: ``max(|x|)``."""
+        """Infinity (max) norm: ``max(|x|)``.
+
+        Returns:
+            The L-infinity norm.
+        """
         ...
     def norm_lp(self, p: float) -> float:
-        """General Lp norm: ``(sum(|x|^p))^(1/p)``."""
+        """General Lp norm: ``(sum(|x|^p))^(1/p)``.
+
+        Args:
+            p: The norm order.
+
+        Returns:
+            The Lp norm.
+        """
         ...
 
     # ── Predicates ───────────────────────────────────────────────────────────
     def any(self) -> bool:
-        """Return True if any element is non-zero."""
+        """Return True if any element is non-zero.
+
+        Returns:
+            True if at least one element is truthy.
+        """
         ...
     def all(self) -> bool:
-        """Return True if all elements are non-zero."""
+        """Return True if all elements are non-zero.
+
+        Returns:
+            True if every element is truthy.
+        """
         ...
     def isnan(self) -> List[bool]:
-        """Element-wise NaN check."""
+        """Element-wise NaN check.
+
+        Returns:
+            A list of booleans: True where element is NaN.
+        """
         ...
     def isfinite(self) -> List[bool]:
-        """Element-wise finiteness check (not NaN or inf)."""
+        """Element-wise finiteness check (not NaN or inf).
+
+        Returns:
+            A list of booleans: True where element is finite.
+        """
         ...
     def isinf(self) -> List[bool]:
-        """Element-wise infinity check."""
+        """Element-wise infinity check.
+
+        Returns:
+            A list of booleans: True where element is inf or -inf.
+        """
         ...
     def is_integer(self) -> List[bool]:
-        """Element-wise check for integer values."""
+        """Element-wise check for integer values.
+
+        Returns:
+            A list of booleans: True where element is integer-valued.
+        """
         ...
     def is_prime(self) -> List[bool]:
         """Element-wise primality check (elements truncated to integers)."""
@@ -3969,16 +4301,48 @@ class Vector32:
         """Generate a mask: 1.0 where self[i] < threshold, 0.0 otherwise."""
         ...
     def eq_mask(self, value: float) -> "Vector32":
-        """Generate a mask: 1.0 where self[i] == value, 0.0 otherwise."""
+        """Generate a mask: 1.0 where self[i] == value, 0.0 otherwise.
+
+        Args:
+            value: The value to compare against.
+
+        Returns:
+            A Vector32 mask of 0.0s and 1.0s.
+
+        Example:
+            >>> Vector32([1, 2, 3]).eq_mask(2.0)
+            Vector32([0.0, 1.0, 0.0], dtype=float32)
+        """
         ...
     def filter_gt(self, threshold: float) -> "Vector32":
-        """Return only elements greater than threshold."""
+        """Return only elements greater than threshold.
+
+        Args:
+            threshold: The threshold value.
+
+        Returns:
+            A new Vector32 with elements > threshold.
+        """
         ...
     def filter_lt(self, threshold: float) -> "Vector32":
-        """Return only elements less than threshold."""
+        """Return only elements less than threshold.
+
+        Args:
+            threshold: The threshold value.
+
+        Returns:
+            A new Vector32 with elements < threshold.
+        """
         ...
     def filter_by_mask(self, mask: Union[List[bool], "Vector32"]) -> "Vector32":
-        """Return elements where mask[i] is truthy."""
+        """Return elements where mask[i] is truthy.
+
+        Args:
+            mask: A list of booleans.
+
+        Returns:
+            A new Vector32 with only truthy-masked elements.
+        """
         ...
     def filter_by_masks(self, masks: List["Vector32"]) -> "Vector32":
         """Return elements where ALL mask vectors are non-zero (logical AND)."""
@@ -4009,11 +4373,34 @@ class Vector32:
 
     # ── Functional ops (Python callbacks) ────────────────────────────────────
     def map(self, f: Callable[[float], float]) -> "Vector32":
-        """Apply a Python callable elementwise."""
+        """Apply a Python callable elementwise.
+
+        Args:
+            f: A function that takes a float and returns a float.
+
+        Returns:
+            A new Vector32 with f applied to each element.
+
+        Example:
+            >>> Vector32([1, 2, 3]).map(lambda x: x * 2)
+            Vector32([2.0, 4.0, 6.0], dtype=float32)
+        """
         ...
 
     def zip_map(self, other: Union["Vector32", Sequence[float]], f: Callable[[float, float], float]) -> "Vector32":
-        """Pairwise binary map: ``f(a[i], b[i])``."""
+        """Pairwise binary map: ``f(a[i], b[i])``.
+
+        Args:
+            other: Another Vector32.
+            f: A binary callable.
+
+        Returns:
+            A new Vector32 with f applied pairwise.
+
+        Example:
+            >>> Vector32([1, 2, 3]).zip_map(Vector32([10, 20, 30]), lambda a, b: a + b)
+            Vector32([11.0, 22.0, 33.0], dtype=float32)
+        """
         ...
 
     # ── Sorting & Reordering ─────────────────────────────────────────────────
@@ -4024,24 +4411,59 @@ class Vector32:
         """Return a new Vector32 with elements sorted in descending order."""
         ...
     def argsort(self) -> List[int]:
-        """Return the indices that would sort this vector."""
+        """Return the indices that would sort this vector.
+
+        Returns:
+            A list of indices in ascending order.
+        """
         ...
     def reverse(self) -> "Vector32":
-        """Return a new Vector32 with elements in reversed order."""
+        """Return a new Vector32 with elements in reversed order.
+
+        Returns:
+            A new reversed Vector32.
+
+        Example:
+            >>> Vector32([1, 2, 3]).reverse()
+            Vector32([3.0, 2.0, 1.0], dtype=float32)
+        """
         ...
     def unique(self) -> "Vector32":
         """Return a new Vector32 containing only unique elements (sorted)."""
         ...
     def topk(self, k: int) -> Tuple["Vector32", List[int]]:
-        """Return the top-k largest values and their original indices."""
+        """Return the top-k largest values and their original indices.
+
+        Args:
+            k: Number of elements to return.
+
+        Returns:
+            A tuple (values Vector32, indices list).
+        """
         ...
 
     # ── Cumulative Operations ────────────────────────────────────────────────
     def cumsum(self) -> "Vector32":
-        """Cumulative sum: out[i] = sum(self[0..=i])."""
+        """Cumulative sum: out[i] = sum(self[0..=i]).
+
+        Returns:
+            A new Vector32 of prefix sums.
+
+        Example:
+            >>> Vector32([1, 2, 3]).cumsum()
+            Vector32([1.0, 3.0, 6.0], dtype=float32)
+        """
         ...
     def cumprod(self) -> "Vector32":
-        """Cumulative product: out[i] = prod(self[0..=i])."""
+        """Cumulative product: out[i] = prod(self[0..=i]).
+
+        Returns:
+            A new Vector32 of prefix products.
+
+        Example:
+            >>> Vector32([1, 2, 3]).cumprod()
+            Vector32([1.0, 2.0, 6.0], dtype=float32)
+        """
         ...
     def diff(self) -> "Vector32":
         """First-order discrete difference: out[i] = self[i+1] - self[i]."""
@@ -4049,19 +4471,58 @@ class Vector32:
 
     # ── Shaping & Slicing ────────────────────────────────────────────────────
     def head(self, n: int) -> "Vector32":
-        """Return the first n elements."""
+        """Return the first n elements.
+
+        Args:
+            n: Number of elements to take.
+
+        Returns:
+            A new Vector32 of the first n elements.
+        """
         ...
     def tail(self, n: int) -> "Vector32":
-        """Return the last n elements."""
+        """Return the last n elements.
+
+        Args:
+            n: Number of elements from the end.
+
+        Returns:
+            A new Vector32 of the last n elements.
+        """
         ...
     def chunks(self, chunk_size: int) -> List["Vector32"]:
-        """Split into a list of sub-vectors of size chunk_size."""
+        """Split into a list of sub-vectors of size chunk_size.
+
+        Args:
+            chunk_size: Maximum size of each chunk.
+
+        Returns:
+            A list of Vector32 chunks.
+        """
         ...
     def append(self, val: float) -> "Vector32":
-        """Return a new Vector32 with val added at the end."""
+        """Return a new Vector32 with val added at the end.
+
+        Args:
+            val: The value to append.
+
+        Returns:
+            A new Vector32 of length n+1.
+
+        Example:
+            >>> Vector32([1, 2]).append(4.0)
+            Vector32([1.0, 2.0, 4.0], dtype=float32)
+        """
         ...
     def extend(self, other: "Vector32") -> "Vector32":
-        """Return a new Vector32 by concatenating other at the end."""
+        """Return a new Vector32 by concatenating other at the end.
+
+        Args:
+            other: Another Vector32 to concatenate.
+
+        Returns:
+            A new Vector32 of length n + len(other).
+        """
         ...
 
 
