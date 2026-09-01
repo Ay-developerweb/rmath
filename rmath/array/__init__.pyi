@@ -958,12 +958,14 @@ class Array:
                    [ 3.0000,  6.0000]])
         """
         ...
-    @property
     def t(self) -> "Array":
         """Shorthand for ``transpose()`` (2D only).
 
+        Returns:
+            A new transposed Array.
+
         Example:
-            >>> Array([[1, 2], [3, 4]]).t
+            >>> Array([[1, 2], [3, 4]]).t()
             Array([
                    [ 1.0000,  3.0000],
                    [ 2.0000,  4.0000]])
@@ -1336,15 +1338,14 @@ class Array:
             10.0
         """
         ...
-    def mean(self, axis: Optional[int] = None) -> Any:
-        """Mean of elements.
-
-        Args:
-            axis: If None (default), global mean as a float.
-                If 0, column-wise mean (Vector). If 1, row-wise mean (Vector).
+    def mean(self) -> float:
+        """Mean of all elements.
 
         Returns:
-            A float if axis is None, a Vector otherwise.
+            The arithmetic mean as a scalar float.
+
+        Raises:
+            ValueError: If the array is empty.
 
         Example:
             >>> Array([[1, 2, 3], [4, 5, 6]]).mean()
@@ -1373,14 +1374,11 @@ class Array:
             Vector([2.0, 5.0], dtype=float64)
         """
         ...
-    def variance(self, axis: Optional[int] = None) -> Any:
+    def variance(self) -> float:
         """Sample variance (Bessel's correction, n-1 divisor).
 
-        Args:
-            axis: If None, global variance. If 0 or 1, reduce along that axis.
-
         Returns:
-            A float if axis is None, a Vector otherwise.
+            The sample variance as a scalar float.
 
         Example:
             >>> Array([[1, 2, 3], [4, 5, 6]]).variance()
@@ -1398,14 +1396,11 @@ class Array:
             Vector([4.5, 4.5, 4.5], dtype=float64)
         """
         ...
-    def std_dev(self, axis: Optional[int] = None) -> Any:
+    def std_dev(self) -> float:
         """Sample standard deviation.
 
-        Args:
-            axis: If None, global std_dev. If 0 or 1, reduce along that axis.
-
         Returns:
-            A float if axis is None, a Vector otherwise.
+            The sample standard deviation as a scalar float.
 
         Example:
             >>> Array([[1, 2, 3], [4, 5, 6]]).std_dev()
@@ -2401,10 +2396,12 @@ class Tensor:
             A new Tensor with axes swapped.
         """
         ...
-    @property
     def t(self) -> "Tensor":
         """Shorthand for ``transpose()``.
 
+        Returns:
+            A new transposed Tensor.
+        """
         Returns:
             A new transposed Tensor.
         """
