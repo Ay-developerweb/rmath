@@ -28,380 +28,1458 @@ class Array:
     """
 
     def __init__(self, data: Union[Sequence, Vector, Vector32, float, Any], dtype: Optional[str] = None) -> None:
-        """Create an Array from a nested list, Vector, Vector32, or scalar."""
+        """Create an Array from a nested list, Vector, Vector32, or scalar.
+
+        Args:
+            data: Input data — a nested list, Vector, Vector32, scalar, or
+                anything exposing a ``__array__`` protocol (NumPy ndarray).
+            dtype: Optional target dtype (``'float32'`` or ``'float64'``).
+                Defaults to ``'float64'``.
+
+        Example:
+            >>> Array([1, 2, 3])
+            Array([1.0000, 2.0000, 3.0000])
+            >>> Array([[1, 2], [3, 4]])
+            Array([
+                   [ 1.0000,  2.0000],
+                   [ 3.0000,  4.0000]])
+        """
         ...
 
     def astype(self, dtype: str) -> "Array":
-        """Cast Array to 'float32' or 'float64'."""
+        """Cast Array to a different dtype.
+
+        Args:
+            dtype: Target dtype — ``'float32'`` or ``'float64'``.
+
+        Returns:
+            A new Array with the requested dtype.
+
+        Example:
+            >>> Array([1.5, 2.7]).astype('float32')
+            Array([1.5000, 2.7000], dtype=float32)
+        """
         ...
     def to_f32(self) -> "Array":
-        """Convert Array to 32-bit single precision."""
+        """Convert Array to 32-bit single precision.
+
+        Returns:
+            A new Array with ``float32`` dtype.
+
+        Example:
+            >>> Array([1.0, 2.0]).to_f32()
+            Array([1.0000, 2.0000], dtype=float32)
+        """
         ...
     def to_f64(self) -> "Array":
-        """Convert Array to 64-bit double precision."""
+        """Convert Array to 64-bit double precision.
+
+        Returns:
+            A new Array with ``float64`` dtype.
+
+        Example:
+            >>> Array([1.0, 2.0]).to_f32().to_f64()
+            Array([1.0000, 2.0000])
+        """
         ...
 
     # --- Constructors (Static Methods) ---
     @staticmethod
     def zeros(*shape: int, dtype: Optional[str] = None) -> "Array":
-        """Create an Array filled with zeros."""
+        """Create an Array filled with zeros.
+
+        Args:
+            *shape: Dimension sizes (e.g. ``zeros(3)`` or ``zeros(2, 3)``).
+            dtype: Optional target dtype.
+
+        Returns:
+            A zero-filled Array of the given shape.
+
+        Example:
+            >>> Array.zeros(3)
+            Array([0.0000, 0.0000, 0.0000])
+            >>> Array.zeros(2, 3)
+            Array([
+                   [ 0.0000,  0.0000,  0.0000],
+                   [ 0.0000,  0.0000,  0.0000]])
+        """
         ...
     @staticmethod
     def ones(*shape: int, dtype: Optional[str] = None) -> "Array":
-        """Create an Array filled with ones."""
+        """Create an Array filled with ones.
+
+        Args:
+            *shape: Dimension sizes.
+            dtype: Optional target dtype.
+
+        Returns:
+            A ones-filled Array of the given shape.
+
+        Example:
+            >>> Array.ones(2, 3)
+            Array([
+                   [ 1.0000,  1.0000,  1.0000],
+                   [ 1.0000,  1.0000,  1.0000]])
+        """
         ...
     @staticmethod
     def zeros_nd(shape: List[int]) -> "Array":
-        """Create a zero-filled Array from a shape list."""
+        """Create a zero-filled Array from a shape list.
+
+        Args:
+            shape: A list of dimension sizes.
+
+        Returns:
+            A zero-filled Array of the given shape.
+
+        Example:
+            >>> Array.zeros_nd([2, 3])
+            Array([
+                   [ 0.0000,  0.0000,  0.0000],
+                   [ 0.0000,  0.0000,  0.0000]])
+        """
         ...
     @staticmethod
     def ones_nd(shape: List[int]) -> "Array":
-        """Create a ones-filled Array from a shape list."""
+        """Create a ones-filled Array from a shape list.
+
+        Args:
+            shape: A list of dimension sizes.
+
+        Returns:
+            A ones-filled Array of the given shape.
+
+        Example:
+            >>> Array.ones_nd([3])
+            Array([1.0000, 1.0000, 1.0000])
+        """
         ...
     @staticmethod
     def eye(n: int) -> "Array":
-        """Create an ``n × n`` identity matrix."""
+        """Create an ``n x n`` identity matrix.
+
+        Args:
+            n: Number of rows and columns.
+
+        Returns:
+            An n-by-n identity matrix (1 on diagonal, 0 elsewhere).
+
+        Example:
+            >>> Array.eye(3)
+            Array([
+                   [ 1.0000,  0.0000,  0.0000],
+                   [ 0.0000,  1.0000,  0.0000],
+                   [ 0.0000,  0.0000,  1.0000]])
+        """
         ...
     @staticmethod
     def randn(*shape: int) -> "Array":
-        """Create an Array with standard normal random values."""
+        """Create an Array with standard normal random values (Z ~ N(0,1)).
+
+        Args:
+            *shape: Dimension sizes.
+
+        Returns:
+            An Array of the given shape with normally distributed values.
+
+        Example:
+            >>> Array.randn(2, 3).shape
+            [2, 3]
+        """
         ...
     @staticmethod
     def rand_uniform(*shape: int) -> "Array":
-        """Create an Array with uniform random values in [0, 1)."""
+        """Create an Array with uniform random values in [0, 1).
+
+        Args:
+            *shape: Dimension sizes.
+
+        Returns:
+            An Array of the given shape with uniform values.
+
+        Example:
+            >>> Array.rand_uniform(2, 2).shape
+            [2, 2]
+        """
         ...
     @staticmethod
     def arange(start: float, stop: float, step: float) -> "Array":
-        """Create a 1D Array from ``start`` to ``stop`` by ``step``."""
+        """Create a 1D Array from ``start`` to ``stop`` by ``step`` (exclusive).
+
+        Args:
+            start: Start value (inclusive).
+            stop: End value (exclusive).
+            step: Step size between elements.
+
+        Returns:
+            A 1D Array with evenly spaced values.
+
+        Example:
+            >>> Array.arange(0, 5, 1)
+            Array([
+                   [ 0.0000,  1.0000,  2.0000,  3.0000,  4.0000]])
+        """
         ...
     @staticmethod
     def range(start: float, stop: float, step: float) -> "Array":
-        """Alias for ``arange``."""
+        """Alias for ``arange``.
+
+        Args:
+            start: Start value (inclusive).
+            stop: End value (exclusive).
+            step: Step size between elements.
+
+        Returns:
+            A 1D Array with evenly spaced values.
+        """
         ...
     @staticmethod
     def linspace(start: float, stop: float, num: int) -> "Array":
-        """Create a 1D Array with ``num`` evenly spaced values."""
+        """Create a 1D Array with ``num`` evenly spaced values over [start, stop].
+
+        Args:
+            start: Start of interval (inclusive).
+            stop: End of interval (inclusive).
+            num: Number of points to generate.
+
+        Returns:
+            A 1D Array of length num.
+
+        Example:
+            >>> Array.linspace(0, 1, 5)
+            Array([
+                   [ 0.0000,  0.2500,  0.5000,  0.7500,  1.0000]])
+        """
         ...
     @staticmethod
     def full(*args: Union[int, float]) -> "Array":
-        """Create an Array filled with a constant. Last arg is the fill value."""
+        """Create an Array filled with a constant. Last arg is the fill value.
+
+        Args:
+            *args: All args except the last are dimension sizes; the last
+                argument is the fill value.
+
+        Returns:
+            An Array of the given shape filled with the constant.
+
+        Example:
+            >>> Array.full(2, 3, 7.0)
+            Array([
+                   [ 7.0000,  7.0000,  7.0000],
+                   [ 7.0000,  7.0000,  7.0000]])
+        """
         ...
     @staticmethod
     def from_list(data: Sequence[float], shape: Sequence[int]) -> "Array":
-        """Create an Array from a flat list and a shape."""
+        """Create an Array from a flat list and a shape.
+
+        Args:
+            data: A flat sequence of values.
+            shape: Desired shape (length of data must equal product of shape).
+
+        Returns:
+            An Array of the given shape populated with data.
+
+        Example:
+            >>> Array.from_list([1, 2, 3, 4, 5, 6], [2, 3])
+            Array([
+                   [ 1.0000,  2.0000,  3.0000],
+                   [ 4.0000,  5.0000,  6.0000]])
+        """
         ...
     @staticmethod
     def from_numpy(arr: Any) -> "Array":
-        """Create an Array from a NumPy ndarray (copies data)."""
+        """Create an Array from a NumPy ndarray (copies data).
+
+        Args:
+            arr: A NumPy ndarray of any numeric dtype.
+
+        Returns:
+            A new Array with the array data (copied).
+
+        Example:
+            >>> import numpy as np
+            >>> Array.from_numpy(np.array([1.0, 2.0, 3.0]))
+            Array([1.0000, 2.0000, 3.0000])
+        """
         ...
     @staticmethod
     def from_torch(tensor: Any) -> "Array":
-        """Create an Array from a PyTorch tensor."""
+        """Create an Array from a PyTorch tensor.
+
+        Args:
+            tensor: A PyTorch tensor.
+
+        Returns:
+            A new Array with the tensor data (copied).
+        """
         ...
     @staticmethod
     def from_jax(arr: Any) -> "Array":
-        """Create an Array from a JAX array."""
+        """Create an Array from a JAX array.
+
+        Args:
+            arr: A JAX array.
+
+        Returns:
+            A new Array with the JAX data (copied).
+        """
         ...
     @staticmethod
     def from_dataframe(df: Any) -> "Array":
-        """Create an Array from a pandas DataFrame."""
+        """Create an Array from a pandas DataFrame.
+
+        Args:
+            df: A pandas DataFrame with numeric columns.
+
+        Returns:
+            A 2D Array with rows = records and columns = features.
+        """
         ...
 
     # --- Persistence ---
     def save(self, path: str) -> None:
-        """Save to a binary file."""
+        """Save the Array to a binary file.
+
+        Args:
+            path: File path to write to.
+
+        Example:
+            >>> a = Array([1, 2, 3])
+            >>> a.save('data.bin')
+        """
         ...
     @staticmethod
     def load(path: str) -> "Array":
-        """Load from a binary file."""
+        """Load an Array from a binary file.
+
+        Args:
+            path: File path to read from.
+
+        Returns:
+            The loaded Array.
+
+        Example:
+            >>> a = Array.load('data.bin')
+        """
         ...
     def save_bin(self, path: str) -> None:
-        """Save raw binary data."""
+        """Save raw binary data (no header).
+
+        Args:
+            path: File path to write to.
+        """
         ...
     def save_csv(self, path: str, header: Optional[List[str]] = None) -> None:
-        """Save as CSV with optional column headers."""
+        """Save as CSV with optional column headers.
+
+        Args:
+            path: File path to write to.
+            header: Optional list of column names written as the first row.
+        """
         ...
     @staticmethod
     def load_csv(path: str) -> "Array":
-        """Load from a CSV file."""
+        """Load from a CSV file.
+
+        Args:
+            path: Path to a CSV file with numeric data.
+
+        Returns:
+            A 2D Array with rows = records and columns = fields.
+        """
         ...
     @staticmethod
     def load_csv_with_header(path: str) -> Tuple["Array", List[str]]:
-        """Load CSV returning ``(Array, column_names)``."""
+        """Load CSV returning ``(Array, column_names)``.
+
+        Args:
+            path: Path to a CSV file.
+
+        Returns:
+            A tuple of (Array, list of column header strings).
+        """
         ...
     def save_safetensors(self, path: str, key: str) -> None:
-        """Save in SafeTensors format."""
+        """Save in SafeTensors format.
+
+        Args:
+            path: File path to write to.
+            key: Tensor key name inside the SafeTensors archive.
+        """
         ...
     @staticmethod
     def load_safetensors(path: str, key: str) -> "Array":
-        """Load from SafeTensors format."""
+        """Load from SafeTensors format.
+
+        Args:
+            path: Path to a SafeTensors file.
+            key: Tensor key name to load.
+
+        Returns:
+            The loaded Array.
+        """
         ...
 
     # --- Properties ---
     @property
     def shape(self) -> Tuple[int, ...]:
-        """Shape of the array as a tuple."""
+        """Shape of the array as a tuple.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).shape
+            [2, 2]
+        """
         ...
     @property
     def ndim(self) -> int:
-        """Number of dimensions."""
+        """Number of dimensions.
+
+        Example:
+            >>> Array([1, 2, 3]).ndim
+            1
+            >>> Array([[1, 2], [3, 4]]).ndim
+            2
+        """
         ...
     @property
     def size(self) -> int:
-        """Total number of elements."""
+        """Total number of elements.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).size
+            4
+        """
         ...
     @property
     def dtype(self) -> str:
-        """Data type string (e.g. ``'f64'``)."""
+        """Data type string (e.g. ``'float64'`` or ``'float32'``).
+
+        Example:
+            >>> Array([1, 2]).dtype
+            'float64'
+        """
         ...
     def nrows(self) -> int:
-        """Number of rows."""
+        """Number of rows.
+
+        Returns:
+            The size of the first dimension.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).nrows()
+            2
+        """
         ...
     def ncols(self) -> int:
-        """Number of columns."""
+        """Number of columns.
+
+        Returns:
+            The size of the second dimension.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).ncols()
+            2
+        """
         ...
 
     # --- Protocols ---
-    def __repr__(self) -> str: ...
-    def __len__(self) -> int: ...
-    def __getitem__(self, key: Any) -> Any: ...
-    def __setitem__(self, key: Any, value: float) -> None: ...
-    def __array__(self, dtype: Any = None, copy: Any = None) -> Any: ...
-    def __dlpack__(self, stream: Any = None) -> Any: ...
-    def __dlpack_device__(self) -> Tuple[int, int]: ...
+    def __repr__(self) -> str:
+        """Formal string representation.
+
+        Example:
+            >>> repr(Array([1, 2]))
+            'Array([1.0000, 2.0000])'
+        """
+        ...
+    def __len__(self) -> int:
+        """Number of elements in the first dimension.
+
+        Example:
+            >>> len(Array([[1, 2], [3, 4]]))
+            2
+        """
+        ...
+    def __getitem__(self, key: Any) -> Any:
+        """Element access by index, slice, or list of indices.
+
+        Args:
+            key: An int index, slice, or list of indices.
+
+        Returns:
+            A float for single index, an Array for slice/index list.
+
+        Example:
+            >>> Array([10, 20, 30])[1]
+            20.0
+            >>> Array([10, 20, 30])[0:2]
+            Array([10.0000, 20.0000])
+        """
+        ...
+    def __setitem__(self, key: Any, value: float) -> None:
+        """Set element at index.
+
+        Args:
+            key: The position to modify.
+            value: The new value.
+
+        Example:
+            >>> a = Array([1, 2, 3])
+            >>> a[1] = 99.0
+            >>> a
+            Array([1.0000, 99.0000, 3.0000])
+        """
+        ...
+    def __array__(self, dtype: Any = None, copy: Any = None) -> Any:
+        """NumPy array interface (__array__ protocol).
+
+        Args:
+            dtype: Optional target dtype for the returned ndarray.
+            copy: Optional bool; if True always copy, if False never copy.
+
+        Returns:
+            A NumPy ndarray with the Array data.
+        """
+        ...
+    def __dlpack__(self, stream: Any = None) -> Any:
+        """DLPack protocol for zero-copy exchange with other frameworks."""
+        ...
+    def __dlpack_device__(self) -> Tuple[int, int]:
+        """DLPack device type and ID."""
+        ...
 
     # --- Arithmetic Operators ---
-    def __add__(self, other: Any) -> "Array": ...
-    def __radd__(self, other: Any) -> "Array": ...
-    def __iadd__(self, other: Any) -> None: ...
-    def __sub__(self, other: Any) -> "Array": ...
-    def __rsub__(self, other: Any) -> "Array": ...
-    def __isub__(self, other: Any) -> None: ...
-    def __mul__(self, other: Any) -> "Array": ...
-    def __rmul__(self, other: Any) -> "Array": ...
-    def __imul__(self, other: Any) -> None: ...
-    def __truediv__(self, other: Any) -> "Array": ...
-    def __rtruediv__(self, other: Any) -> "Array": ...
-    def __itruediv__(self, other: Any) -> None: ...
-    def __pow__(self, other: Any) -> "Array": ...
-    def __neg__(self) -> "Array": ...
-    def __abs__(self) -> "Array": ...
-    def __matmul__(self, other: Any) -> Any: ...
+    def __add__(self, other: Any) -> "Array":
+        """Element-wise addition.
+
+        Args:
+            other: A scalar, Array, or compatible object to add.
+
+        Returns:
+            A new Array with element-wise sum.
+
+        Example:
+            >>> Array([1, 2]) + Array([10, 20])
+            Array([11.0000, 22.0000])
+            >>> Array([1, 2]) + 5.0
+            Array([6.0000, 7.0000])
+        """
+        ...
+    def __radd__(self, other: Any) -> "Array":
+        """Reflected element-wise addition (scalar + array).
+
+        Example:
+            >>> 5.0 + Array([1, 2])
+            Array([6.0000, 7.0000])
+        """
+        ...
+    def __iadd__(self, other: Any) -> None:
+        """In-place element-wise addition."""
+        ...
+    def __sub__(self, other: Any) -> "Array":
+        """Element-wise subtraction.
+
+        Example:
+            >>> Array([1, 2]) - Array([10, 20])
+            Array([-9.0000, -18.0000])
+        """
+        ...
+    def __rsub__(self, other: Any) -> "Array":
+        """Reflected element-wise subtraction (scalar - array).
+
+        Example:
+            >>> 10.0 - Array([1, 2])
+            Array([9.0000, 8.0000])
+        """
+        ...
+    def __isub__(self, other: Any) -> None:
+        """In-place element-wise subtraction."""
+        ...
+    def __mul__(self, other: Any) -> "Array":
+        """Element-wise multiplication.
+
+        Example:
+            >>> Array([2, 3]) * Array([4, 5])
+            Array([8.0000, 15.0000])
+            >>> Array([2, 3]) * 10.0
+            Array([20.0000, 30.0000])
+        """
+        ...
+    def __rmul__(self, other: Any) -> "Array":
+        """Reflected element-wise multiplication (scalar * array).
+
+        Example:
+            >>> 10.0 * Array([2, 3])
+            Array([20.0000, 30.0000])
+        """
+        ...
+    def __imul__(self, other: Any) -> None:
+        """In-place element-wise multiplication."""
+        ...
+    def __truediv__(self, other: Any) -> "Array":
+        """Element-wise division.
+
+        Example:
+            >>> Array([10, 20]) / Array([2, 4])
+            Array([5.0000, 5.0000])
+            >>> Array([10, 20]) / 5.0
+            Array([2.0000, 4.0000])
+        """
+        ...
+    def __rtruediv__(self, other: Any) -> "Array":
+        """Reflected element-wise division (scalar / array).
+
+        Example:
+            >>> 30.0 / Array([2, 3, 5])
+            Array([15.0000, 10.0000, 6.0000])
+        """
+        ...
+    def __itruediv__(self, other: Any) -> None:
+        """In-place element-wise division."""
+        ...
+    def __pow__(self, other: Any) -> "Array":
+        """Element-wise exponentiation.
+
+        Example:
+            >>> Array([2, 3]) ** 2.0
+            Array([4.0000, 9.0000])
+        """
+        ...
+    def __neg__(self) -> "Array":
+        """Element-wise negation.
+
+        Example:
+            >>> -Array([1, -2, 3])
+            Array([-1.0000, 2.0000, -3.0000])
+        """
+        ...
+    def __abs__(self) -> "Array":
+        """Element-wise absolute value.
+
+        Example:
+            >>> abs(Array([-3, 4]))
+            Array([3.0000, 4.0000])
+        """
+        ...
+    def __matmul__(self, other: Any) -> Any:
+        """Matrix multiplication (``self @ other``).
+
+        Supports 2D @ 2D (matrix multiply) and 2D @ 1D (matrix-vector).
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]) @ Array([[5, 6], [7, 8]])
+            Array([
+                   [19.0000, 22.0000],
+                   [43.0000, 50.0000]])
+        """
+        ...
 
     # --- Named Arithmetic ---
     def add(self, other: Any) -> "Array":
-        """Element-wise addition."""
+        """Element-wise addition.
+
+        Args:
+            other: A scalar, Array, or compatible object.
+
+        Returns:
+            A new Array with element-wise sum.
+
+        Example:
+            >>> Array([1, 2]).add(Array([10, 20]))
+            Array([11.0000, 22.0000])
+        """
         ...
     def sub(self, other: Any) -> "Array":
-        """Element-wise subtraction."""
+        """Element-wise subtraction.
+
+        Example:
+            >>> Array([10, 20]).sub(Array([1, 2]))
+            Array([9.0000, 18.0000])
+        """
         ...
     def mul(self, other: Any) -> "Array":
-        """Element-wise multiplication."""
+        """Element-wise multiplication.
+
+        Example:
+            >>> Array([2, 3]).mul(Array([4, 5]))
+            Array([8.0000, 15.0000])
+        """
         ...
     def div(self, other: Any) -> "Array":
-        """Element-wise division."""
+        """Element-wise division.
+
+        Example:
+            >>> Array([10, 20]).div(Array([2, 4]))
+            Array([5.0000, 5.0000])
+        """
         ...
     def pow(self, other: Any) -> "Array":
-        """Element-wise exponentiation."""
+        """Element-wise exponentiation.
+
+        Example:
+            >>> Array([2, 3]).pow(2.0)
+            Array([4.0000, 9.0000])
+        """
         ...
     def add_array(self, other: "Array") -> "Array":
-        """Element-wise addition with another Array."""
+        """Element-wise addition with another Array.
+
+        Args:
+            other: Another Array of the same shape (or broadcastable).
+
+        Returns:
+            A new Array with element-wise sum.
+
+        Example:
+            >>> Array([1, 2]).add_array(Array([10, 20]))
+            Array([11.0000, 22.0000])
+        """
         ...
     def sub_array(self, other: "Array") -> "Array":
-        """Element-wise subtraction with another Array."""
+        """Element-wise subtraction with another Array.
+
+        Example:
+            >>> Array([10, 20]).sub_array(Array([1, 2]))
+            Array([9.0000, 18.0000])
+        """
         ...
     def mul_array_elementwise(self, other: "Array") -> "Array":
-        """Hadamard (element-wise) product with another Array."""
+        """Hadamard (element-wise) product with another Array.
+
+        Example:
+            >>> Array([2, 3]).mul_array_elementwise(Array([4, 5]))
+            Array([8.0000, 15.0000])
+        """
         ...
     def div_array_elementwise(self, other: "Array") -> "Array":
-        """Element-wise division by another Array."""
+        """Element-wise division by another Array.
+
+        Example:
+            >>> Array([10, 20]).div_array_elementwise(Array([2, 4]))
+            Array([5.0000, 5.0000])
+        """
         ...
     def matmul(self, other: Any) -> Any:
-        """Matrix multiplication."""
+        """Matrix multiplication.
+
+        Supports 2D @ 2D (matrix multiply) and 2D @ 1D (matrix-vector).
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).matmul(Array([[5, 6], [7, 8]]))
+            Array([
+                   [19.0000, 22.0000],
+                   [43.0000, 50.0000]])
+        """
         ...
     def matmul_trans(self, other: Vector) -> Vector:
-        """Multiply this matrix by a Vector (treated as column vector)."""
+        """Multiply this matrix by a Vector (treated as column vector).
+
+        Args:
+            other: A Vector of length matching the number of columns.
+
+        Returns:
+            A Vector result of the matrix-vector product.
+        """
         ...
 
     # --- Comparison ---
     def gt(self, val: float) -> List[bool]:
-        """Element-wise greater-than check."""
+        """Element-wise greater-than check.
+
+        Args:
+            val: Scalar threshold.
+
+        Returns:
+            A list of booleans: True where element > val.
+
+        Example:
+            >>> Array([1, 5, 3]).gt(3)
+            [False, True, False]
+        """
         ...
     def lt(self, val: float) -> List[bool]:
-        """Element-wise less-than check."""
+        """Element-wise less-than check.
+
+        Example:
+            >>> Array([1, 5, 3]).lt(3)
+            [True, False, False]
+        """
         ...
     def ge(self, val: float) -> List[bool]:
-        """Element-wise greater-or-equal check."""
+        """Element-wise greater-or-equal check.
+
+        Example:
+            >>> Array([1, 5, 3]).ge(3)
+            [False, True, True]
+        """
         ...
     def le(self, val: float) -> List[bool]:
-        """Element-wise less-or-equal check."""
+        """Element-wise less-or-equal check.
+
+        Example:
+            >>> Array([1, 5, 3]).le(3)
+            [True, False, True]
+        """
         ...
     def eq_scalar(self, val: float) -> List[bool]:
-        """Element-wise equality check."""
+        """Element-wise equality check against a scalar.
+
+        Example:
+            >>> Array([1, 2, 3]).eq_scalar(2)
+            [False, True, False]
+        """
         ...
     def ne_scalar(self, val: float) -> List[bool]:
-        """Element-wise inequality check."""
+        """Element-wise inequality check against a scalar.
+
+        Example:
+            >>> Array([1, 2, 3]).ne_scalar(2)
+            [True, False, True]
+        """
         ...
     def isnan(self) -> List[bool]:
-        """Element-wise NaN check."""
+        """Element-wise NaN check.
+
+        Returns:
+            A list of booleans: True where the element is NaN.
+
+        Example:
+            >>> Array([1, float('nan'), 3]).isnan()
+            [False, True, False]
+        """
         ...
     def isfinite(self) -> List[bool]:
-        """Element-wise finiteness check."""
+        """Element-wise finiteness check (not NaN or inf).
+
+        Example:
+            >>> Array([1, float('inf'), 3]).isfinite()
+            [True, False, True]
+        """
         ...
     def isinf(self) -> List[bool]:
-        """Element-wise infinity check."""
+        """Element-wise infinity check.
+
+        Example:
+            >>> Array([1, float('inf'), 3]).isinf()
+            [False, True, False]
+        """
         ...
     def where_scalar(self, mask: List[bool], other: float) -> "Array":
-        """Select from ``self`` where mask is True, ``other`` where False."""
+        """Select from ``self`` where mask is True, ``other`` where False.
+
+        Args:
+            mask: A list of booleans (same length as flattened array).
+            other: The scalar value to use where mask is False.
+
+        Returns:
+            A new Array with elements selected by the mask.
+
+        Example:
+            >>> Array([1, 2, 3, 4]).where_scalar([True, False, True, False], 99.0)
+            Array([1.0000, 99.0000, 3.0000, 99.0000])
+        """
         ...
 
     # --- Shape & Layout ---
     def reshape(self, shape: List[int]) -> "Array":
-        """Reshape without copying data (total size must match)."""
+        """Reshape without copying data (total size must match).
+
+        Args:
+            shape: Desired shape as a list of ints.
+
+        Returns:
+            A new Array view with the requested shape.
+
+        Raises:
+            ValueError: If total number of elements doesn't match.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).reshape([3, 2])
+            Array([
+                   [ 1.0000,  2.0000],
+                   [ 3.0000,  4.0000],
+                   [ 5.0000,  6.0000]])
+        """
         ...
     def flatten(self) -> "Array":
-        """Flatten to a 1D Array."""
+        """Flatten to a 1D Array (row-major order).
+
+        Returns:
+            A new 1D Array containing all elements.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).flatten()
+            Array([
+                   [ 1.0000,  2.0000,  3.0000,  4.0000,  5.0000,  6.0000]])
+        """
         ...
     def squeeze(self) -> "Array":
-        """Remove dimensions of size 1."""
+        """Remove dimensions of size 1.
+
+        Returns:
+            A new Array with all size-1 dimensions removed.
+
+        Example:
+            >>> Array([[1, 2, 3]]).squeeze()
+            Array([1.0000, 2.0000, 3.0000])
+        """
         ...
     def expand_dims(self, axis: int) -> "Array":
-        """Insert a new dimension of size 1 at ``axis``."""
+        """Insert a new dimension of size 1 at ``axis``.
+
+        Args:
+            axis: Position at which to insert the new axis.
+
+        Returns:
+            A new Array with an extra dimension.
+
+        Example:
+            >>> Array([1, 2, 3]).expand_dims(0)
+            Array([
+                   [ 1.0000,  2.0000,  3.0000]])
+            >>> Array([1, 2, 3]).expand_dims(1)
+            Array([
+                   [ 1.0000],
+                   [ 2.0000],
+                   [ 3.0000]])
+        """
         ...
     def transpose(self) -> "Array":
-        """Transpose the matrix (swap rows and columns)."""
+        """Transpose the matrix (swap rows and columns).
+
+        Returns:
+            A new Array with axes swapped (2D only).
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).transpose()
+            Array([
+                   [ 1.0000,  4.0000],
+                   [ 2.0000,  5.0000],
+                   [ 3.0000,  6.0000]])
+        """
         ...
     @property
     def t(self) -> "Array":
-        """Shorthand for ``transpose()``."""
+        """Shorthand for ``transpose()`` (2D only).
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).t
+            Array([
+                   [ 1.0000,  3.0000],
+                   [ 2.0000,  4.0000]])
+        """
         ...
     def slice_rows(self, start: int, end: int) -> "Array":
-        """Return rows ``[start, end)``."""
+        """Return rows ``[start, end)``.
+
+        Args:
+            start: First row index (inclusive).
+            end: Last row index (exclusive).
+
+        Returns:
+            A new Array containing the selected rows.
+
+        Example:
+            >>> Array([[1, 2], [3, 4], [5, 6]]).slice_rows(0, 2)
+            Array([
+                   [ 1.0000,  2.0000],
+                   [ 3.0000,  4.0000]])
+        """
         ...
     def get_row(self, i: int) -> List[float]:
-        """Return row ``i`` as a Python list."""
+        """Return row ``i`` as a Python list.
+
+        Args:
+            i: Row index.
+
+        Returns:
+            A list of floats for the given row.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).get_row(0)
+            [1.0, 2.0, 3.0]
+        """
         ...
     def get_col(self, j: int) -> List[float]:
-        """Return column ``j`` as a Python list."""
+        """Return column ``j`` as a Python list.
+
+        Args:
+            j: Column index.
+
+        Returns:
+            A list of floats for the given column.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).get_col(1)
+            [2.0, 5.0]
+        """
         ...
     def copy(self) -> "Array":
-        """Return a deep copy."""
+        """Return a deep copy (modifying the copy does not affect the original).
+
+        Returns:
+            A new Array with independent data.
+
+        Example:
+            >>> a = Array([[1, 2], [3, 4]])
+            >>> b = a.copy()
+            >>> b[0, 0] = 99
+            >>> a[0, 0]
+            1.0
+        """
         ...
     def pad(self, top: int, bottom: int, left: int, right: int, val: float = 0.0) -> "Array":
-        """Pad the array with ``val`` on each side."""
+        """Pad the array with ``val`` on each side (2D only).
+
+        Args:
+            top: Number of rows to add above.
+            bottom: Number of rows to add below.
+            left: Number of columns to add on the left.
+            right: Number of columns to add on the right.
+            val: Fill value (default 0.0).
+
+        Returns:
+            A new padded Array.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).pad(1, 1, 1, 1, 0.0)
+            Array([
+                   [ 0.0000,  0.0000,  0.0000,  0.0000],
+                   [ 0.0000,  1.0000,  2.0000,  0.0000],
+                   [ 0.0000,  3.0000,  4.0000,  0.0000],
+                   [ 0.0000,  0.0000,  0.0000,  0.0000]])
+        """
         ...
 
     # --- Linear Algebra ---
     def is_symmetric(self) -> bool:
-        """Check if a 2D array is symmetric (A = A^T)."""
+        """Check if a 2D array is symmetric (A = A^T).
+
+        Returns:
+            True if the matrix equals its transpose.
+
+        Example:
+            >>> Array([[2, 1], [1, 3]]).is_symmetric()
+            True
+        """
         ...
     def is_positive_definite(self) -> bool:
-        """Check if a 2D array is positive definite via Cholesky decomposition."""
+        """Check if a 2D array is positive definite (via Cholesky).
+
+        Returns:
+            True if Cholesky decomposition succeeds.
+
+        Example:
+            >>> Array([[2, 1], [1, 3]]).is_positive_definite()
+            True
+        """
         ...
     def inv(self) -> "Array":
-        """Compute the matrix inverse."""
+        """Compute the matrix inverse.
+
+        Returns:
+            The inverse matrix A^{-1}.
+
+        Raises:
+            ValueError: If the matrix is singular.
+
+        Example:
+            >>> Array([[2, 1], [1, 3]]).inv()
+            Array([
+                   [ 0.6000, -0.2000],
+                   [-0.2000,  0.4000]])
+        """
         ...
     def det(self) -> float:
-        """Compute the determinant."""
+        """Compute the determinant.
+
+        Returns:
+            The scalar determinant of the matrix.
+
+        Example:
+            >>> Array([[2, 1], [1, 3]]).det()
+            5.0
+        """
         ...
     def solve(self, b: "Array") -> "Array":
-        """Solve ``Ax = b`` for ``x``."""
+        """Solve ``Ax = b`` for ``x``.
+
+        Args:
+            b: The right-hand side, a 2D Array (column vector).
+
+        Returns:
+            The solution Array ``x`` such that ``A @ x == b``.
+
+        Raises:
+            ValueError: If the matrix is singular or dimensions don't match.
+
+        Example:
+            >>> Array([[2, 1], [1, 3]]).solve(Array([[5], [7]]))
+            Array([
+                   [ 1.6000],
+                   [ 1.8000]])
+        """
         ...
     def trace(self) -> float:
-        """Sum of diagonal elements."""
+        """Sum of diagonal elements.
+
+        Returns:
+            The trace of the matrix.
+
+        Example:
+            >>> Array([[2, 1], [1, 3]]).trace()
+            5.0
+        """
         ...
     def rank(self) -> int:
-        """Numerical rank of the matrix."""
+        """Numerical rank of the matrix.
+
+        Returns:
+            The number of linearly independent rows/columns.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).rank()
+            2
+        """
         ...
     def qr(self) -> Tuple["Array", "Array"]:
-        """QR decomposition, returns ``(Q, R)``."""
+        """QR decomposition, returns ``(Q, R)``.
+
+        Returns:
+            A tuple (Q, R) where Q is orthogonal and R is upper-triangular.
+
+        Example:
+            >>> q, r = Array([[1, 2], [3, 4]]).qr()
+        """
         ...
     def svd(self) -> Tuple["Array", Vector, "Array"]:
-        """Singular Value Decomposition, returns ``(U, S, Vt)``."""
+        """Singular Value Decomposition, returns ``(U, S, Vt)``.
+
+        Returns:
+            A tuple (U, S, Vt) where U and Vt are orthogonal and S is a
+            Vector of singular values.
+
+        Example:
+            >>> u, s, vt = Array([[1, 2], [3, 4]]).svd()
+        """
         ...
     def eigh(self) -> Tuple[Vector, "Array"]:
-        """Eigenvalues and eigenvectors of a symmetric matrix."""
+        """Eigenvalues and eigenvectors of a symmetric matrix.
+
+        Returns:
+            A tuple (eigenvalues, eigenvectors) where eigenvalues is a Vector
+            and eigenvectors is an Array with eigenvectors as columns.
+
+        Raises:
+            ValueError: If the matrix is not symmetric.
+
+        Example:
+            >>> evals, evecs = Array([[2, 1], [1, 3]]).eigh()
+        """
         ...
     def cholesky(self) -> "Array":
-        """Cholesky decomposition of a positive-definite matrix."""
+        """Cholesky decomposition of a positive-definite matrix.
+
+        Returns:
+            A lower-triangular Array L such that ``A = L @ L.T``.
+
+        Raises:
+            ValueError: If the matrix is not positive definite.
+
+        Example:
+            >>> Array([[4, 2], [2, 3]]).cholesky()
+            Array([
+                   [ 2.0000,  0.0000],
+                   [ 1.0000,  1.4142]])
+        """
         ...
     def pseudo_inv(self) -> "Array":
-        """Moore-Penrose pseudo-inverse."""
+        """Moore-Penrose pseudo-inverse.
+
+        Returns:
+            The pseudo-inverse A^+ of the matrix.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).pseudo_inv()
+            Array([...])
+        """
         ...
     def gram_matrix(self) -> "Array":
-        """Gram matrix: ``A^T @ A``."""
+        """Gram matrix: ``A^T @ A``.
+
+        Returns:
+            A square symmetric Array of shape (n_cols, n_cols).
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).gram_matrix()
+            Array([
+                   [10.0000, 14.0000],
+                   [14.0000, 20.0000]])
+        """
         ...
     def norm_frobenius(self) -> float:
-        """Frobenius norm: ``sqrt(sum(x²))``."""
+        """Frobenius norm: ``sqrt(sum(x^2))``.
+
+        Returns:
+            The Frobenius norm of the matrix.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).norm_frobenius()
+            5.477225575051661
+        """
         ...
 
     # --- Geometry & Stats ---
     def distance(self, other: "Array") -> float:
-        """Euclidean distance between two arrays."""
+        """Euclidean distance between two 2D arrays (row-wise).
+
+        Args:
+            other: Another 2D Array of the same shape.
+
+        Returns:
+            The Euclidean distance.
+
+        Raises:
+            ValueError: If inputs are not 2D or shapes differ.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).distance(Array([[4, 5], [6, 7]]))
+            4.242640687119285
+        """
         ...
     def cdist(self, other: "Array") -> "Array":
-        """Pairwise distance matrix between rows of two arrays."""
+        """Pairwise distance matrix between rows of two arrays.
+
+        Args:
+            other: Another 2D Array.
+
+        Returns:
+            A 2D Array of shape (n_rows_self, n_rows_other) with distances.
+
+        Example:
+            >>> Array([[1, 2, 3]]).cdist(Array([[4, 5, 6]]))
+            Array([
+                   [ 5.1962]])
+        """
         ...
     def normalize(self, mean: Any, std: Any) -> "Array":
-        """Z-score normalization: ``(self - mean) / std``."""
+        """Z-score normalization: ``(self - mean) / std``.
+
+        Args:
+            mean: Mean value (scalar, Vector, or Array).
+            std: Standard deviation value (scalar, Vector, or Array).
+
+        Returns:
+            A normalized Array.
+
+        Example:
+            >>> a = Array([[1, 2], [3, 4]])
+            >>> a.normalize(a.mean(), a.std_dev())
+            Array([...])
+        """
         ...
     def correlation_matrix(self) -> "Array":
-        """Pearson correlation matrix (rows = variables)."""
+        """Pearson correlation matrix (rows = variables, columns = observations).
+
+        Returns:
+            A 2D Array where entry (i, j) is the Pearson correlation between
+            variables i and j.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).correlation_matrix()
+            Array([
+                   [ 1.0000,  1.0000],
+                   [ 1.0000,  1.0000]])
+        """
         ...
     def covariance(self) -> "Array":
-        """Covariance matrix (rows = variables)."""
+        """Covariance matrix (rows = variables, columns = observations).
+
+        Returns:
+            A 2D Array where entry (i, j) is the covariance between
+            variables i and j.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).covariance()
+            Array([
+                   [ 2.0000,  2.0000],
+                   [ 2.0000,  2.0000]])
+        """
         ...
 
     # --- Reductions ---
     def sum(self, axis: Optional[int] = None) -> Any:
-        """Sum elements. Pass ``axis`` to reduce along a dimension."""
+        """Sum elements.
+
+        Args:
+            axis: If None (default), sum all elements to a scalar.
+                If 0, sum along rows (reduce to a Vector).
+                If 1, sum along columns (reduce to a Vector).
+
+        Returns:
+            A float if axis is None, a Vector otherwise.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).sum()
+            21.0
+            >>> Array([[1, 2, 3], [4, 5, 6]]).sum(axis=0)
+            Vector([5.0, 7.0, 9.0], dtype=float64)
+            >>> Array([[1, 2, 3], [4, 5, 6]]).sum(axis=1)
+            Vector([6.0, 15.0], dtype=float64)
+        """
         ...
     def sum_all(self) -> float:
-        """Sum all elements to a scalar."""
+        """Sum all elements to a scalar.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).sum_all()
+            10.0
+        """
         ...
     def mean(self, axis: Optional[int] = None) -> Any:
-        """Mean of elements. Pass ``axis`` to reduce along a dimension."""
+        """Mean of elements.
+
+        Args:
+            axis: If None (default), global mean as a float.
+                If 0, column-wise mean (Vector). If 1, row-wise mean (Vector).
+
+        Returns:
+            A float if axis is None, a Vector otherwise.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).mean()
+            3.5
+        """
         ...
     def mean_axis0(self) -> Vector:
-        """Column-wise mean (reduce rows)."""
+        """Column-wise mean (reduce rows).
+
+        Returns:
+            A Vector of column means.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).mean_axis0()
+            Vector([2.5, 3.5, 4.5], dtype=float64)
+        """
         ...
     def mean_axis1(self) -> Vector:
-        """Row-wise mean (reduce columns)."""
+        """Row-wise mean (reduce columns).
+
+        Returns:
+            A Vector of row means.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).mean_axis1()
+            Vector([2.0, 5.0], dtype=float64)
+        """
         ...
     def variance(self, axis: Optional[int] = None) -> Any:
-        """Sample variance. Pass ``axis`` to reduce along a dimension."""
+        """Sample variance (Bessel's correction, n-1 divisor).
+
+        Args:
+            axis: If None, global variance. If 0 or 1, reduce along that axis.
+
+        Returns:
+            A float if axis is None, a Vector otherwise.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).variance()
+            3.5
+        """
         ...
     def var_axis0(self) -> Vector:
-        """Column-wise sample variance."""
+        """Column-wise sample variance.
+
+        Returns:
+            A Vector of column variances.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).var_axis0()
+            Vector([4.5, 4.5, 4.5], dtype=float64)
+        """
         ...
     def std_dev(self, axis: Optional[int] = None) -> Any:
-        """Sample standard deviation."""
+        """Sample standard deviation.
+
+        Args:
+            axis: If None, global std_dev. If 0 or 1, reduce along that axis.
+
+        Returns:
+            A float if axis is None, a Vector otherwise.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).std_dev()
+            1.8708286933869707
+        """
         ...
     def std_axis0(self) -> Vector:
-        """Column-wise standard deviation."""
+        """Column-wise standard deviation.
+
+        Returns:
+            A Vector of column standard deviations.
+
+        Example:
+            >>> Array([[1, 2, 3], [4, 5, 6]]).std_axis0()
+            Vector([2.1213, 2.1213, 2.1213], dtype=float64)
+        """
         ...
     def min(self) -> float:
-        """Global minimum element."""
+        """Global minimum element.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).min()
+            1.0
+        """
         ...
     def max(self) -> float:
-        """Global maximum element."""
+        """Global maximum element.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).max()
+            4.0
+        """
         ...
     def argmin(self) -> int:
-        """Flat index of the minimum element."""
+        """Flat index of the minimum element.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).argmin()
+            0
+        """
         ...
     def argmax(self) -> int:
-        """Flat index of the maximum element."""
+        """Flat index of the maximum element.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).argmax()
+            3
+        """
         ...
     def prod(self) -> float:
-        """Product of all elements."""
+        """Product of all elements.
+
+        Example:
+            >>> Array([[1, 2], [3, 4]]).prod()
+            24.0
+        """
         ...
 
     # --- Math ---
     def abs(self) -> "Array":
-        """Element-wise absolute value."""
+        """Element-wise absolute value.
+
+        Example:
+            >>> Array([-3, 4, -5]).abs()
+            Array([3.0000, 4.0000, 5.0000])
+        """
         ...
     def sqrt(self) -> "Array":
-        """Element-wise square root."""
+        """Element-wise square root.
+
+        Example:
+            >>> Array([4, 9, 16]).sqrt()
+            Array([2.0000, 3.0000, 4.0000])
+        """
         ...
     def cbrt(self) -> "Array":
         """Element-wise cube root."""
