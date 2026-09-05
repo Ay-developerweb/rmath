@@ -1455,13 +1455,13 @@ impl Array {
                 }
 
                 let mut out = vec![0.0_f32; m * n];
-                let rsa = self.strides[0];
-                let csa = self.strides[1];
-                let rsb = other.strides[0];
-                let csb = other.strides[1];
 
                 let s_contig = self.to_contiguous();
                 let o_contig = other.to_contiguous();
+                let rsa = s_contig.strides[0];
+                let csa = s_contig.strides[1];
+                let rsb = o_contig.strides[0];
+                let csb = o_contig.strides[1];
                 let s_slice = s_contig.data_f32();
                 let o_slice = o_contig.data_f32();
 
@@ -1507,24 +1507,23 @@ impl Array {
             let slice_size = m * n;
             let mut out_data = vec![0.0_f32; batch_count * slice_size];
 
-            let rsa = self.strides[nd1 - 2];
-            let csa = self.strides[nd1 - 1];
-            let rsb = other.strides[nd2 - 2];
-            let csb = other.strides[nd2 - 1];
-
             let s_contig = self.to_contiguous();
             let o_contig = other.to_contiguous();
+            let rsa = s_contig.strides[nd1 - 2];
+            let csa = s_contig.strides[nd1 - 1];
+            let rsb = o_contig.strides[nd2 - 2];
+            let csb = o_contig.strides[nd2 - 1];
             let s_slice = s_contig.to_vec_f32();
             let o_slice = o_contig.to_vec_f32();
 
             let res_batch_strides = Array::compute_strides(&res_batch);
             let b_st1 = if nd1 > 2 {
-                &self.strides[..nd1 - 2]
+                &s_contig.strides[..nd1 - 2]
             } else {
                 &[]
             };
             let b_st2 = if nd2 > 2 {
-                &other.strides[..nd2 - 2]
+                &o_contig.strides[..nd2 - 2]
             } else {
                 &[]
             };
@@ -1588,13 +1587,13 @@ impl Array {
             }
 
             let mut out = vec![0.0; m * n];
-            let rsa = self.strides[0];
-            let csa = self.strides[1];
-            let rsb = other.strides[0];
-            let csb = other.strides[1];
 
             let s_contig = self.to_contiguous();
             let o_contig = other.to_contiguous();
+            let rsa = s_contig.strides[0];
+            let csa = s_contig.strides[1];
+            let rsb = o_contig.strides[0];
+            let csb = o_contig.strides[1];
             // data() panics on f32 storage (process abort under panic="abort");
             // mixed f32/f64 operands are promoted to owned f64 buffers here.
             let s_buf: Vec<f64>;
@@ -1654,24 +1653,23 @@ impl Array {
         let slice_size = m * n;
         let mut out_data = vec![0.0; batch_count * slice_size];
 
-        let rsa = self.strides[nd1 - 2];
-        let csa = self.strides[nd1 - 1];
-        let rsb = other.strides[nd2 - 2];
-        let csb = other.strides[nd2 - 1];
-
         let s_contig = self.to_contiguous();
         let o_contig = other.to_contiguous();
+        let rsa = s_contig.strides[nd1 - 2];
+        let csa = s_contig.strides[nd1 - 1];
+        let rsb = o_contig.strides[nd2 - 2];
+        let csb = o_contig.strides[nd2 - 1];
         let s_slice = s_contig.to_vec_f64();
         let o_slice = o_contig.to_vec_f64();
 
         let res_batch_strides = Array::compute_strides(&res_batch);
         let b_st1 = if nd1 > 2 {
-            &self.strides[..nd1 - 2]
+            &s_contig.strides[..nd1 - 2]
         } else {
             &[]
         };
         let b_st2 = if nd2 > 2 {
-            &other.strides[..nd2 - 2]
+            &o_contig.strides[..nd2 - 2]
         } else {
             &[]
         };
