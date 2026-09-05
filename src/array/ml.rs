@@ -287,30 +287,128 @@ impl Array {
     ///     >>> a.softmax()
     ///     Array([[0.0900, 0.2447, 0.6652]])
     pub fn softmax(&self) -> Self {
-        let (r, c) = (self.nrows(), self.ncols());
-        let d = self.to_vec_f64();
-        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
-            let row = &d[i*c..(i+1)*c];
-            let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let exps: Vec<f64> = row.iter().map(|&x| fast_exp(x - max_val)).collect();
-            let sum: f64 = exps.iter().sum();
-            exps.into_iter().map(move |e| e / sum).collect::<Vec<f64>>()
-        }).flatten().collect();
-        let res = Self::from_flat(out, vec![r, c]);
+        if self.len() == 0 {
+            return self.clone();
+        }
+        let (r, c) = if self.shape.len() <= 1 {
+            (1, self.len())
+        } else {
+            let c = *self.shape.last().unwrap_or(&1);
+            let r = if c > 0 { self.len() / c } else { 0 };
+            (r, c)
+        };
+
+        let mut out = vec![0.0; r * c];
+        self.with_slice_f64(|d| {
+            if r == 1 {
+                let max_val = if c >= 8192 {
+                    d.par_iter().cloned().reduce(|| f64::NEG_INFINITY, f64::max)
+                } else {
+                    d.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+                };
+                if c >= 8192 {
+                    out.par_chunks_mut(8192)
+                        .zip(d.par_chunks(8192))
+                        .for_each(|(o_c, d_c)| {
+                            for i in 0..o_c.len() {
+                                o_c[i] = fast_exp(d_c[i] - max_val);
+                            }
+                        });
+                    let sum: f64 = out.par_iter().sum();
+                    let inv_sum = 1.0 / sum;
+                    out.par_iter_mut().for_each(|x| *x *= inv_sum);
+                } else {
+                    let mut sum = 0.0;
+                    for (o, &x) in out.iter_mut().zip(d.iter()) {
+                        let e = fast_exp(x - max_val);
+                        *o = e;
+                        sum += e;
+                    }
+                    let inv_sum = 1.0 / sum;
+                    for o in out.iter_mut() {
+                        *o *= inv_sum;
+                    }
+                }
+            } else if c > 0 {
+                out.par_chunks_exact_mut(c)
+                    .zip(d.par_chunks_exact(c))
+                    .for_each(|(out_row, in_row)| {
+                        let max_val = in_row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                        let mut sum = 0.0;
+                        for (o, &x) in out_row.iter_mut().zip(in_row.iter()) {
+                            let e = fast_exp(x - max_val);
+                            *o = e;
+                            sum += e;
+                        }
+                        let inv_sum = 1.0 / sum;
+                        for o in out_row.iter_mut() {
+                            *o *= inv_sum;
+                        }
+                    });
+            }
+        });
+
+        let res = Self::from_flat(out, self.shape.clone());
         if self.is_f32() { res.to_f32().unwrap() } else { res }
     }
 
     pub fn log_softmax(&self) -> Self {
-        let (r, c) = (self.nrows(), self.ncols());
-        let d = self.to_vec_f64();
-        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
-            let row = &d[i*c..(i+1)*c];
-            let max_val = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let sum_exp: f64 = row.iter().map(|&x| fast_exp(x - max_val)).sum();
-            let log_sum = sum_exp.ln();
-            row.iter().map(move |&x| (x - max_val) - log_sum).collect::<Vec<f64>>()
-        }).flatten().collect();
-        let res = Self::from_flat(out, vec![r, c]);
+        if self.len() == 0 {
+            return self.clone();
+        }
+        let (r, c) = if self.shape.len() <= 1 {
+            (1, self.len())
+        } else {
+            let c = *self.shape.last().unwrap_or(&1);
+            let r = if c > 0 { self.len() / c } else { 0 };
+            (r, c)
+        };
+
+        let mut out = vec![0.0; r * c];
+        self.with_slice_f64(|d| {
+            if r == 1 {
+                let max_val = if c >= 8192 {
+                    d.par_iter().cloned().reduce(|| f64::NEG_INFINITY, f64::max)
+                } else {
+                    d.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+                };
+                let sum_exp: f64 = if c >= 8192 {
+                    d.par_iter().map(|&x| fast_exp(x - max_val)).sum()
+                } else {
+                    d.iter().map(|&x| fast_exp(x - max_val)).sum()
+                };
+                let log_sum = sum_exp.ln();
+                if c >= 8192 {
+                    out.par_chunks_mut(8192)
+                        .zip(d.par_chunks(8192))
+                        .for_each(|(o_c, d_c)| {
+                            for i in 0..o_c.len() {
+                                o_c[i] = (d_c[i] - max_val) - log_sum;
+                            }
+                        });
+                } else {
+                    for (o, &x) in out.iter_mut().zip(d.iter()) {
+                        *o = (x - max_val) - log_sum;
+                    }
+                }
+            } else if c > 0 {
+                out.par_chunks_exact_mut(c)
+                    .zip(d.par_chunks_exact(c))
+                    .for_each(|(out_row, in_row)| {
+                        let max_val = in_row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                        let mut sum_exp = 0.0;
+                        for &x in in_row.iter() {
+                            sum_exp += fast_exp(x - max_val);
+                        }
+                        let log_sum = sum_exp.ln();
+                        for (o, &x) in out_row.iter_mut().zip(in_row.iter()) {
+                            *o = (x - max_val) - log_sum;
+                        }
+                    });
+            }
+        });
+
+        let res = Self::from_flat(out, self.shape.clone());
         if self.is_f32() { res.to_f32().unwrap() } else { res }
     }
 
@@ -326,10 +424,15 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
         }
         let n = self.len() as f64;
-        let s_d = self.to_vec_f64();
-        let t_d = target.to_vec_f64();
-        let loss: f64 = s_d.par_iter().zip(t_d.par_iter())
-            .map(|(&p, &t)| (p - t).powi(2)).sum::<f64>() / n;
+        let loss = self.with_slice_f64(|s_d| {
+            target.with_slice_f64(|t_d| {
+                s_d.par_iter().zip(t_d.par_iter())
+                    .map(|(&p, &t)| {
+                        let diff = p - t;
+                        diff * diff
+                    }).sum::<f64>() / n
+            })
+        });
         Ok(loss)
     }
 
@@ -339,10 +442,12 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
         }
         let n = self.len() as f64;
-        let s_d = self.to_vec_f64();
-        let t_d = target.to_vec_f64();
-        let loss: f64 = s_d.par_iter().zip(t_d.par_iter())
-            .map(|(&p, &t)| (p - t).abs()).sum::<f64>() / n;
+        let loss = self.with_slice_f64(|s_d| {
+            target.with_slice_f64(|t_d| {
+                s_d.par_iter().zip(t_d.par_iter())
+                    .map(|(&p, &t)| (p - t).abs()).sum::<f64>() / n
+            })
+        });
         Ok(loss)
     }
 
@@ -352,12 +457,14 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
         }
         let n = self.len() as f64;
-        let s_d = self.to_vec_f64();
-        let t_d = target.to_vec_f64();
-        let loss: f64 = s_d.par_iter().zip(t_d.par_iter()).map(|(&p, &t)| {
-            let e = (p - t).abs();
-            if e <= delta { 0.5 * e * e } else { delta * (e - 0.5 * delta) }
-        }).sum::<f64>() / n;
+        let loss = self.with_slice_f64(|s_d| {
+            target.with_slice_f64(|t_d| {
+                s_d.par_iter().zip(t_d.par_iter()).map(|(&p, &t)| {
+                    let e = (p - t).abs();
+                    if e <= delta { 0.5 * e * e } else { delta * (e - 0.5 * delta) }
+                }).sum::<f64>() / n
+            })
+        });
         Ok(loss)
     }
 
@@ -368,12 +475,14 @@ impl Array {
         }
         let eps = 1e-15;
         let n = self.len() as f64;
-        let s_d = self.to_vec_f64();
-        let t_d = target.to_vec_f64();
-        let loss: f64 = s_d.par_iter().zip(t_d.par_iter()).map(|(&p, &t)| {
-            let p = p.clamp(eps, 1.0 - eps);
-            -(t * p.ln() + (1.0 - t) * (1.0 - p).ln())
-        }).sum::<f64>() / n;
+        let loss = self.with_slice_f64(|s_d| {
+            target.with_slice_f64(|t_d| {
+                s_d.par_iter().zip(t_d.par_iter()).map(|(&p, &t)| {
+                    let p = p.clamp(eps, 1.0 - eps);
+                    -(t * p.ln() + (1.0 - t) * (1.0 - p).ln())
+                }).sum::<f64>() / n
+            })
+        });
         Ok(loss)
     }
 
@@ -393,10 +502,10 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("labels len mismatch"));
         }
         let c = self.ncols();
-        let d = self.to_vec_f64();
-        // self should be log_softmax output
-        let loss: f64 = labels.iter().enumerate()
-            .map(|(i, &lbl)| -d[i*c + lbl]).sum::<f64>() / r as f64;
+        let loss: f64 = self.with_slice_f64(|d| {
+            labels.iter().enumerate()
+                .map(|(i, &lbl)| -d[i*c + lbl]).sum::<f64>() / r as f64
+        });
         Ok(loss)
     }
 
@@ -404,41 +513,68 @@ impl Array {
 
     /// Batch normalization (inference mode): (x - mu) / sigma * gamma + beta
     pub fn batch_norm(&self, mu: &Vector, sigma: &Vector, gamma: &Vector, beta: &Vector) -> PyResult<Self> {
-        let c = self.ncols();
+        let c = *self.shape.last().unwrap_or(&1);
         if mu.len_internal() != c || sigma.len_internal() != c
             || gamma.len_internal() != c || beta.len_internal() != c {
             return Err(pyo3::exceptions::PyValueError::new_err("Param dim mismatch"));
         }
-        let (r, _) = (self.nrows(), c);
-        let d = self.to_vec_f64();
-        let data: Vec<f64> = mu.with_slice(|ms| {
+        let r = if c > 0 { self.len() / c } else { 0 };
+        let mut scale = vec![0.0; c];
+        let mut bias = vec![0.0; c];
+        mu.with_slice(|ms| {
             sigma.with_slice(|ss| {
                 gamma.with_slice(|gs| {
                     beta.with_slice(|bs| {
-                        (0..r*c).into_par_iter().map(|k| {
-                            let j = k % c;
-                            gs[j] * (d[k] - ms[j]) / (ss[j] + 1e-15) + bs[j]
-                        }).collect()
+                        for j in 0..c {
+                            let s = gs[j] / (ss[j] + 1e-15);
+                            scale[j] = s;
+                            bias[j] = bs[j] - ms[j] * s;
+                        }
                     })
                 })
             })
         });
-        let res = Self::from_flat(data, vec![r, c]);
+
+        let mut out = vec![0.0; r * c];
+        if c > 0 {
+            self.with_slice_f64(|d| {
+                out.par_chunks_exact_mut(c)
+                    .zip(d.par_chunks_exact(c))
+                    .for_each(|(out_row, in_row)| {
+                        for j in 0..c {
+                            out_row[j] = in_row[j] * scale[j] + bias[j];
+                        }
+                    });
+            });
+        }
+        let res = Self::from_flat(out, self.shape.clone());
         if self.is_f32() { Ok(res.to_f32().unwrap()) } else { Ok(res) }
     }
 
     /// Layer normalization (normalize each row independently)
     pub fn layer_norm(&self, eps: f64) -> Self {
-        let (r, c) = (self.nrows(), self.ncols());
-        let d = self.to_vec_f64();
-        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
-            let row = &d[i*c..(i+1)*c];
-            let mu: f64 = row.iter().sum::<f64>() / c as f64;
-            let var: f64 = row.iter().map(|&x| (x-mu).powi(2)).sum::<f64>() / c as f64;
-            let std = (var + eps).sqrt();
-            row.iter().map(move |&x| (x - mu) / std).collect::<Vec<f64>>()
-        }).flatten().collect();
-        let res = Self::from_flat(out, vec![r, c]);
+        let c = *self.shape.last().unwrap_or(&1);
+        let r = if c > 0 { self.len() / c } else { 0 };
+        let mut out = vec![0.0; r * c];
+        if c > 0 {
+            let inv_c = 1.0 / c as f64;
+            self.with_slice_f64(|d| {
+                out.par_chunks_exact_mut(c)
+                    .zip(d.par_chunks_exact(c))
+                    .for_each(|(out_row, in_row)| {
+                        let mu: f64 = in_row.iter().sum::<f64>() * inv_c;
+                        let var: f64 = in_row.iter().map(|&x| {
+                            let diff = x - mu;
+                            diff * diff
+                        }).sum::<f64>() * inv_c;
+                        let inv_std = 1.0 / (var + eps).sqrt();
+                        for (o, &x) in out_row.iter_mut().zip(in_row.iter()) {
+                            *o = (x - mu) * inv_std;
+                        }
+                    });
+            });
+        }
+        let res = Self::from_flat(out, self.shape.clone());
         if self.is_f32() { res.to_f32().unwrap() } else { res }
     }
 

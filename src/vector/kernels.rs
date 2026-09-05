@@ -793,7 +793,7 @@ where
 {
     let n = src.len();
     debug_assert_eq!(n, dst.len());
-    if n > KERNEL_SERIAL_MAX {
+    if n >= PAR_THRESHOLD {
         let chunk_size = (n / rayon::current_num_threads()).max(8192);
         dst.par_chunks_mut(chunk_size)
             .zip(src.par_chunks(chunk_size))

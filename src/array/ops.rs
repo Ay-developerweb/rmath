@@ -1071,33 +1071,71 @@ impl Array {
                 let d1 = &s_data;
                 let d2 = &o_data;
 
+                let mut out = vec![0.0_f32; total];
                 if total >= PAR_THRESHOLD {
-                    let out: Vec<f32> = (0..total)
-                        .into_par_iter()
-                        .map(|k| {
-                            let i = k / cout;
-                            let j = k % cout;
+                    out.par_chunks_exact_mut(cout)
+                        .enumerate()
+                        .for_each(|(i, out_row)| {
                             let row1_idx = if r1 == 1 { 0 } else { i * c1 };
                             let row2_idx = if r2 == 1 { 0 } else { i * c2 };
-                            let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
-                            let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
-                            f(v1 as f64, v2 as f64) as f32
-                        })
-                        .collect();
-                    return Ok(Self::from_flat_f32(out, res_shape));
+                            if c1 == cout && c2 == cout {
+                                let r1_slice = &d1[row1_idx..row1_idx + cout];
+                                let r2_slice = &d2[row2_idx..row2_idx + cout];
+                                for j in 0..cout {
+                                    out_row[j] = f(r1_slice[j] as f64, r2_slice[j] as f64) as f32;
+                                }
+                            } else if c1 == 1 && c2 == cout {
+                                let v1 = d1[row1_idx] as f64;
+                                let r2_slice = &d2[row2_idx..row2_idx + cout];
+                                for j in 0..cout {
+                                    out_row[j] = f(v1, r2_slice[j] as f64) as f32;
+                                }
+                            } else if c1 == cout && c2 == 1 {
+                                let r1_slice = &d1[row1_idx..row1_idx + cout];
+                                let v2 = d2[row2_idx] as f64;
+                                for j in 0..cout {
+                                    out_row[j] = f(r1_slice[j] as f64, v2) as f32;
+                                }
+                            } else {
+                                for j in 0..cout {
+                                    let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
+                                    let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
+                                    out_row[j] = f(v1 as f64, v2 as f64) as f32;
+                                }
+                            }
+                        });
                 } else {
-                    let mut out = Vec::with_capacity(total);
-                    for i in 0..rout {
+                    for (i, out_row) in out.chunks_exact_mut(cout).enumerate() {
                         let row1_idx = if r1 == 1 { 0 } else { i * c1 };
                         let row2_idx = if r2 == 1 { 0 } else { i * c2 };
-                        for j in 0..cout {
-                            let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
-                            let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
-                            out.push(f(v1 as f64, v2 as f64) as f32);
+                        if c1 == cout && c2 == cout {
+                            let r1_slice = &d1[row1_idx..row1_idx + cout];
+                            let r2_slice = &d2[row2_idx..row2_idx + cout];
+                            for j in 0..cout {
+                                out_row[j] = f(r1_slice[j] as f64, r2_slice[j] as f64) as f32;
+                            }
+                        } else if c1 == 1 && c2 == cout {
+                            let v1 = d1[row1_idx] as f64;
+                            let r2_slice = &d2[row2_idx..row2_idx + cout];
+                            for j in 0..cout {
+                                out_row[j] = f(v1, r2_slice[j] as f64) as f32;
+                            }
+                        } else if c1 == cout && c2 == 1 {
+                            let r1_slice = &d1[row1_idx..row1_idx + cout];
+                            let v2 = d2[row2_idx] as f64;
+                            for j in 0..cout {
+                                out_row[j] = f(r1_slice[j] as f64, v2) as f32;
+                            }
+                        } else {
+                            for j in 0..cout {
+                                let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
+                                let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
+                                out_row[j] = f(v1 as f64, v2 as f64) as f32;
+                            }
                         }
                     }
-                    return Ok(Self::from_flat_f32(out, res_shape));
                 }
+                return Ok(Self::from_flat_f32(out, res_shape));
             }
 
             // Tier 3: General ND
@@ -1198,34 +1236,71 @@ impl Array {
             let d2 = &o_data;
             let total = rout * cout;
 
+            let mut out = vec![0.0_f64; total];
             if total >= PAR_THRESHOLD {
-                // Parallel: use a flat iterator to avoid inner row allocations
-                let out: Vec<f64> = (0..total)
-                    .into_par_iter()
-                    .map(|k| {
-                        let i = k / cout;
-                        let j = k % cout;
+                out.par_chunks_exact_mut(cout)
+                    .enumerate()
+                    .for_each(|(i, out_row)| {
                         let row1_idx = if r1 == 1 { 0 } else { i * c1 };
                         let row2_idx = if r2 == 1 { 0 } else { i * c2 };
-                        let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
-                        let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
-                        f(v1, v2)
-                    })
-                    .collect();
-                return Ok(Self::from_flat(out, res_shape));
+                        if c1 == cout && c2 == cout {
+                            let r1_slice = &d1[row1_idx..row1_idx + cout];
+                            let r2_slice = &d2[row2_idx..row2_idx + cout];
+                            for j in 0..cout {
+                                out_row[j] = f(r1_slice[j], r2_slice[j]);
+                            }
+                        } else if c1 == 1 && c2 == cout {
+                            let v1 = d1[row1_idx];
+                            let r2_slice = &d2[row2_idx..row2_idx + cout];
+                            for j in 0..cout {
+                                out_row[j] = f(v1, r2_slice[j]);
+                            }
+                        } else if c1 == cout && c2 == 1 {
+                            let r1_slice = &d1[row1_idx..row1_idx + cout];
+                            let v2 = d2[row2_idx];
+                            for j in 0..cout {
+                                out_row[j] = f(r1_slice[j], v2);
+                            }
+                        } else {
+                            for j in 0..cout {
+                                let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
+                                let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
+                                out_row[j] = f(v1, v2);
+                            }
+                        }
+                    });
             } else {
-                let mut out = Vec::with_capacity(total);
-                for i in 0..rout {
+                for (i, out_row) in out.chunks_exact_mut(cout).enumerate() {
                     let row1_idx = if r1 == 1 { 0 } else { i * c1 };
                     let row2_idx = if r2 == 1 { 0 } else { i * c2 };
-                    for j in 0..cout {
-                        let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
-                        let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
-                        out.push(f(v1, v2));
+                    if c1 == cout && c2 == cout {
+                        let r1_slice = &d1[row1_idx..row1_idx + cout];
+                        let r2_slice = &d2[row2_idx..row2_idx + cout];
+                        for j in 0..cout {
+                            out_row[j] = f(r1_slice[j], r2_slice[j]);
+                        }
+                    } else if c1 == 1 && c2 == cout {
+                        let v1 = d1[row1_idx];
+                        let r2_slice = &d2[row2_idx..row2_idx + cout];
+                        for j in 0..cout {
+                            out_row[j] = f(v1, r2_slice[j]);
+                        }
+                    } else if c1 == cout && c2 == 1 {
+                        let r1_slice = &d1[row1_idx..row1_idx + cout];
+                        let v2 = d2[row2_idx];
+                        for j in 0..cout {
+                            out_row[j] = f(r1_slice[j], v2);
+                        }
+                    } else {
+                        for j in 0..cout {
+                            let v1 = d1[row1_idx + if c1 == 1 { 0 } else { j }];
+                            let v2 = d2[row2_idx + if c2 == 1 { 0 } else { j }];
+                            out_row[j] = f(v1, v2);
+                        }
                     }
                 }
-                return Ok(Self::from_flat(out, res_shape));
             }
+            return Ok(Self::from_flat(out, res_shape));
         }
 
         // Tier 3: General N-D Broadcasting (Stride-Aware, Parallelized)
