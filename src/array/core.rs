@@ -606,33 +606,80 @@ impl Array {
     }
 
     pub fn map_elements<F: Fn(f64) -> f64 + Sync + Send + Copy>(&self, f: F) -> Self {
-        use crate::vector::kernels::{apply_kernel, apply_kernel_f32};
-        let contig = self.to_contiguous();
-        if contig.is_f32() {
-            let sd = contig.data_f32();
-            let out = apply_kernel_f32(sd, |x| f(x as f64) as f32);
-            Self::from_flat_f32(out, self.shape.clone())
+        use crate::vector::kernels::{apply_kernel, map_kernel_f32, KERNEL_SERIAL_MAX};
+        if self.is_f32() {
+            let contig_storage;
+            let sd = if self.is_contiguous() {
+                self.data_f32()
+            } else {
+                contig_storage = self.to_contiguous();
+                contig_storage.data_f32()
+            };
+            let n = sd.len();
+            let data: Vec<f32> = if n > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f32; n];
+                map_kernel_f32(sd, &mut out, |x| f(x as f64) as f32);
+                out
+            } else {
+                sd.iter().map(|&x| f(x as f64) as f32).collect()
+            };
+            Self::from_flat_f32(data, self.shape.clone())
         } else {
-            let sd = contig.data();
-            let mut out = vec![0.0_f64; sd.len()];
-            apply_kernel(sd, &mut out, f);
-            Self::from_flat(out, self.shape.clone())
+            let contig_storage;
+            let sd = if self.is_contiguous() {
+                self.data()
+            } else {
+                contig_storage = self.to_contiguous();
+                contig_storage.data()
+            };
+            let n = sd.len();
+            let data: Vec<f64> = if n > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f64; n];
+                apply_kernel(sd, &mut out, f);
+                out
+            } else {
+                sd.iter().map(|&x| f(x)).collect()
+            };
+            Self::from_flat(data, self.shape.clone())
         }
     }
 
     pub fn map_elements_f32<F: Fn(f32) -> f32 + Sync + Send + Copy>(&self, f: F) -> Self {
-        use crate::vector::kernels::{apply_kernel_f32};
-        let contig = self.to_contiguous();
-        if contig.is_f32() {
-            let sd = contig.data_f32();
-            let out = apply_kernel_f32(sd, f);
-            Self::from_flat_f32(out, self.shape.clone())
+        use crate::vector::kernels::{apply_kernel, map_kernel_f32, KERNEL_SERIAL_MAX};
+        if self.is_f32() {
+            let contig_storage;
+            let sd = if self.is_contiguous() {
+                self.data_f32()
+            } else {
+                contig_storage = self.to_contiguous();
+                contig_storage.data_f32()
+            };
+            let n = sd.len();
+            let data: Vec<f32> = if n > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f32; n];
+                map_kernel_f32(sd, &mut out, f);
+                out
+            } else {
+                sd.iter().map(|&x| f(x)).collect()
+            };
+            Self::from_flat_f32(data, self.shape.clone())
         } else {
-            use crate::vector::kernels::apply_kernel;
-            let sd = contig.data();
-            let mut out = vec![0.0_f64; sd.len()];
-            apply_kernel(sd, &mut out, |x| f(x as f32) as f64);
-            Self::from_flat(out, self.shape.clone())
+            let contig_storage;
+            let sd = if self.is_contiguous() {
+                self.data()
+            } else {
+                contig_storage = self.to_contiguous();
+                contig_storage.data()
+            };
+            let n = sd.len();
+            let data: Vec<f64> = if n > KERNEL_SERIAL_MAX {
+                let mut out = vec![0.0_f64; n];
+                apply_kernel(sd, &mut out, |x| f(x as f32) as f64);
+                out
+            } else {
+                sd.iter().map(|&x| f(x as f32) as f64).collect()
+            };
+            Self::from_flat(data, self.shape.clone())
         }
     }
 
