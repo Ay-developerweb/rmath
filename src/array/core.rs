@@ -958,6 +958,36 @@ impl Array {
             return Ok(out);
         }
 
+        // Handshake: If passing another Array, clone (with optional dtype cast)
+        if let Ok(a) = data.extract::<PyRef<Array>>() {
+            let mut out = a.clone();
+            if let Some(kw) = kwargs {
+                if let Ok(Some(dt)) = kw.get_item("dtype") {
+                    if let Ok(dt_str) = dt.extract::<String>() {
+                        out = out.apply_dtype(Some(&dt_str))?;
+                    }
+                }
+            }
+            return Ok(out);
+        }
+
+        // Fast path: NumPy ndarray (or anything with __array_interface__ / __array__)
+        if data.hasattr("__array_interface__").unwrap_or(false)
+            || data.hasattr("__array__").unwrap_or(false)
+            || data.hasattr("dtype").unwrap_or(false)
+        {
+            if let Ok(mut arr) = Self::from_numpy(&data) {
+                if let Some(kw) = kwargs {
+                    if let Ok(Some(dt)) = kw.get_item("dtype") {
+                        if let Ok(dt_str) = dt.extract::<String>() {
+                            arr = arr.apply_dtype(Some(&dt_str))?;
+                        }
+                    }
+                }
+                return Ok(arr);
+            }
+        }
+
         // Handle empty case: distinguish [] from [[]]
         if let Ok(list) = data.downcast::<pyo3::types::PyList>() {
             if list.is_empty() {
