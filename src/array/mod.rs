@@ -61,6 +61,10 @@ Examples:
     ml::register_nn(&nn_mod)?;
     m.add_submodule(&nn_mod)?;
 
+    let optim_mod = PyModule::new(py, "optim")?;
+    optimizers::register_optim(&optim_mod)?;
+    nn_mod.add_submodule(&optim_mod)?;
+
     // Lazy loading classes
     m.add_class::<LazyArray>()?;
     m.add_class::<MmapArray>()?;

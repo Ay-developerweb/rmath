@@ -3,6 +3,14 @@ use rayon::prelude::*;
 use super::autograd::Tensor;
 use super::core::Array;
 
+/// Register optimizers into an `optim` submodule.
+pub fn register_optim(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.setattr("__doc__", "rmath.nn.optim — Optimizers (SGD, Adam).")?;
+    m.add_class::<SGD>()?;
+    m.add_class::<Adam>()?;
+    Ok(())
+}
+
 /// Stochastic Gradient Descent (SGD) optimizer.
 ///
 /// Supports optional momentum for faster convergence.

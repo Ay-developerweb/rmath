@@ -52,9 +52,3 @@ def rank(matrix: Array) -> int:
 def pseudo_inv(matrix: Array) -> Array:
     """Compute the Moore-Penrose pseudo-inverse."""
     ...
-def gram_matrix(matrix: Array) -> Array:
-    """Compute the Gram matrix: ``A^T @ A``."""
-    ...
-def covariance(matrix: Array) -> Array:
-    """Compute the covariance matrix (rows = variables, columns = observations)."""
-    ...

@@ -1,6 +1,11 @@
 """
 rmath.nn — Neural Network building blocks and activation functions.
+
+Submodules:
+    - optim: SGD and Adam optimizers.
+    - initializers: Weight initialization kernels.
 """
+from . import optim as optim
 
 from typing import List, Union, Tuple, Sequence
 from rmath.array import Array

@@ -60,6 +60,12 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_submodule(&nn_mod)?;
     pyo3::py_run!(py, nn_mod, "import sys; sys.modules['rmath.nn'] = nn_mod");
 
+    // 5.3 Optimizers (rmath.nn.optim)
+    let optim_mod = PyModule::new(py, "optim")?;
+    array::optimizers::register_optim(&optim_mod)?;
+    nn_mod.add_submodule(&optim_mod)?;
+    pyo3::py_run!(py, optim_mod, "import sys; sys.modules['rmath.nn.optim'] = optim_mod");
+
     // 6. Geometry (rmath.geometry)
     let geom_mod = PyModule::new(py, "geometry")?;
     geometry::register_geometry(py, &geom_mod)?;

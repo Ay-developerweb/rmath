@@ -2005,6 +2005,23 @@ class Array:
             <class 'numpy.ndarray'>
         """
         ...
+    def to_numpy_zc(self) -> Any:
+        """Convert to a NumPy ndarray with zero-copy (consumes the Array).
+
+        The source Array becomes empty after this call. Falls back to a
+        copy if the underlying buffer is shared (e.g. sliced arrays).
+
+        Returns:
+            A NumPy ndarray backed by the original memory.
+
+        Example:
+            >>> import numpy as np
+            >>> a = Array([1.0, 2.0, 3.0])
+            >>> np_arr = a.to_numpy_zc()
+            >>> a.len()
+            0
+        """
+        ...
     def to_torch(self) -> Any:
         """Convert to a PyTorch tensor.
 
@@ -2554,6 +2571,60 @@ class Tensor:
 
         Returns:
             A scalar Tensor.
+        """
+        ...
+    # ── Differentiable Loss Functions ─────────────────────────────
+    def mse_loss(self, target: Any) -> "Tensor":
+        """Mean Squared Error loss (tracked by autograd).
+
+        Args:
+            target: Ground truth (Tensor, Array, Vector, Vector32, or scalar).
+
+        Returns:
+            A scalar Tensor with the loss value.
+        """
+        ...
+    def mae_loss(self, target: Any) -> "Tensor":
+        """Mean Absolute Error loss (tracked by autograd).
+
+        Args:
+            target: Ground truth (Tensor, Array, Vector, Vector32, or scalar).
+
+        Returns:
+            A scalar Tensor with the loss value.
+        """
+        ...
+    def huber_loss(self, target: Any, delta: float = 1.0) -> "Tensor":
+        """Huber (Smooth L1) loss (tracked by autograd).
+
+        Args:
+            target: Ground truth (Tensor, Array, Vector, Vector32, or scalar).
+            delta: Threshold at which the loss transitions from quadratic to linear.
+
+        Returns:
+            A scalar Tensor with the loss value.
+        """
+        ...
+    def binary_cross_entropy(self, target: Any) -> "Tensor":
+        """Binary Cross-Entropy loss (tracked by autograd).
+        Predictions must be probabilities in (0, 1).
+
+        Args:
+            target: Ground truth (Tensor, Array, Vector, Vector32, or scalar, values in [0, 1]).
+
+        Returns:
+            A scalar Tensor with the loss value.
+        """
+        ...
+    def cross_entropy_loss(self, labels: List[int]) -> "Tensor":
+        """Cross-Entropy loss on raw logits (tracked by autograd).
+        Expects raw logits (not log-probs). Applies log-softmax internally.
+
+        Args:
+            labels: Integer class indices, one per row.
+
+        Returns:
+            A scalar Tensor with the loss value.
         """
         ...
     def reshape(self, shape: List[int]) -> "Tensor":
