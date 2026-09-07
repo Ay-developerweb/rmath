@@ -51,6 +51,11 @@ pub enum OpType {
     Swish,
     Softmax,
     LogSoftmax,
+    MseLoss,
+    MaeLoss,
+    HuberLoss(f64),
+    BinaryCrossEntropyLoss,
+    CrossEntropyLoss(Vec<usize>),
     None, // For leaf nodes
 }
 
@@ -576,6 +581,122 @@ impl Tensor {
         res
     }
 
+    // ── Differentiable Loss Functions ───────────────────────────────────
+
+    /// Mean Squared Error loss (differentiable).
+    pub fn mse_loss(&self, target: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let target_t = Self::extract_tensor(target)?;
+        let p = self.data_ptr.read().unwrap();
+        let t = target_t.data_ptr.read().unwrap();
+        let diff = p.sub_array(&t).unwrap();
+        let n = diff.len() as f64;
+        let sq = diff.mul_array_elementwise(&diff).unwrap();
+        let total: f64 = sq.sum_all();
+        let loss_val = total / n;
+        drop(p); drop(t);
+        let res_data = Array::from_flat(vec![loss_val], vec![1]);
+        let requires_grad = self.requires_grad || target_t.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::MseLoss, inputs: vec![self.clone(), target_t] }));
+        }
+        Ok(res)
+    }
+
+    /// Mean Absolute Error loss (differentiable).
+    pub fn mae_loss(&self, target: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let target_t = Self::extract_tensor(target)?;
+        let p = self.data_ptr.read().unwrap();
+        let t = target_t.data_ptr.read().unwrap();
+        let diff = p.sub_array(&t).unwrap();
+        let n = diff.len() as f64;
+        let abs_diff = diff.map_elements(|x| x.abs());
+        let total: f64 = abs_diff.sum_all();
+        let loss_val = total / n;
+        drop(p); drop(t);
+        let res_data = Array::from_flat(vec![loss_val], vec![1]);
+        let requires_grad = self.requires_grad || target_t.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::MaeLoss, inputs: vec![self.clone(), target_t] }));
+        }
+        Ok(res)
+    }
+
+    /// Huber loss (differentiable). `delta` controls the transition point.
+    pub fn huber_loss(&self, target: &Bound<'_, PyAny>, delta: f64) -> PyResult<Self> {
+        let target_t = Self::extract_tensor(target)?;
+        let p = self.data_ptr.read().unwrap();
+        let t = target_t.data_ptr.read().unwrap();
+        let diff = p.sub_array(&t).unwrap();
+        let n = diff.len() as f64;
+        let loss_data = diff.map_elements(|e| {
+            let ae = e.abs();
+            if ae <= delta { 0.5 * e * e } else { delta * (ae - 0.5 * delta) }
+        });
+        let loss_total: f64 = loss_data.sum_all();
+        let loss_val = loss_total / n;
+        drop(p); drop(t);
+        let res_data = Array::from_flat(vec![loss_val], vec![1]);
+        let requires_grad = self.requires_grad || target_t.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::HuberLoss(delta), inputs: vec![self.clone(), target_t] }));
+        }
+        Ok(res)
+    }
+
+    /// Binary Cross-Entropy loss (differentiable). Predictions must be probabilities in (0,1).
+    pub fn binary_cross_entropy(&self, target: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let target_t = Self::extract_tensor(target)?;
+        let p = self.data_ptr.read().unwrap();
+        let t = target_t.data_ptr.read().unwrap();
+        let eps = 1e-15;
+        let n = p.len() as f64;
+        let p_data = p.to_vec_f64();
+        let t_data = t.to_vec_f64();
+        let mut total = 0.0;
+        for i in 0..p_data.len() {
+            let pc = p_data[i].clamp(eps, 1.0 - eps);
+            total -= t_data[i] * pc.ln() + (1.0 - t_data[i]) * (1.0 - pc).ln();
+        }
+        let loss_val = total / n;
+        drop(p); drop(t);
+        let res_data = Array::from_flat(vec![loss_val], vec![1]);
+        let requires_grad = self.requires_grad || target_t.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::BinaryCrossEntropyLoss, inputs: vec![self.clone(), target_t] }));
+        }
+        Ok(res)
+    }
+
+    /// Cross-Entropy loss (differentiable). Expects raw logits, not log-probs.
+    /// Labels are integer class indices (one per row).
+    pub fn cross_entropy_loss(&self, labels: Vec<usize>) -> Self {
+        let p = self.data_ptr.read().unwrap();
+        let (rows, cols) = (p.nrows(), p.ncols());
+        let d = p.to_vec_f64();
+        let mut total = 0.0;
+        for (i, &lbl) in labels.iter().enumerate() {
+            // Log-sum-exp for numerical stability
+            let row_start = i * cols;
+            let row_max = d[row_start..row_start + cols].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let exp_sum: f64 = d[row_start..row_start + cols].iter().map(|&x| (x - row_max).exp()).sum();
+            let log_sum_exp = row_max + exp_sum.ln();
+            total -= d[row_start + lbl] - log_sum_exp;
+        }
+        let loss_val = total / rows as f64;
+        drop(p);
+        let res_data = Array::from_flat(vec![loss_val], vec![1]);
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::CrossEntropyLoss(labels), inputs: vec![self.clone()] }));
+        }
+        res
+    }
+
     // ── Reduction Ops ────────────────────────────────────────────────────
 
     /// Sum all elements, returning a scalar Tensor with autograd support.
@@ -691,6 +812,11 @@ impl Tensor {
                 OpType::Swish => "Swish",
                 OpType::Softmax => "Softmax",
                 OpType::LogSoftmax => "LogSoftmax",
+                OpType::MseLoss => "MseLoss",
+                OpType::MaeLoss => "MaeLoss",
+                OpType::HuberLoss(_) => "HuberLoss",
+                OpType::BinaryCrossEntropyLoss => "BCELoss",
+                OpType::CrossEntropyLoss(_) => "CrossEntropyLoss",
                 OpType::None => "None",
             },
             None => "None",
@@ -761,8 +887,10 @@ impl Tensor {
             Ok(Tensor::from_array(Array::from_flat_f32(d, vec![v32.len_internal()]), false))
         } else if let Ok(s) = other.extract::<f64>() {
             Ok(Tensor::from_array(Array::from_flat(vec![s], vec![1]), false))
+        } else if let Ok(arr) = Array::new(other.clone(), None) {
+            Ok(Tensor::from_array(arr, false))
         } else {
-            Err(pyo3::exceptions::PyTypeError::new_err("Expected Tensor, Array, Vector, Vector32, or scalar"))
+            Err(pyo3::exceptions::PyTypeError::new_err("Expected Tensor, Array, Vector, Vector32, scalar, or sequence"))
         }
     }
 
@@ -1025,6 +1153,100 @@ impl Tensor {
                     drop(d);
                     let ig = ls.log_softmax_deriv(&grad);
                     input.accumulate_grad(&ig);
+                }
+            }
+            OpType::MseLoss => {
+                // ∂loss/∂pred = 2*(pred - target) / n
+                // grad is scalar (upstream), multiply by local grad
+                let pred = &node.inputs[0];
+                let target = &node.inputs[1];
+                if pred.requires_grad {
+                    let p = pred.data_ptr.read().unwrap();
+                    let t = target.data_ptr.read().unwrap();
+                    let n = p.len() as f64;
+                    let diff = p.sub_array(&t).unwrap();
+                    drop(p); drop(t);
+                    let local_grad = diff.map_elements(|x| 2.0 * x / n);
+                    let ig = grad.mul_array_elementwise(&local_grad).unwrap();
+                    pred.accumulate_grad(&ig);
+                }
+            }
+            OpType::MaeLoss => {
+                // ∂loss/∂pred = sign(pred - target) / n
+                let pred = &node.inputs[0];
+                let target = &node.inputs[1];
+                if pred.requires_grad {
+                    let p = pred.data_ptr.read().unwrap();
+                    let t = target.data_ptr.read().unwrap();
+                    let n = p.len() as f64;
+                    let diff = p.sub_array(&t).unwrap();
+                    drop(p); drop(t);
+                    let local_grad = diff.map_elements(|x| if x > 0.0 { 1.0 / n } else if x < 0.0 { -1.0 / n } else { 0.0 });
+                    let ig = grad.mul_array_elementwise(&local_grad).unwrap();
+                    pred.accumulate_grad(&ig);
+                }
+            }
+            OpType::HuberLoss(delta) => {
+                // ∂loss/∂pred = (pred-target)/n if |e|≤delta, else delta*sign(pred-target)/n
+                let pred = &node.inputs[0];
+                let target = &node.inputs[1];
+                if pred.requires_grad {
+                    let p = pred.data_ptr.read().unwrap();
+                    let t = target.data_ptr.read().unwrap();
+                    let n = p.len() as f64;
+                    let diff = p.sub_array(&t).unwrap();
+                    drop(p); drop(t);
+                    let local_grad = diff.map_elements(|e| {
+                        if e.abs() <= delta { e / n } else { delta * e.signum() / n }
+                    });
+                    let ig = grad.mul_array_elementwise(&local_grad).unwrap();
+                    pred.accumulate_grad(&ig);
+                }
+            }
+            OpType::BinaryCrossEntropyLoss => {
+                // ∂loss/∂pred = (-target/p + (1-target)/(1-p)) / n
+                let pred = &node.inputs[0];
+                let target = &node.inputs[1];
+                if pred.requires_grad {
+                    let p = pred.data_ptr.read().unwrap();
+                    let t = target.data_ptr.read().unwrap();
+                    let eps = 1e-15;
+                    let n = p.len() as f64;
+                    let p_data = p.to_vec_f64();
+                    let t_data = t.to_vec_f64();
+                    drop(p); drop(t);
+                    let local_data: Vec<f64> = p_data.iter().zip(t_data.iter())
+                        .map(|(&pi, &ti)| {
+                            let pc = pi.clamp(eps, 1.0 - eps);
+                            (-ti / pc + (1.0 - ti) / (1.0 - pc)) / n
+                        }).collect();
+                    let local_grad = Array::from_flat(local_data, node.inputs[0].data_ptr.read().unwrap().shape.clone());
+                    let ig = grad.mul_array_elementwise(&local_grad).unwrap();
+                    pred.accumulate_grad(&ig);
+                }
+            }
+            OpType::CrossEntropyLoss(ref labels) => {
+                // ∂loss/∂logit_i = (softmax(logit_i) - one_hot(label)) / n
+                let pred = &node.inputs[0];
+                if pred.requires_grad {
+                    let d = pred.data_ptr.read().unwrap();
+                    let (rows, cols) = (d.nrows(), d.ncols());
+                    let raw = d.to_vec_f64();
+                    drop(d);
+                    let mut local_data = vec![0.0f64; raw.len()];
+                    for (i, &lbl) in labels.iter().enumerate() {
+                        let row_start = i * cols;
+                        let row_max = raw[row_start..row_start + cols].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                        let exp_sum: f64 = raw[row_start..row_start + cols].iter().map(|&x| (x - row_max).exp()).sum();
+                        for j in 0..cols {
+                            let smj = (raw[row_start + j] - row_max).exp() / exp_sum;
+                            let target_j = if j == lbl { 1.0 } else { 0.0 };
+                            local_data[row_start + j] = (smj - target_j) / rows as f64;
+                        }
+                    }
+                    let local_grad = Array::from_flat(local_data, pred.data_ptr.read().unwrap().shape.clone());
+                    let ig = grad.mul_array_elementwise(&local_grad).unwrap();
+                    pred.accumulate_grad(&ig);
                 }
             }
             _ => {}
