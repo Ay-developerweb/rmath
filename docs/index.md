@@ -50,8 +50,8 @@ v = Vector.random(10_000_000)
 print(v.mean())           # parallel GIL-released reduction
 
 # Matrix multiply: 2.1x faster at 100x100
-A = Array.random((500, 500))
-B = Array.random((500, 500))
+A = Array.rand(500, 500)
+B = Array.rand(500, 500)
 C = A @ B
 
 # Autograd training loop

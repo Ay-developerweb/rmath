@@ -5,8 +5,8 @@ N-dimensional array with autograd, matmul, broadcasting.
 ```python
 from rmath import Array
 
-A = Array.random((100, 100))
-B = Array.random((100, 100))
+A = Array.rand(100, 100)
+B = Array.rand(100, 100)
 C = A @ B              # 2.1x faster matmul
 
 print(C.shape)         # [100, 100]

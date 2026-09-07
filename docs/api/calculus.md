@@ -7,8 +7,8 @@ from rmath.calculus import Dual
 
 x = Dual(2.0, 1.0)  # value=2.0, derivative=1.0
 y = x * x + 3 * x
-print(y.val)   # 10.0 (2^2 + 3*2)
-print(y.der)   # 7.0  (2*2 + 3)
+print(y.value)      # 10.0 (2^2 + 3*2)
+print(y.derivative) # 7.0  (2*2 + 3)
 ```
 
 ## Classes

@@ -6,8 +6,8 @@ Scalar math functions, 3 classes, 68 functions, 8 constants.
 import rmath.scalar as sc
 
 print(sc.sqrt(2.0))       # 1.4142...
-print(sc.sin(sc.PI / 2))  # 1.0
-print(sc.ln(2.71828))     # 0.9999...
+print(sc.sin(sc.pi / 2))  # 1.0
+print(sc.log(2.71828))    # 0.9999...
 ```
 
 ## Functions
@@ -18,7 +18,7 @@ print(sc.ln(2.71828))     # 0.9999...
 | `cbrt` | `(x) -> float` | Cube root |
 | `exp` | `(x) -> float` | e^x |
 | `exp2` | `(x) -> float` | 2^x |
-| `ln` | `(x) -> float` | Natural log |
+| `log` | `(x) -> float` | Natural log |
 | `log2` | `(x) -> float` | Base-2 log |
 | `log10` | `(x) -> float` | Base-10 log |
 | `sin` | `(x) -> float` | Sine |
@@ -32,7 +32,7 @@ print(sc.ln(2.71828))     # 0.9999...
 | `floor` | `(x) -> float` | Round toward -infinity |
 | `round` | `(x) -> float` | Round to nearest integer |
 | `trunc` | `(x) -> float` | Truncate toward zero |
-| `abs` | `(x) -> float` | Absolute value |
+| `hypot` | `(x, y) -> float` | Euclidean distance √(x²+y²) |
 | `hypot` | `(x, y) -> float` | sqrt(x^2 + y^2) |
 | `hypot_3d` | `(x, y, z) -> float` | sqrt(x^2 + y^2 + z^2) |
 

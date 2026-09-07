@@ -26,7 +26,7 @@ top = v.topk(10)       # 10 largest values
 from rmath import Array
 
 A = Array([[1.0, 2.0], [3.0, 4.0]])
-B = Array.random((3, 3))
+B = Array.rand(2, 2)
 
 C = A @ B              # 2.1x faster matmul
 C = A.matmul(B)
@@ -87,7 +87,7 @@ print(rs.correlation(x, y))  # 0.98...
 
 # Distributions
 n = rs.Normal(0.0, 1.0)
-print(n.sample())           # random normal sample
+print(n.sample(1))           # random normal sample
 ```
 
 ## Linear Algebra
@@ -118,6 +118,6 @@ v = Vector.from_numpy(arr)
 result = v.to_numpy()
 
 # Zero-copy (consumes the Array)
-a = Array.random((100, 100))
+a = Array.rand(100, 100)
 arr = a.to_numpy_zc()  # a is now empty
 ```

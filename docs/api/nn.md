@@ -150,7 +150,7 @@ All Tensor loss methods accept `Tensor`, `Array`, `Vector`, scalar, or Python li
 ```python
 import rmath as rm
 
-x = rm.Array.random((32, 64))
+x = rm.Array.rand(32, 64)
 
 mean = rm.Vector.zeros(64)
 var = rm.Vector.ones(64)
@@ -158,15 +158,15 @@ gamma = rm.Vector.ones(64)
 beta = rm.Vector.zeros(64)
 normed = rm.nn.batch_norm(x, mean, var, gamma, beta)
 
-normed = rm.nn.layer_norm(x)
-dropped = rm.nn.dropout(x, p=0.5)
+normed = rm.nn.layer_norm(x, 1e-5)
+dropped = rm.nn.dropout(x, 0.5)
 ```
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
 | `batch_norm` | `(x, mu, sigma, gamma, beta) -> Array` | Batch normalization |
-| `layer_norm` | `(x, eps=1e-5) -> Array` | Layer normalization |
-| `dropout` | `(x, p=0.5) -> Array` | Dropout regularization |
+| `layer_norm` | `(x, eps) -> Array` | Layer normalization |
+| `dropout` | `(x, p) -> Array` | Dropout regularization |
 
 ## Weight Initializers
 
