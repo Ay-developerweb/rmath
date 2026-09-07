@@ -19,7 +19,7 @@ def test_stats_core():
     except ValueError as e:
         print(f"Error: {e}")
         
-    print(f"quantiles = {st.quantiles(data, 4)} (Quartiles)")
+    print(f"iqr       = {st.iqr(data)} (Interquartile Range)")
     z = st.z_scores(data)
     print(f"z_scores  = {z[:3]}... (Length: {len(z)})")
     
@@ -29,7 +29,7 @@ def test_stats_core():
     print(f"correlation = {st.correlation(data, data_y)}")
     print(f"skewness    = {st.skewness(data)}")
     print(f"kurtosis    = {st.kurtosis(data)}")
-    print(f"MAD         = {st.median_abs_dev(data)}")
+    print(f"MAD         = {st.mad(data)}")
 
 if __name__ == "__main__":
     test_stats_core()

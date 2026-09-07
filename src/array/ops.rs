@@ -5,6 +5,112 @@ use crate::vector::kernels::{
 use crate::vector::Vector;
 use pyo3::prelude::*;
 use rayon::prelude::*;
+
+#[inline(always)]
+fn fast_slice_sum(slice: &[f64]) -> f64 {
+    let mut s0 = 0.0;
+    let mut s1 = 0.0;
+    let mut s2 = 0.0;
+    let mut s3 = 0.0;
+    let chunks = slice.chunks_exact(4);
+    let rem = chunks.remainder();
+    for c in chunks {
+        s0 += c[0];
+        s1 += c[1];
+        s2 += c[2];
+        s3 += c[3];
+    }
+    let mut s = (s0 + s1) + (s2 + s3);
+    for &x in rem {
+        s += x;
+    }
+    s
+}
+
+fn compute_sum_axis0(contig: &Array, r: usize, c: usize) -> Vec<f64> {
+    if r == 0 || c == 0 {
+        return vec![0.0; c];
+    }
+    if r == 1 {
+        if contig.is_f32() {
+            return contig.data_f32()[..c].iter().map(|&x| x as f64).collect();
+        } else {
+            return contig.data()[..c].to_vec();
+        }
+    }
+    if contig.is_f32() {
+        let d = contig.data_f32();
+        if r * c >= 16384 && r >= 32 {
+            let chunk_rows = (r / rayon::current_num_threads()).max(16);
+            let chunk_size = chunk_rows * c;
+            d.par_chunks(chunk_size)
+                .fold(
+                    || vec![0.0f64; c],
+                    |mut acc, row_block| {
+                        for row in row_block.chunks_exact(c) {
+                            for (s, &x) in acc.iter_mut().zip(row) {
+                                *s += x as f64;
+                            }
+                        }
+                        acc
+                    },
+                )
+                .reduce(
+                    || vec![0.0f64; c],
+                    |mut a, b| {
+                        for (x, y) in a.iter_mut().zip(&b) {
+                            *x += *y;
+                        }
+                        a
+                    },
+                )
+        } else {
+            let mut sums = vec![0.0f64; c];
+            for row in d.chunks_exact(c) {
+                for (s, &x) in sums.iter_mut().zip(row) {
+                    *s += x as f64;
+                }
+            }
+            sums
+        }
+    } else {
+        let d = contig.data();
+        if r * c >= 16384 && r >= 32 {
+            let chunk_rows = (r / rayon::current_num_threads()).max(16);
+            let chunk_size = chunk_rows * c;
+            d.par_chunks(chunk_size)
+                .fold(
+                    || vec![0.0f64; c],
+                    |mut acc, row_block| {
+                        for row in row_block.chunks_exact(c) {
+                            for (s, &x) in acc.iter_mut().zip(row) {
+                                *s += x;
+                            }
+                        }
+                        acc
+                    },
+                )
+                .reduce(
+                    || vec![0.0f64; c],
+                    |mut a, b| {
+                        for (x, y) in a.iter_mut().zip(&b) {
+                            *x += *y;
+                        }
+                        a
+                    },
+                )
+        } else {
+            let mut sums = vec![0.0f64; c];
+            for row in d.chunks_exact(c) {
+                for (s, &x) in sums.iter_mut().zip(row) {
+                    *s += x;
+                }
+            }
+            sums
+        }
+    }
+}
+
 #[pymethods]
 impl Array {
     /// Start a lazy operation pipeline for loop fusion
@@ -622,6 +728,14 @@ impl Array {
     /// If `axis` is 1, computes the sum of each row (returns a Vector).
     ///
     /// Examples:
+
+    /// Calculate sum along specified axis.
+    ///
+    /// Args:
+    ///     axis: None (sum all), 0 (along columns, collapsing rows),
+    ///           or 1 (along rows, collapsing columns).
+    ///
+    /// Examples:
     ///     >>> import rmath.array as ra
     ///     >>> a = ra.Array([[1, 2], [3, 4]])
     ///     >>> a.sum(axis=0)
@@ -633,71 +747,21 @@ impl Array {
             Some(0) => {
                 let (r, c) = (self.nrows(), self.ncols());
                 let contig = self.to_contiguous();
-                let mut sums = vec![0.0f64; c];
-                if contig.is_f32() {
-                    let d = contig.data_f32();
-                    if r * c >= 8192 && c >= 8 {
-                        sums.par_chunks_mut(16)
-                            .enumerate()
-                            .for_each(|(chunk_idx, c_slice)| {
-                                let col_start = chunk_idx * 16;
-                                let chunk_len = c_slice.len();
-                                for i in 0..r {
-                                    let row_offset = i * c + col_start;
-                                    let row_slice = &d[row_offset..row_offset + chunk_len];
-                                    for k in 0..chunk_len {
-                                        c_slice[k] += row_slice[k] as f64;
-                                    }
-                                }
-                            });
-                    } else {
-                        for i in 0..r {
-                            let row = &d[i * c..(i + 1) * c];
-                            for j in 0..c {
-                                sums[j] += row[j] as f64;
-                            }
-                        }
-                    }
-                } else {
-                    let d = contig.data();
-                    if r * c >= 8192 && c >= 8 {
-                        sums.par_chunks_mut(16)
-                            .enumerate()
-                            .for_each(|(chunk_idx, c_slice)| {
-                                let col_start = chunk_idx * 16;
-                                let chunk_len = c_slice.len();
-                                for i in 0..r {
-                                    let row_offset = i * c + col_start;
-                                    let row_slice = &d[row_offset..row_offset + chunk_len];
-                                    for k in 0..chunk_len {
-                                        c_slice[k] += row_slice[k];
-                                    }
-                                }
-                            });
-                    } else {
-                        for i in 0..r {
-                            let row = &d[i * c..(i + 1) * c];
-                            for j in 0..c {
-                                sums[j] += row[j];
-                            }
-                        }
-                    }
-                }
+                let sums = compute_sum_axis0(&contig, r, c);
                 Ok(Vector::new(sums).into_pyobject(py)?.into_any())
             }
             Some(1) => {
                 let (r, c) = (self.nrows(), self.ncols());
                 let sums: Vec<f64> = self.with_slice_f64(|d| {
                     if r * c >= 8192 {
-                        (0..r).into_par_iter().map(|i| {
-                            let row = &d[i * c..(i + 1) * c];
-                            row.iter().sum::<f64>()
-                        }).collect()
+                        d.par_chunks(c)
+                            .with_min_len(32)
+                            .map(|row| fast_slice_sum(row))
+                            .collect()
                     } else {
-                        (0..r).map(|i| {
-                            let row = &d[i * c..(i + 1) * c];
-                            row.iter().sum::<f64>()
-                        }).collect()
+                        d.chunks_exact(c)
+                            .map(|row| fast_slice_sum(row))
+                            .collect()
                     }
                 });
                 Ok(Vector::new(sums).into_pyobject(py)?.into_any())
@@ -715,56 +779,7 @@ impl Array {
         }
         let inv = 1.0 / r as f64;
         let contig = self.to_contiguous();
-        let mut sums = vec![0.0f64; c];
-        if contig.is_f32() {
-            let d = contig.data_f32();
-            if r * c >= 8192 && c >= 8 {
-                sums.par_chunks_mut(16)
-                    .enumerate()
-                    .for_each(|(chunk_idx, c_slice)| {
-                        let col_start = chunk_idx * 16;
-                        let chunk_len = c_slice.len();
-                        for i in 0..r {
-                            let row_offset = i * c + col_start;
-                            let row_slice = &d[row_offset..row_offset + chunk_len];
-                            for k in 0..chunk_len {
-                                c_slice[k] += row_slice[k] as f64;
-                            }
-                        }
-                    });
-            } else {
-                for i in 0..r {
-                    let row = &d[i * c..(i + 1) * c];
-                    for j in 0..c {
-                        sums[j] += row[j] as f64;
-                    }
-                }
-            }
-        } else {
-            let d = contig.data();
-            if r * c >= 8192 && c >= 8 {
-                sums.par_chunks_mut(16)
-                    .enumerate()
-                    .for_each(|(chunk_idx, c_slice)| {
-                        let col_start = chunk_idx * 16;
-                        let chunk_len = c_slice.len();
-                        for i in 0..r {
-                            let row_offset = i * c + col_start;
-                            let row_slice = &d[row_offset..row_offset + chunk_len];
-                            for k in 0..chunk_len {
-                                c_slice[k] += row_slice[k];
-                            }
-                        }
-                    });
-            } else {
-                for i in 0..r {
-                    let row = &d[i * c..(i + 1) * c];
-                    for j in 0..c {
-                        sums[j] += row[j];
-                    }
-                }
-            }
-        }
+        let mut sums = compute_sum_axis0(&contig, r, c);
         for s in sums.iter_mut() {
             *s *= inv;
         }
@@ -779,13 +794,13 @@ impl Array {
         let inv_c = 1.0 / c as f64;
         let sums: Vec<f64> = self.with_slice_f64(|d| {
             if r * c >= 8192 {
-                (0..r)
-                    .into_par_iter()
-                    .map(|i| d[i * c..(i + 1) * c].iter().sum::<f64>() * inv_c)
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| fast_slice_sum(row) * inv_c)
                     .collect()
             } else {
-                (0..r)
-                    .map(|i| d[i * c..(i + 1) * c].iter().sum::<f64>() * inv_c)
+                d.chunks_exact(c)
+                    .map(|row| fast_slice_sum(row) * inv_c)
                     .collect()
             }
         });
@@ -1126,6 +1141,67 @@ pub fn normal(loc: f64, scale: f64, shape: Vec<usize>) -> Array {
     Array::normal(loc, scale, shape)
 }
 
+macro_rules! binary_elem_op {
+    ($out:expr, $a:expr, $b:expr, $n:expr, $t:ty, $op:tt) => {{
+        if $n >= KERNEL_SERIAL_MAX {
+            let chunk_size = ($n / rayon::current_num_threads()).max(32_768);
+            $out.par_chunks_mut(chunk_size)
+                .zip($a.par_chunks(chunk_size))
+                .zip($b.par_chunks(chunk_size))
+                .for_each(|((d, a), b): ((&mut [$t], &[$t]), &[$t])| {
+                    let len = d.len();
+                    let p_d: *mut $t = d.as_mut_ptr();
+                    let p_a: *const $t = a.as_ptr();
+                    let p_b: *const $t = b.as_ptr();
+                    let mut i = 0;
+                    while i + 8 <= len {
+                        unsafe {
+                            *p_d.add(i) = *p_a.add(i) $op *p_b.add(i);
+                            *p_d.add(i + 1) = *p_a.add(i + 1) $op *p_b.add(i + 1);
+                            *p_d.add(i + 2) = *p_a.add(i + 2) $op *p_b.add(i + 2);
+                            *p_d.add(i + 3) = *p_a.add(i + 3) $op *p_b.add(i + 3);
+                            *p_d.add(i + 4) = *p_a.add(i + 4) $op *p_b.add(i + 4);
+                            *p_d.add(i + 5) = *p_a.add(i + 5) $op *p_b.add(i + 5);
+                            *p_d.add(i + 6) = *p_a.add(i + 6) $op *p_b.add(i + 6);
+                            *p_d.add(i + 7) = *p_a.add(i + 7) $op *p_b.add(i + 7);
+                        }
+                        i += 8;
+                    }
+                    while i < len {
+                        unsafe {
+                            *p_d.add(i) = *p_a.add(i) $op *p_b.add(i);
+                        }
+                        i += 1;
+                    }
+                });
+        } else {
+            let p_d: *mut $t = $out.as_mut_ptr();
+            let p_a: *const $t = $a.as_ptr();
+            let p_b: *const $t = $b.as_ptr();
+            let mut i = 0;
+            while i + 8 <= $n {
+                unsafe {
+                    *p_d.add(i) = *p_a.add(i) $op *p_b.add(i);
+                    *p_d.add(i + 1) = *p_a.add(i + 1) $op *p_b.add(i + 1);
+                    *p_d.add(i + 2) = *p_a.add(i + 2) $op *p_b.add(i + 2);
+                    *p_d.add(i + 3) = *p_a.add(i + 3) $op *p_b.add(i + 3);
+                    *p_d.add(i + 4) = *p_a.add(i + 4) $op *p_b.add(i + 4);
+                    *p_d.add(i + 5) = *p_a.add(i + 5) $op *p_b.add(i + 5);
+                    *p_d.add(i + 6) = *p_a.add(i + 6) $op *p_b.add(i + 6);
+                    *p_d.add(i + 7) = *p_a.add(i + 7) $op *p_b.add(i + 7);
+                }
+                i += 8;
+            }
+            while i < $n {
+                unsafe {
+                    *p_d.add(i) = *p_a.add(i) $op *p_b.add(i);
+                }
+                i += 1;
+            }
+        }
+    }};
+}
+
 // ── Internal non-pymethods ────────────────────────────────────────────────────
 
 impl Array {
@@ -1147,76 +1223,13 @@ impl Array {
             // Tier 1: Identical Shapes
             if self.shape == other.shape {
                 let n = s_data.len();
-                let mut out = vec![0.0_f32; n];
+                let mut out: Vec<f32> = Vec::with_capacity(n);
+                unsafe { out.set_len(n); }
                 match _op {
-                    "+" => {
-                        if n >= PAR_THRESHOLD {
-                            let chunk_size = (n / rayon::current_num_threads()).max(8192);
-                            out.par_chunks_mut(chunk_size)
-                                .zip(s_data.par_chunks(chunk_size))
-                                .zip(o_data.par_chunks(chunk_size))
-                                .for_each(|((d, a), b)| {
-                                    for i in 0..d.len() {
-                                        d[i] = a[i] + b[i];
-                                    }
-                                });
-                        } else {
-                            for i in 0..n {
-                                out[i] = s_data[i] + o_data[i];
-                            }
-                        }
-                    }
-                    "-" => {
-                        if n >= PAR_THRESHOLD {
-                            let chunk_size = (n / rayon::current_num_threads()).max(8192);
-                            out.par_chunks_mut(chunk_size)
-                                .zip(s_data.par_chunks(chunk_size))
-                                .zip(o_data.par_chunks(chunk_size))
-                                .for_each(|((d, a), b)| {
-                                    for i in 0..d.len() {
-                                        d[i] = a[i] - b[i];
-                                    }
-                                });
-                        } else {
-                            for i in 0..n {
-                                out[i] = s_data[i] - o_data[i];
-                            }
-                        }
-                    }
-                    "*" => {
-                        if n >= PAR_THRESHOLD {
-                            let chunk_size = (n / rayon::current_num_threads()).max(8192);
-                            out.par_chunks_mut(chunk_size)
-                                .zip(s_data.par_chunks(chunk_size))
-                                .zip(o_data.par_chunks(chunk_size))
-                                .for_each(|((d, a), b)| {
-                                    for i in 0..d.len() {
-                                        d[i] = a[i] * b[i];
-                                    }
-                                });
-                        } else {
-                            for i in 0..n {
-                                out[i] = s_data[i] * o_data[i];
-                            }
-                        }
-                    }
-                    "/" => {
-                        if n >= PAR_THRESHOLD {
-                            let chunk_size = (n / rayon::current_num_threads()).max(8192);
-                            out.par_chunks_mut(chunk_size)
-                                .zip(s_data.par_chunks(chunk_size))
-                                .zip(o_data.par_chunks(chunk_size))
-                                .for_each(|((d, a), b)| {
-                                    for i in 0..d.len() {
-                                        d[i] = a[i] / b[i];
-                                    }
-                                });
-                        } else {
-                            for i in 0..n {
-                                out[i] = s_data[i] / o_data[i];
-                            }
-                        }
-                    }
+                    "+" => binary_elem_op!(out, s_data, o_data, n, f32, +),
+                    "-" => binary_elem_op!(out, s_data, o_data, n, f32, -),
+                    "*" => binary_elem_op!(out, s_data, o_data, n, f32, *),
+                    "/" => binary_elem_op!(out, s_data, o_data, n, f32, /),
                     _ => {
                         zip_kernel_f32(s_data, o_data, &mut out, |a, b| f(a as f64, b as f64) as f32);
                     }
@@ -1375,76 +1388,13 @@ impl Array {
         // Tier 1: Identical Shapes (Hot Path)
         if self.shape == other.shape {
             let n = s_data.len();
-            let mut out = vec![0.0_f64; n];
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
             match _op {
-                "+" => {
-                    if n >= PAR_THRESHOLD {
-                        let chunk_size = (n / rayon::current_num_threads()).max(8192);
-                        out.par_chunks_mut(chunk_size)
-                            .zip(s_data.par_chunks(chunk_size))
-                            .zip(o_data.par_chunks(chunk_size))
-                            .for_each(|((d, a), b)| {
-                                for i in 0..d.len() {
-                                    d[i] = a[i] + b[i];
-                                }
-                            });
-                    } else {
-                        for i in 0..n {
-                            out[i] = s_data[i] + o_data[i];
-                        }
-                    }
-                }
-                "-" => {
-                    if n >= PAR_THRESHOLD {
-                        let chunk_size = (n / rayon::current_num_threads()).max(8192);
-                        out.par_chunks_mut(chunk_size)
-                            .zip(s_data.par_chunks(chunk_size))
-                            .zip(o_data.par_chunks(chunk_size))
-                            .for_each(|((d, a), b)| {
-                                for i in 0..d.len() {
-                                    d[i] = a[i] - b[i];
-                                }
-                            });
-                    } else {
-                        for i in 0..n {
-                            out[i] = s_data[i] - o_data[i];
-                        }
-                    }
-                }
-                "*" => {
-                    if n >= PAR_THRESHOLD {
-                        let chunk_size = (n / rayon::current_num_threads()).max(8192);
-                        out.par_chunks_mut(chunk_size)
-                            .zip(s_data.par_chunks(chunk_size))
-                            .zip(o_data.par_chunks(chunk_size))
-                            .for_each(|((d, a), b)| {
-                                for i in 0..d.len() {
-                                    d[i] = a[i] * b[i];
-                                }
-                            });
-                    } else {
-                        for i in 0..n {
-                            out[i] = s_data[i] * o_data[i];
-                        }
-                    }
-                }
-                "/" => {
-                    if n >= PAR_THRESHOLD {
-                        let chunk_size = (n / rayon::current_num_threads()).max(8192);
-                        out.par_chunks_mut(chunk_size)
-                            .zip(s_data.par_chunks(chunk_size))
-                            .zip(o_data.par_chunks(chunk_size))
-                            .for_each(|((d, a), b)| {
-                                for i in 0..d.len() {
-                                    d[i] = a[i] / b[i];
-                                }
-                            });
-                    } else {
-                        for i in 0..n {
-                            out[i] = s_data[i] / o_data[i];
-                        }
-                    }
-                }
+                "+" => binary_elem_op!(out, s_data, o_data, n, f64, +),
+                "-" => binary_elem_op!(out, s_data, o_data, n, f64, -),
+                "*" => binary_elem_op!(out, s_data, o_data, n, f64, *),
+                "/" => binary_elem_op!(out, s_data, o_data, n, f64, /),
                 _ => {
                     zip_kernel(s_data, o_data, &mut out, f);
                 }

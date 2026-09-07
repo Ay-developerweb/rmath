@@ -628,7 +628,8 @@ impl Array {
                 contig_storage.data_f32()
             };
             let n = sd.len();
-            let mut out = vec![0.0_f32; n];
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
             map_kernel_f32(sd, &mut out, |x| f(x as f64) as f32);
             Self::from_flat_f32(out, self.shape.clone())
         } else {
@@ -640,7 +641,8 @@ impl Array {
                 contig_storage.data()
             };
             let n = sd.len();
-            let mut out = vec![0.0_f64; n];
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
             apply_kernel(sd, &mut out, f);
             Self::from_flat(out, self.shape.clone())
         }
@@ -657,7 +659,8 @@ impl Array {
                 contig_storage.data_f32()
             };
             let n = sd.len();
-            let mut out = vec![0.0_f32; n];
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
             map_kernel_f32(sd, &mut out, f);
             Self::from_flat_f32(out, self.shape.clone())
         } else {
@@ -669,7 +672,8 @@ impl Array {
                 contig_storage.data()
             };
             let n = sd.len();
-            let mut out = vec![0.0_f64; n];
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
             apply_kernel(sd, &mut out, |x| f(x as f32) as f64);
             Self::from_flat(out, self.shape.clone())
         }
@@ -692,19 +696,59 @@ impl Array {
                 contig_storage.data_f32()
             };
             let n = sd.len();
-            let mut out = vec![0.0_f32; n];
-            if n >= 32_768 {
-                let chunk_size = (n / rayon::current_num_threads()).max(8192);
+            let mut out: Vec<f32> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            if n >= crate::vector::kernels::KERNEL_SERIAL_MAX {
+                let chunk_size = (n / rayon::current_num_threads()).max(32_768);
                 out.par_chunks_mut(chunk_size)
                     .zip(sd.par_chunks(chunk_size))
                     .for_each(|(o_c, s_c)| {
-                        for i in 0..o_c.len() {
-                            o_c[i] = f32_op(s_c[i]);
+                        let len = o_c.len();
+                        let p_d = o_c.as_mut_ptr();
+                        let p_s = s_c.as_ptr();
+                        let mut i = 0;
+                        while i + 8 <= len {
+                            unsafe {
+                                *p_d.add(i) = f32_op(*p_s.add(i));
+                                *p_d.add(i + 1) = f32_op(*p_s.add(i + 1));
+                                *p_d.add(i + 2) = f32_op(*p_s.add(i + 2));
+                                *p_d.add(i + 3) = f32_op(*p_s.add(i + 3));
+                                *p_d.add(i + 4) = f32_op(*p_s.add(i + 4));
+                                *p_d.add(i + 5) = f32_op(*p_s.add(i + 5));
+                                *p_d.add(i + 6) = f32_op(*p_s.add(i + 6));
+                                *p_d.add(i + 7) = f32_op(*p_s.add(i + 7));
+                            }
+                            i += 8;
+                        }
+                        while i < len {
+                            unsafe {
+                                *p_d.add(i) = f32_op(*p_s.add(i));
+                            }
+                            i += 1;
                         }
                     });
             } else {
-                for i in 0..n {
-                    out[i] = f32_op(sd[i]);
+                let p_d = out.as_mut_ptr();
+                let p_s = sd.as_ptr();
+                let mut i = 0;
+                while i + 8 <= n {
+                    unsafe {
+                        *p_d.add(i) = f32_op(*p_s.add(i));
+                        *p_d.add(i + 1) = f32_op(*p_s.add(i + 1));
+                        *p_d.add(i + 2) = f32_op(*p_s.add(i + 2));
+                        *p_d.add(i + 3) = f32_op(*p_s.add(i + 3));
+                        *p_d.add(i + 4) = f32_op(*p_s.add(i + 4));
+                        *p_d.add(i + 5) = f32_op(*p_s.add(i + 5));
+                        *p_d.add(i + 6) = f32_op(*p_s.add(i + 6));
+                        *p_d.add(i + 7) = f32_op(*p_s.add(i + 7));
+                    }
+                    i += 8;
+                }
+                while i < n {
+                    unsafe {
+                        *p_d.add(i) = f32_op(*p_s.add(i));
+                    }
+                    i += 1;
                 }
             }
             Self::from_flat_f32(out, self.shape.clone())
@@ -717,19 +761,59 @@ impl Array {
                 contig_storage.data()
             };
             let n = sd.len();
-            let mut out = vec![0.0_f64; n];
-            if n >= 32_768 {
-                let chunk_size = (n / rayon::current_num_threads()).max(8192);
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            if n >= crate::vector::kernels::KERNEL_SERIAL_MAX {
+                let chunk_size = (n / rayon::current_num_threads()).max(32_768);
                 out.par_chunks_mut(chunk_size)
                     .zip(sd.par_chunks(chunk_size))
                     .for_each(|(o_c, s_c)| {
-                        for i in 0..o_c.len() {
-                            o_c[i] = f64_op(s_c[i]);
+                        let len = o_c.len();
+                        let p_d = o_c.as_mut_ptr();
+                        let p_s = s_c.as_ptr();
+                        let mut i = 0;
+                        while i + 8 <= len {
+                            unsafe {
+                                *p_d.add(i) = f64_op(*p_s.add(i));
+                                *p_d.add(i + 1) = f64_op(*p_s.add(i + 1));
+                                *p_d.add(i + 2) = f64_op(*p_s.add(i + 2));
+                                *p_d.add(i + 3) = f64_op(*p_s.add(i + 3));
+                                *p_d.add(i + 4) = f64_op(*p_s.add(i + 4));
+                                *p_d.add(i + 5) = f64_op(*p_s.add(i + 5));
+                                *p_d.add(i + 6) = f64_op(*p_s.add(i + 6));
+                                *p_d.add(i + 7) = f64_op(*p_s.add(i + 7));
+                            }
+                            i += 8;
+                        }
+                        while i < len {
+                            unsafe {
+                                *p_d.add(i) = f64_op(*p_s.add(i));
+                            }
+                            i += 1;
                         }
                     });
             } else {
-                for i in 0..n {
-                    out[i] = f64_op(sd[i]);
+                let p_d = out.as_mut_ptr();
+                let p_s = sd.as_ptr();
+                let mut i = 0;
+                while i + 8 <= n {
+                    unsafe {
+                        *p_d.add(i) = f64_op(*p_s.add(i));
+                        *p_d.add(i + 1) = f64_op(*p_s.add(i + 1));
+                        *p_d.add(i + 2) = f64_op(*p_s.add(i + 2));
+                        *p_d.add(i + 3) = f64_op(*p_s.add(i + 3));
+                        *p_d.add(i + 4) = f64_op(*p_s.add(i + 4));
+                        *p_d.add(i + 5) = f64_op(*p_s.add(i + 5));
+                        *p_d.add(i + 6) = f64_op(*p_s.add(i + 6));
+                        *p_d.add(i + 7) = f64_op(*p_s.add(i + 7));
+                    }
+                    i += 8;
+                }
+                while i < n {
+                    unsafe {
+                        *p_d.add(i) = f64_op(*p_s.add(i));
+                    }
+                    i += 1;
                 }
             }
             Self::from_flat(out, self.shape.clone())
