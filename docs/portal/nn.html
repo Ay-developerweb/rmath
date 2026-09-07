@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Neural Network API — RMath</title>
+  <title>Neural Network API | RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -47,7 +47,7 @@
 
     <main>
       <h1>rmath.nn</h1>
-      <p>Neural network building blocks — activations, loss functions, optimizers, and weight initialization.</p>
+      <p>Neural network building blocks: activations, loss functions, optimizers, and weight initialization.</p>
 
       <div class="quick-example">
         <h4>Training a Network</h4>
@@ -154,7 +154,7 @@ print(x.sigmoid())</code></pre>
 
       <!-- ═══════════════════════════════════════════════════════ -->
       <h2 id="losses">Loss Functions (Array)</h2>
-      <p>Functional API on <code>Array</code> — returns a scalar <code>float</code>. For differentiable losses, see <a href="#tensor-losses">Tensor Losses</a>.</p>
+      <p>Functional API on <code>Array</code>, returns a scalar <code>float</code>. For differentiable losses, see <a href="#tensor-losses">Tensor Losses</a>.</p>
 
 <pre><code>import rmath as rm
 
@@ -174,7 +174,7 @@ print(rm.nn.cross_entropy_loss(pred, [0, 1, 0]))</code></pre>
 
       <!-- ═══════════════════════════════════════════════════════ -->
       <h2 id="tensor-losses">Differentiable Losses (Tensor)</h2>
-      <p>Loss methods on <code>Tensor</code> — return a <code>Tensor</code> that participates in autograd. Supports backpropagation through the loss.</p>
+      <p>Loss methods on <code>Tensor</code>, return a <code>Tensor</code> that participates in autograd. Supports backpropagation through the loss.</p>
 
 <pre><code>import rmath as rm
 import rmath.nn.optim as optim
@@ -272,7 +272,7 @@ W = rm.nn.initializers.he_normal(128, 64)</code></pre>
     </main>
   </div>
 
-  <footer><div class="container"><span>RMath v0.2 — MIT License</span></div></footer>
+  <footer><div class="container"><span>RMath v0.2 | MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

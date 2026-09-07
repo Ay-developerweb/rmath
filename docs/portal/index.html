@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>RMath — Rust-Powered Numerical Computing for Python</title>
+  <title>RMath | Rust-Powered Numerical Computing for Python</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -28,7 +28,7 @@
   <div class="hero">
     <div class="container">
       <h1>Rust-powered<br><span class="gradient">numerical computing</span></h1>
-      <p>Drop-in NumPy replacement. 1&ndash;4&times; faster. Zero-dependency. Pure Rust core via PyO3.</p>
+      <p>Drop-in numerical accelerator for Python, powered by Rust. 1&ndash;4&times; faster. Zero-dependency. Pure Rust core via PyO3.</p>
       <div class="hero-actions">
         <a href="install.html" class="btn btn-primary">Get Started</a>
         <a href="scalar.html" class="btn btn-secondary">API Reference</a>
@@ -122,11 +122,11 @@
 <pre><code>from rmath import Vector, Array, Tensor
 import rmath.nn.optim as optim
 
-# 10M elements — 2.3× faster than NumPy
+# 10M elements: 2.3x faster than NumPy
 v = Vector.random(10_000_000)
 print(v.mean())           # parallel GIL-released reduction
 
-# Matrix multiply — 2.1× faster at 100×100
+# Matrix multiply: 2.1x faster at 100x100
 A = Array.random((500, 500))
 B = Array.random((500, 500))
 C = A @ B
@@ -144,7 +144,7 @@ opt.step()</code></pre>
 
   <footer>
     <div class="container">
-      <span>RMath v0.2 &mdash; MIT License</span>
+      <span>RMath v0.2, MIT License</span>
       <span><a href="https://github.com/Ay-developerweb/rmath">GitHub</a></span>
     </div>
   </footer>
