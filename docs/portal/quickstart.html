@@ -27,6 +27,7 @@
       <h4>Quickstart</h4>
       <a href="#vectors">Vectors</a>
       <a href="#arrays">Arrays</a>
+      <a href="#autograd">Autograd</a>
       <a href="#stats">Statistics</a>
       <a href="#linalg">Linear Algebra</a>
       <a href="#interop">NumPy Interop</a>
@@ -63,6 +64,35 @@ C = A.matmul(B)
 
 print(A.shape)         # [2, 2]
 print(A.ndim)          # 2</code></pre>
+
+      <h2 id="autograd">Autograd &amp; Training</h2>
+<pre><code>import rmath as rm
+import rmath.nn.optim as optim
+
+# Create learnable parameters
+W = rm.Tensor(rm.Array.randn(4, 3), requires_grad=True)
+b = rm.Tensor(rm.Array.zeros(3), requires_grad=True)
+
+# Optimizer
+opt = optim.Adam([W, b], lr=1e-3)
+
+# Training loop
+for epoch in range(1000):
+    x = rm.Tensor(rm.Array.randn(32, 4))
+    target = rm.Tensor(rm.Array.randn(32, 3))
+
+    # Forward
+    pred = x.matmul(W) + b
+    loss = pred.mse_loss(target)    # differentiable loss
+
+    # Backward + update
+    loss.backward()
+    opt.step()
+    opt.zero_grad()
+
+# Inference (no gradients)
+with rm.no_grad():
+    out = x.matmul(W) + b</code></pre>
 
       <h2 id="stats">Statistics</h2>
 <pre><code>import rmath.stats as rs

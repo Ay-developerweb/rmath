@@ -119,9 +119,51 @@ print(C.to_numpy())    # convert to NumPy</code></pre>
         </div>
         <div class="card">
           <h3><a href="nn.html">rmath.nn</a></h3>
-          <p>Neural network: activations, normalization, loss functions.</p>
+          <p>Activations, differentiable losses, optimizers (Adam/SGD), weight init.</p>
         </div>
       </div>
+
+      <h2>Optimizers</h2>
+      <p>Available as <code>rmath.nn.optim.Adam</code>, <code>rmath.Adam</code>, or <code>rmath.array.Adam</code>.</p>
+      <table>
+        <thead><tr><th>Class</th><th>Signature</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td><code>SGD</code></td><td><code>(params, lr, momentum=0.0)</code></td><td>SGD with optional momentum</td></tr>
+          <tr><td><code>Adam</code></td><td><code>(params, lr=0.001, beta1=0.9, beta2=0.999, eps=1e-8)</code></td><td>Adam optimizer</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Tensor (Autograd)</h2>
+      <p><code>Tensor</code> wraps <code>Array</code> with automatic differentiation. Supports forward and reverse mode.</p>
+
+<pre><code>import rmath as rm
+
+a = rm.Tensor(rm.Array([[1.0, 2.0], [3.0, 4.0]]), requires_grad=True)
+b = rm.Tensor(rm.Array([[5.0, 6.0], [7.0, 8.0]]), requires_grad=True)
+
+c = a.matmul(b)           # matmul with autograd
+loss = c.sum()            # reduction
+loss.backward()           # compute gradients
+
+print(a.grad)             # gradient w.r.t. a
+print(b.grad)             # gradient w.r.t. b</code></pre>
+
+      <h3>Tensor Methods</h3>
+      <table>
+        <thead><tr><th>Method</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td><code>backward()</code></td><td>Compute gradients via reverse-mode autodiff</td></tr>
+          <tr><td><code>grad</code></td><td>Get gradient (None if not computed)</td></tr>
+          <tr><td><code>data</code></td><td>Get underlying Array</td></tr>
+          <tr><td><code>requires_grad</code></td><td>Whether this Tensor tracks gradients</td></tr>
+          <tr><td><code>mse_loss(target)</code></td><td>Differentiable MSE loss</td></tr>
+          <tr><td><code>mae_loss(target)</code></td><td>Differentiable MAE loss</td></tr>
+          <tr><td><code>huber_loss(target, delta)</code></td><td>Differentiable Huber loss</td></tr>
+          <tr><td><code>binary_cross_entropy(target)</code></td><td>Differentiable BCE</td></tr>
+          <tr><td><code>cross_entropy_loss(labels)</code></td><td>Differentiable CE from logits</td></tr>
+          <tr><td><code>sum()</code></td><td>Sum all elements (returns Tensor)</td></tr>
+        </tbody>
+      </table>
     </main>
   </div>
 

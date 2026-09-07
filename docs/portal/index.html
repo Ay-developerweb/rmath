@@ -109,8 +109,8 @@
         </div>
         <div class="card">
           <h3><a href="nn.html">Neural Network</a></h3>
-          <p>Activations, normalization, loss functions. GELU, softmax, batch norm.</p>
-          <span class="badge">10 functions</span>
+          <p>Activations, differentiable losses, optimizers (Adam/SGD), weight init. Autograd on Tensors.</p>
+          <span class="badge">17 functions + optim</span>
         </div>
       </div>
     </div>
@@ -119,22 +119,26 @@
   <section>
     <div class="container">
       <h2>Quick Example</h2>
-<pre><code>from rmath import Vector, Array
-import rmath.stats as rs
+<pre><code>from rmath import Vector, Array, Tensor
+import rmath.nn.optim as optim
 
-# 10M elements — 2.3\u00D7 faster than NumPy
+# 10M elements — 2.3× faster than NumPy
 v = Vector.random(10_000_000)
 print(v.mean())           # parallel GIL-released reduction
-print(v.std_dev())        # 2.9\u00D7 faster
 
-# Matrix multiply — 2.1\u00D7 faster at 100\u00D7100
+# Matrix multiply — 2.1× faster at 100×100
 A = Array.random((500, 500))
 B = Array.random((500, 500))
 C = A @ B
 
-# Statistics
-data = v.to_list()[:1000]
-print(rs.describe(data))  # full summary dict</code></pre>
+# Autograd training loop
+W = Tensor(Array.randn(4, 3), requires_grad=True)
+opt = optim.Adam([W], lr=1e-3)
+
+x = Tensor(Array.randn(32, 4))
+loss = (x.matmul(W)).mse_loss(Tensor(Array.randn(32, 3)))
+loss.backward()
+opt.step()</code></pre>
     </div>
   </section>
 
