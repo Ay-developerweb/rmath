@@ -1238,6 +1238,173 @@ impl VectorInt {
         let data = slf.to_list_internal();
         VectorIntIter { data, index: 0 }
     }
+
+    // ── Multi-Vector Filtering ──────────────────────────────────────────────
+
+    /// Filter multiple vectors simultaneously by conditions.
+    ///
+    /// `vectors` – list of data vectors to filter (all same length).
+    /// `conditions` – list of `(condition_vector, operator, threshold)` tuples.
+    /// `mode` – "all" (AND) or "any" (OR) across conditions.
+    ///
+    /// Returns a list of filtered vectors, one per input vector.
+    #[staticmethod]
+    #[pyo3(signature = (vectors, conditions, mode = "all"))]
+    pub fn multi_filter_where(
+        py: Python<'_>,
+        vectors: Vec<PyRef<VectorInt>>,
+        conditions: Vec<(PyRef<VectorInt>, String, i64)>,
+        mode: &str,
+    ) -> PyResult<Vec<VectorInt>> {
+        if vectors.is_empty() {
+            return Ok(vec![]);
+        }
+        let n = vectors[0].len_internal();
+
+        for v in &vectors {
+            if v.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "all data vectors must have the same length",
+                ));
+            }
+        }
+        for (cv, _, _) in &conditions {
+            if cv.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "all condition vectors must match data vector length",
+                ));
+            }
+        }
+
+        let parsed: Vec<(VectorInt, u8, i64)> = conditions
+            .iter()
+            .map(|(vec, op, thresh)| {
+                let op_code: u8 = match op.as_str() {
+                    "lt" | "<"  => 0,
+                    "gt" | ">"  => 1,
+                    "le" | "<=" => 2,
+                    "ge" | ">=" => 3,
+                    "eq" | "==" => 4,
+                    "ne" | "!=" => 5,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err(
+                        format!("Unknown operator '{}'. Use: lt, gt, le, ge, eq, ne", op),
+                    )),
+                };
+                Ok(((*vec).clone(), op_code, *thresh))
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+
+        let use_any = mode == "any";
+        let data_vecs: Vec<VectorInt> = vectors.iter().map(|v| (*v).clone()).collect();
+
+        py.allow_threads(move || {
+            let cond_data: Vec<Vec<i64>> = parsed.iter()
+                .map(|(vec, _, _)| vec.to_list_internal())
+                .collect();
+
+            let ops: Vec<(u8, i64)> = parsed.iter()
+                .map(|(_, op, thresh)| (*op, *thresh))
+                .collect();
+
+            let data_lists: Vec<Vec<i64>> = data_vecs.iter()
+                .map(|v| v.to_list_internal())
+                .collect();
+
+            let check = |i: usize| -> bool {
+                let iter = cond_data.iter().zip(ops.iter()).map(|(cd, &(op, thresh))| {
+                    let val = cd[i];
+                    match op {
+                        0 => val < thresh,
+                        1 => val > thresh,
+                        2 => val <= thresh,
+                        3 => val >= thresh,
+                        4 => val == thresh,
+                        5 => val != thresh,
+                        _ => unreachable!(),
+                    }
+                });
+                if use_any { iter.fold(false, |a, b| a || b) }
+                else       { iter.fold(true,  |a, b| a && b) }
+            };
+
+            if n >= PAR_THRESHOLD_I64 {
+                let num_threads = rayon::current_num_threads();
+                let chunk = (n + num_threads - 1) / num_threads;
+
+                let valid: Vec<usize> = (0..num_threads)
+                    .into_par_iter()
+                    .flat_map_iter(|t| {
+                        let start = t * chunk;
+                        let end = ((t + 1) * chunk).min(n);
+                        (start..end).filter(|&i| check(i))
+                    })
+                    .collect();
+
+                let results: Vec<VectorInt> = data_lists.iter()
+                    .map(|data| {
+                        let filtered: Vec<i64> = valid.par_iter()
+                            .map(|&i| data[i])
+                            .collect();
+                        VectorInt::new(filtered)
+                    })
+                    .collect();
+                Ok(results)
+            } else {
+                let valid: Vec<usize> = (0..n).filter(|&i| check(i)).collect();
+                let results: Vec<VectorInt> = data_lists.iter()
+                    .map(|data| {
+                        let filtered: Vec<i64> = valid.iter().map(|&i| data[i]).collect();
+                        VectorInt::new(filtered)
+                    })
+                    .collect();
+                Ok(results)
+            }
+        })
+    }
+
+    /// Keep elements where ALL mask lists are true at that index.
+    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<Vec<bool>>) -> PyResult<VectorInt> {
+        let n = self.len_internal();
+        if masks.is_empty() {
+            return Ok(self.clone());
+        }
+        for mask in &masks {
+            if mask.len() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "all mask lengths must match vector length",
+                ));
+            }
+        }
+        let this = self.clone();
+
+        py.allow_threads(move || {
+            this.with_slice(|s| {
+                if n >= PAR_THRESHOLD_I64 {
+                    let num_threads = rayon::current_num_threads();
+                    let chunk = (n + num_threads - 1) / num_threads;
+                    let data: Vec<i64> = (0..n).into_par_iter()
+                        .chunks(chunk.max(1))
+                        .flat_map_iter(|idx_chunk| {
+                            idx_chunk.into_iter().filter_map(|i| {
+                                if masks.iter().all(|m| m[i]) {
+                                    Some(s[i])
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                        .collect();
+                    Ok(VectorInt::new(data))
+                } else {
+                    let data: Vec<i64> = (0..n)
+                        .filter(|&i| masks.iter().all(|m| m[i]))
+                        .map(|i| s[i])
+                        .collect();
+                    Ok(VectorInt::new(data))
+                }
+            })
+        })
+    }
 }
 
 #[pymethods]

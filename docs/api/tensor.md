@@ -94,6 +94,20 @@ c = a * b
 c = a / b
 ```
 
+## In-place Arithmetic
+
+Modifies the Tensor in place — no new Tensor created, no gradient graph node.
+
+```python
+a = rm.Tensor(rm.Array.rand(3, 3), requires_grad=True)
+b = rm.Tensor(rm.Array.rand(3, 3))
+
+a.add_(b)    # a = a + b
+a.sub_(b)    # a = a - b
+a.mul_(b)    # a = a * b
+a.div_(b)    # a = a / b
+```
+
 ## Reductions
 
 | Method | Returns | Description |
@@ -119,6 +133,22 @@ print(a.grad)  # ones(8, 3)
 | `reshape(new_shape)` | Reshape |
 | `t()` | Transpose |
 | `transpose()` | Transpose |
+
+```python
+import rmath as rm
+
+a = rm.Tensor(rm.Array.rand(4, 3))
+print(a.shape)          # [4, 3]
+
+b = a.reshape([3, 4])
+print(b.shape)          # [3, 4]
+
+c = a.t()
+print(c.shape)          # [3, 4]
+
+d = a.transpose()
+print(d.shape)          # [3, 4]
+```
 
 ## Differentiable Loss Methods
 
@@ -237,10 +267,16 @@ print(f"final loss: {loss.item():.4f}")
 |--------|-------------|
 | `item()` | Scalar value (single-element Tensor) |
 | `data` | Get underlying `Array` |
+| `update_data(new_array)` | Replace underlying Array |
 | `to_f32()` | Cast to f32 |
 | `to_f64()` | Cast to f64 |
 
 ```python
 loss = rm.Tensor(rm.Array([4.2]))
 print(loss.item())  # 4.2 (Python float)
+
+# replace data in place
+t = rm.Tensor(rm.Array([1.0, 2.0, 3.0]))
+t.update_data(rm.Array([10.0, 20.0, 30.0]))
+print(t.data.to_list())  # [10.0, 20.0, 30.0]
 ```

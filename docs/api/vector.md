@@ -1,59 +1,210 @@
-# rmath.vector
+# vector (module)
 
-1D parallel vector engine with SIMD acceleration.
+1-D vector operations — creation, math, reductions, and interop.
+
+## Import
 
 ```python
-from rmath import Vector
-
-v = Vector([1.0, 2.0, 3.0, 4.0, 5.0])
-v = Vector.random(1000)
-v = Vector.zeros(1000)
-
-print(v.mean())       # parallel reduction
-print(v.std_dev())    # 2.9x faster than NumPy
-print(v.sum())        # sum of all elements
+import rmath.vector as rv   # module
+import rmath as rm           # also works
 ```
 
 ## Classes
 
-| Class | Description |
-|-------|-------------|
-| `Vector` | f64 1D vector (main class) |
-| `Vector32` / `Float32Vector` | f32 variant, same API, half memory |
-| `VectorInt` / `IntVector` | i64 integer vector |
-| `ComplexVector` | Complex number vector |
-| `VectorIter` | Iterator for vectors |
+| Class | Backing | Description |
+|-------|---------|-------------|
+| `Vector` | f64 | 64-bit float vector |
+| `Vector32` | f32 | 32-bit float vector (same API as Vector) |
+| `VectorInt` | i64 | 64-bit integer vector |
+| `ComplexVector` | f64 pairs | Complex numbers (to_mags, to_phases) |
 
 ## Creation
 
-| Method | Description |
-|--------|-------------|
-| `Vector(data)` | From Python list |
-| `Vector.random(n)` | Random uniform [0, 1) |
-| `Vector.zeros(n)` | Zeros |
-| `Vector.ones(n)` | Ones |
-| `Vector.from_numpy(arr)` | From NumPy array |
+| Function | Signature | Returns |
+|----------|-----------|---------|
+| `zeros` | `(n) -> Vector` | Zeros |
+| `ones` | `(n) -> Vector` | Ones |
+| `full` | `(n, val) -> Vector` | Fill value |
+| `arange` | `(start, stop, step) -> VectorInt` | Range (int) |
+| `range` | `(start, stop, step) -> VectorInt` | Range (int) |
+| `linspace` | `(start, stop, n) -> Vector` | Evenly spaced |
+| `rand` | `(n) -> Vector` | Uniform [0, 1) |
+| `randn` | `(n) -> Vector` | Standard normal |
+| `rand_seeded` | `(n, seed) -> Vector` | Seeded uniform |
+| `randn_seeded` | `(n, seed) -> Vector` | Seeded normal |
+| `from_numpy` | `(arr) -> Vector` | From numpy array |
 
-## Methods
+```python
+import rmath.vector as rv
+import numpy as np
 
-| Method | Description |
-|--------|-------------|
-| `sum()` | Sum of all elements |
-| `mean()` | Mean |
-| `std_dev()` | Standard deviation |
-| `variance()` | Variance |
-| `min()` | Minimum value |
-| `max()` | Maximum value |
-| `argmin()` | Index of minimum |
-| `argmax()` | Index of maximum |
-| `sort()` | Return sorted copy |
-| `argsort()` | Return sorted indices |
-| `unique()` | Unique values |
-| `topk(k)` | k largest values |
-| `to_list()` | Convert to Python list |
-| `to_numpy()` | Convert to NumPy array |
-| `len()` | Number of elements |
+rv.zeros(5)           # [0.0, 0.0, 0.0, 0.0, 0.0]
+rv.ones(3)            # [1.0, 1.0, 1.0]
+rv.full(3, 7.0)       # [7.0, 7.0, 7.0]
+rv.arange(0, 5, 1)    # VectorInt [0, 1, 2, 3, 4]
+rv.linspace(0.0, 1.0, 5)  # [0.0, 0.25, 0.5, 0.75, 1.0]
+rv.rand(5)            # random [0, 1)
+rv.randn(5)           # standard normal
+rv.rand_seeded(5, 42) # reproducible
+rv.from_numpy(np.array([1.0, 2.0, 3.0]))
+```
 
-## Operators
+## Math
 
-`+` `-` `*` `/` `//` `%` `**` unary `-` `abs()` `==` `!=` `<` `<=` `>` `>=` indexing, slicing, iteration.
+Element-wise operations on Vector.
+
+| Function | Description |
+|----------|-------------|
+| `abs` | Absolute value |
+| `sin`, `cos`, `tan` | Trigonometry |
+| `acos`, `asin`, `atan` | Inverse trig |
+| `cosh`, `sinh` | Hyperbolic |
+| `exp`, `exp2`, `expm1` | Exponential |
+| `log`, `log2`, `log10`, `log1p` | Logarithm |
+| `sqrt`, `cbrt` | Roots |
+| `floor`, `ceil`, `round`, `trunc` | Rounding |
+| `fract` | Fractional part |
+| `recip` | Reciprocal (1/x) |
+| `signum` | Sign (-1, 0, 1) |
+
+```python
+import rmath.vector as rv
+
+v = rv.Vector([1.0, 2.0, 3.0])
+rv.abs(v)      # [1.0, 2.0, 3.0]
+rv.sqrt(v)     # [1.0, 1.414, 1.732]
+rv.sin(v)      # [0.841, 0.909, 0.141]
+rv.exp(v)      # [2.718, 7.389, 20.086]
+rv.log(v)      # [0.0, 0.693, 1.099]
+rv.floor(v)    # [1.0, 2.0, 3.0]
+rv.ceil(v)     # [1.0, 2.0, 3.0]
+rv.recip(v)    # [1.0, 0.5, 0.333]
+rv.cosh(v)     # [1.543, 3.762, 10.068]
+rv.sinh(v)     # [1.175, 3.627, 10.018]
+```
+
+## Arithmetic
+
+Scalar and element-wise vector operations.
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `add_scalar` | `(v, s) -> Vector` | v + s |
+| `sub_scalar` | `(v, s) -> Vector` | v - s |
+| `mul_scalar` | `(v, s) -> Vector` | v * s |
+| `div_scalar` | `(v, s) -> Vector` | v / s |
+| `add_vec` | `(a, b) -> Vector` | a + b |
+| `sub_vec` | `(a, b) -> Vector` | a - b |
+| `mul_vec` | `(a, b) -> Vector` | a * b |
+| `div_vec` | `(a, b) -> Vector` | a / b |
+| `dot` | `(a, b) -> float` | Dot product |
+| `pow_scalar` | `(v, s) -> Vector` | v ** s |
+| `clamp` | `(v, lo, hi) -> Vector` | Clamp to [lo, hi] |
+
+```python
+import rmath.vector as rv
+
+v = rv.Vector([1.0, 2.0, 3.0])
+rv.add_scalar(v, 1.0)    # [2.0, 3.0, 4.0]
+rv.mul_scalar(v, 2.0)    # [2.0, 4.0, 6.0]
+rv.dot(v, v)             # 14.0
+rv.clamp(v, 1.5, 2.5)   # [1.5, 2.0, 2.5]
+```
+
+## Reductions
+
+| Function | Signature | Returns |
+|----------|-----------|---------|
+| `mean` | `(v) -> float` | Mean |
+| `median` | `(v) -> float` | Median |
+| `std_dev` | `(v) -> float` | Standard deviation |
+| `variance` | `(v) -> float` | Variance |
+| `pop_std_dev` | `(v) -> float` | Population std dev |
+| `pop_variance` | `(v) -> float` | Population variance |
+| `prod` | `(v) -> float` | Product of all elements |
+| `argmax` | `(v) -> int` | Index of max |
+| `argmin` | `(v) -> int` | Index of min |
+| `vsum` | `(v) -> float` | Sum of all elements |
+| `vmin` | `(v) -> float` | Min element |
+| `vmax` | `(v) -> float` | Max element |
+| `norm` | `(v) -> float` | L2 norm |
+| `norm_inf` | `(v) -> float` | L-infinity norm |
+| `norm_l1` | `(v) -> float` | L1 norm |
+| `norm_lp` | `(v, p) -> float` | Lp norm |
+| `percentile` | `(v, p) -> float` | Percentile |
+
+```python
+import rmath.vector as rv
+
+v = rv.Vector([1.0, 2.0, 3.0, 4.0, 5.0])
+rv.mean(v)          # 3.0
+rv.median(v)        # 3.0
+rv.std_dev(v)       # 1.581
+rv.variance(v)      # 2.5
+rv.argmax(v)        # 4
+rv.argmin(v)        # 0
+rv.vsum(v)          # 15.0
+rv.vmin(v)          # 1.0
+rv.vmax(v)          # 5.0
+rv.norm(v)          # 7.416
+rv.percentile(v, 50) # 3.0
+```
+
+## Sorting and Selection
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `sort` | `(v) -> Vector` | Ascending sort |
+| `argsort` | `(v) -> list[int]` | Indices of sorted order |
+| `topk` | `(v, k) -> tuple` | (values, indices) of top k |
+| `unique` | `(v) -> Vector` | Unique sorted values |
+| `percentile` | `(v, p) -> float` | p-th percentile |
+| `median` | `(v) -> float` | Median (50th percentile) |
+
+```python
+import rmath.vector as rv
+
+v = rv.Vector([3.0, 1.0, 4.0, 1.5, 9.0])
+rv.sort(v)                      # [1.0, 1.5, 3.0, 4.0, 9.0]
+rv.argsort(v)                   # [1, 3, 0, 2, 4]
+values, indices = rv.topk(v, 2) # ([9.0, 4.0], [4, 2])
+rv.unique(v)                    # [1.0, 1.5, 3.0, 4.0, 9.0]
+rv.percentile(v, 50)            # 3.0
+rv.median(v)                    # 3.0
+```
+
+## Checks
+
+| Function | Signature | Returns |
+|----------|-----------|---------|
+| `isfinite` | `(v) -> list[bool]` | Per-element finite check |
+| `isinf` | `(v) -> list[bool]` | Per-element infinity check |
+| `isnan` | `(v) -> list[bool]` | Per-element NaN check |
+| `is_integer` | `(v) -> list[bool]` | Per-element integer check |
+| `is_prime` | `(v) -> list[bool]` | Per-element prime check |
+
+```python
+import rmath.vector as rv
+
+rv.isfinite(rv.Vector([1.0, float('inf'), 2.0]))  # [True, False, True]
+rv.is_prime(rv.Vector([7.0, 11.0, 4.0]))           # [True, True, False]
+```
+
+## Interop
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `from_numpy` | `(arr) -> Vector` | NumPy array to Vector |
+
+```python
+import rmath.vector as rv
+import numpy as np
+
+v = rv.from_numpy(np.array([1.0, 2.0, 3.0]))
+a = v.into_array()       # Vector -> Array (column)
+```
+
+## See Also
+
+- [Vector class](vector-class.md) — instance methods for Vector/Vector32
+- [VectorInt class](vector-int.md) — integer vector operations

@@ -248,7 +248,7 @@ print(pred.cross_entropy_loss([0, 1, 0]))  # -0.833
 | Method | Signature | Description |
 |--------|-----------|-------------|
 | `matmul` | `(other) -> Array` | Matrix multiply |
-| `matmul_trans` | `(other) -> Array` | A @ B^T |
+| `matmul_trans` | `(v) -> Vector` | A @ v^T (Array × Vector) |
 | `solve` | `(b) -> Array` | Solve Ax = b |
 | `inv` | `() -> Array` | Inverse |
 | `det` | `() -> float` | Determinant |
@@ -266,6 +266,47 @@ print(pred.cross_entropy_loss([0, 1, 0]))  # -0.833
 | `is_symmetric` | `() -> bool` | Check symmetry |
 | `is_positive_definite` | `() -> bool` | Check positive definiteness |
 
+```python
+import rmath as rm
+
+A = rm.Array([[4.0, 2.0], [1.0, 3.0]])
+
+# solve Ax = b
+b = rm.Array([[1.0], [2.0]])
+x = A.solve(b)             # [[-0.1], [0.7]]
+
+# inverse and determinant
+inv_A = A.inv()             # [[0.3, -0.2], [-0.1, 0.4]]
+d = A.det()                 # 10.0
+
+# QR decomposition
+Q, R = A.qr()
+
+# SVD
+U, S, V = A.svd()
+
+# eigendecomposition (symmetric matrix only)
+B = rm.Array([[4.0, 2.0], [2.0, 3.0]])
+vals, vecs = B.eigh()
+
+# Cholesky (positive definite matrix only)
+L = B.cholesky()            # lower triangular
+
+# other
+A.trace()                   # 7.0
+A.rank()                    # 2
+A.norm_frobenius()          # 5.48
+A.pseudo_inv()              # Moore-Penrose
+A.covariance()              # covariance matrix
+A.gram_matrix()             # A @ A^T
+A.is_symmetric()            # True for B
+A.is_positive_definite()    # True for B
+
+# matmul_trans: A @ v^T
+v = rm.Vector([1.0, 2.0])
+result = A.matmul_trans(v)  # [6.0, 8.0]
+```
+
 ## Pooling
 
 | Method | Signature | Description |
@@ -274,6 +315,58 @@ print(pred.cross_entropy_loss([0, 1, 0]))  # -0.833
 | `avg_pool2d` | `(kernel, stride) -> Array` | 2D average pooling |
 
 ## Interop
+
+```python
+import rmath as rm
+import numpy as np
+import torch
+
+a = rm.Array([[1.0, 2.0], [3.0, 4.0]])
+
+# Direct constructor (no .from_ needed)
+rm.Array(np_arr)              # numpy -> rmath
+rm.Array(torch_tensor)        # torch -> rmath
+rm.Array(vector)              # Vector -> Array (column)
+rm.Array(vector32)            # Vector32 -> Array (column)
+
+# Reverse: numpy/torch accept rmath directly
+np_arr = np.array(a)          # rmath -> numpy
+t = torch.tensor(a)           # rmath -> torch
+
+# Explicit conversion
+np_arr = a.to_numpy()         # rmath -> numpy
+a = rm.Array.from_numpy(arr)  # numpy -> rmath
+t = a.to_torch()              # rmath -> torch
+a = rm.Array.from_torch(t)    # torch -> rmath
+
+# Zero-copy (consumes the Array)
+zc = a.to_numpy_zc()
+
+# JAX (if installed)
+# rm.Array(jax_array)          # jax -> rmath
+# a.to_jax()                   # rmath -> jax
+# rm.Array.from_jax(arr)       # jax -> rmath
+
+# pandas
+import pandas as pd
+df = pd.DataFrame({'a': [1.0, 2.0], 'b': [3.0, 4.0]})
+rm.Array.from_dataframe(df)   # DataFrame -> Array
+a.to_dataframe()              # Array -> DataFrame
+
+# Python builtins
+a.to_list()                   # [[1.0, 2.0], [3.0, 4.0]]
+a.to_flat_list()              # [1.0, 2.0, 3.0, 4.0]
+rm.Array.from_list([1.0, 2.0, 3.0, 4.0], [2, 2])  # flat + shape
+
+# Type casting
+a.to_f32()                    # f32 Array
+a.to_f64()                    # f64 Array
+
+# Vector conversion
+v = a.into_vector()           # Array -> Vector (f64), any shape becomes column
+v32 = a.into_vector32()       # Array -> Vector32 (f32)
+arr = v.into_array()          # Vector -> Array (column)
+```
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
@@ -287,32 +380,89 @@ print(pred.cross_entropy_loss([0, 1, 0]))  # -0.833
 | `to_f64` | `() -> Array` | Cast to f64 |
 | `to_dataframe` | `() -> DataFrame` | To pandas DataFrame |
 | `to_series` | `() -> Series` | To pandas Series |
+| `from_numpy` | `(ndarray) -> Array` | From NumPy |
 | `from_torch` | `(tensor) -> Array` | From PyTorch tensor |
 | `from_jax` | `(array) -> Array` | From JAX array |
 | `from_dataframe` | `(df) -> Array` | From pandas DataFrame |
+| `from_list` | `(flat_list, shape) -> Array` | From flat list + shape |
+| `into_vector` | `() -> Vector` | To Vector (f64) |
+| `into_vector32` | `() -> Vector32` | To Vector32 (f32) |
 
 ## Serialization
 
+```python
+import rmath as rm
+
+a = rm.Array.rand(3, 3)
+
+# rmath native (fastest)
+a.save("model.rmath")
+loaded = rm.Array.load("model.rmath")
+
+# raw binary (for mmap)
+a.save_bin("model.bin")
+
+# CSV
+a.save_csv("model.csv")
+loaded = rm.Array.load_csv("model.csv")
+
+# safetensors
+a.save_safetensors("weight", "model.safetensors")
+loaded = rm.Array.load_safetensors("weight", "model.safetensors")
+```
+
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `save` | `(path)` | Save to file |
-| `save_bin` | `(path)` | Save binary |
+| `save` | `(path)` | Save to .rmath format |
+| `save_bin` | `(path)` | Save raw f64 binary |
 | `save_csv` | `(path)` | Save CSV |
-| `save_safetensors` | `(path)` | Save safetensors |
+| `save_safetensors` | `(key, path)` | Save safetensors (needs key) |
+| `load` | `(path) -> Array` | Load .rmath (static) |
 | `load_csv` | `(path) -> Array` | Load CSV (static) |
-| `load_safetensors` | `(path) -> Array` | Load safetensors (static) |
+| `load_safetensors` | `(key, path) -> Array` | Load safetensors (static) |
 
 ## Misc
+
+```python
+import rmath as rm
+import numpy as np
+
+a = rm.Array.rand(3, 3)
+
+# lazy pipeline
+lazy = a.lazy().mul(2.0).abs()
+result = lazy.execute()
+
+# memory
+a.estimated_bytes()   # includes overhead
+a.memory_bytes()      # raw data only
+
+# sklearn integration
+a.sklearn_shape()     # (3, 3)
+a.validate_sklearn()  # None if ok
+
+# gather by index
+idx = np.array([0, 2])
+a.take(idx)           # rows 0 and 2
+
+# set single element
+a.set_element_flat(0, 99.0)   # set flat index 0 to 99.0
+
+# conditional set
+mask = [True, False, True, False, True, False, True, False, True]
+a.where_scalar(mask, -1.0)    # where True -> keep, where False -> -1.0
+
+# linear interpolation
+a.lerp_scalar(1.0, 0.5)       # lerp each element toward 1.0 by 0.5
+```
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
 | `lazy` | `() -> LazyArray` | Convert to lazy evaluation |
-| `estimated_bytes` | `() -> int` | Memory usage |
-| `memory_bytes` | `() -> int` | Memory usage |
+| `estimated_bytes` | `() -> int` | Memory usage (with overhead) |
+| `memory_bytes` | `() -> int` | Memory usage (raw data) |
 | `sklearn_shape` | `() -> tuple` | Reshape for sklearn |
-| `validate_sklearn` | `() -> bool` | Check sklearn-compatible |
-| `into_vector` | `() -> Vector` | Convert to Vector (f64) |
-| `into_vector32` | `() -> Vector32` | Convert to Vector32 (f32) |
+| `validate_sklearn` | `() -> None` | Validate sklearn-compatible |
 | `take` | `(indices) -> Array` | Gather by index |
 | `set_element_flat` | `(idx, val)` | Set flat index |
 | `where_scalar` | `(cond, val)` | Conditional set |
