@@ -2,6 +2,18 @@
 
 N-dimensional f64 array with parallel reduction, matmul, and optional autograd.
 
+## Import
+
+```python
+from rmath import Array          # top-level
+import rmath.array as ra         # module
+import rmath as rm                # via root
+
+rm.Array is ra.Array is Array     # same class
+```
+
+## Example
+
 ```python
 from rmath import Array
 
@@ -82,39 +94,65 @@ C = -A             # negation
 
 ## Indexing
 
+NumPy-style indexing — single element, row, slice, 2D subarray, negative index.
+
 ```python
+import rmath as rm
+
 A = rm.Array.rand(10, 10)
 
-row = A.get_row(0)        # get row 0
-col = A.get_col(3)        # get column 3
-sub = A.slice_rows(0, 5)  # rows 0..4
-val = A[0]                # first element (flat)
+A[0]            # row 0 → Array (10,)
+A[0, 0]         # element → float
+A[-1]           # last row → Array (10,)
+A[0:3]          # rows 0-2 → Array (3, 10)
+A[0:3, 0:3]     # 3x3 subarray
+A[0:3, 3]       # column slice → Array (3,)
+A[0, 0:3]       # row slice → Array (3,)
+
+A.get_row(0)        # → list
+A.get_col(3)        # → list
+A.slice_rows(0, 5)  # rows 0-4 → Array
+A.take([0, 2, 4])   # gather by index → Array
 ```
 
 ## Reductions
 
-| Method | Signature | Description |
-|--------|-----------|-------------|
-| `sum` | `(axis=None) -> float/Array` | Sum |
-| `mean` | `(axis=None) -> float/Array` | Mean |
-| `variance` | `(axis=None) -> float/Array` | Variance |
-| `std_dev` | `(axis=None) -> float/Array` | Std dev |
-| `max` | `(axis=None) -> float/Array` | Max |
-| `min` | `(axis=None) -> float/Array` | Min |
-| `argmax` | `(axis=None) -> int/Array` | Index of max |
-| `argmin` | `(axis=None) -> int/Array` | Index of min |
-| `sum_all` | `() -> float` | Sum all to scalar |
+All accept `axis=None` (scalar), `axis=0` (per-column), or `axis=1` (per-row).
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `sum` | `(axis=None)` | `float` / `Vector` | Sum |
+| `mean` | `(axis=None)` | `float` / `Vector` | Mean |
+| `variance` | `(axis=None)` | `float` / `Vector` | Variance |
+| `std_dev` | `(axis=None)` | `float` / `Vector` | Std dev |
+| `max` | `(axis=None)` | `float` / `Vector` | Max |
+| `min` | `(axis=None)` | `float` / `Vector` | Min |
+| `argmax` | `(axis=None)` | `float` / `Vector` | Index of max |
+| `argmin` | `(axis=None)` | `float` / `Vector` | Index of min |
+| `sum_all` | `()` | `float` | Sum all to scalar |
 
 ```python
-A = rm.Array.rand(100, 100)
-print(A.sum())       # scalar
-print(A.mean())      # scalar
-print(A.max())       # scalar
-print(A.argmax())    # int
+A = rm.Array.rand(4, 3)
 
-# axis-specific (Array-level)
-print(A.mean_axis0())  # mean along rows → shape [100]
-print(A.mean_axis1())  # mean along cols → shape [100]
+# scalar (axis=None)
+print(A.mean())       # 0.52
+print(A.max())        # 0.95
+
+# per-column (axis=0)
+print(A.mean(axis=0))    # Vector([0.58, 0.49, 0.49])
+print(A.max(axis=0))     # Vector([0.95, 0.66, 0.87])
+
+# per-row (axis=1)
+print(A.mean(axis=1))    # Vector([0.39, 0.20, 0.68, 0.83])
+print(A.argmax(axis=1))  # Vector([1.0, 2.0, 0.0, 0.0])
+
+# aliases (old style, still work)
+A.mean_axis0()  # same as A.mean(axis=0)
+A.mean_axis1()  # same as A.mean(axis=1)
+A.std_axis0()   # same as A.std_dev(axis=0)
+A.std_axis1()   # same as A.std_dev(axis=1)
+A.var_axis0()   # same as A.variance(axis=0)
+A.var_axis1()   # same as A.variance(axis=1)
 ```
 
 ## Shape

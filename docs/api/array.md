@@ -49,17 +49,23 @@ But `rmath.array` gives you the full namespace (23 names).
 | `rand_uniform` | `(*dims) -> Array` | Uniform [0, 1) |
 | `normal` | `(loc, scale, *dims) -> Array` | Normal distribution |
 | `uniform` | `(low, high, *dims) -> Array` | Uniform [low, high) |
+| `rand_seeded` | `(shape, seed) -> Array` | Reproducible uniform |
+| `randn_seeded` | `(shape, seed) -> Array` | Reproducible normal |
 
 ```python
 import rmath.array as ra
 
-ra.zeros(3, 3)           # 3x3 zeros
-ra.ones(2, 4)            # 2x4 ones
-ra.arange(0, 10, 1)      # [0, 1, ..., 9]
-ra.rand(100, 100)        # 100x100 uniform [0, 1)
-ra.randn(64, 32)         # 64x32 standard normal
-ra.normal(0.0, 1.0, 5)   # 5 samples from N(0, 1)
-ra.uniform(0.0, 1.0, 5)  # 5 samples from U(0, 1)
+ra.zeros(3, 3)                    # 3x3 zeros
+ra.ones(2, 4)                     # 2x4 ones
+ra.arange(0, 10, 1)               # [0, 1, ..., 9]
+ra.range(0, 10, 2)                # [0, 2, 4, 6, 8]
+ra.rand(100, 100)                 # 100x100 uniform [0, 1)
+ra.randn(64, 32)                  # 64x32 standard normal
+ra.rand_uniform(3)                # 3 elements uniform [0, 1)
+ra.normal(0.0, 1.0, 5)            # 5 samples from N(0, 1)
+ra.uniform(0.0, 1.0, 5)           # 5 samples from U(0, 1)
+ra.rand_seeded([3, 3], 42)        # reproducible 3x3 uniform
+ra.randn_seeded([3, 3], 42)       # reproducible 3x3 normal
 ```
 
 ## Autograd Control
@@ -80,9 +86,13 @@ Available as `rmath.nn.optim.Adam`, `rmath.Adam`, or `rmath.array.Adam`.
 ```python
 import rmath.array as ra
 
+# Adam
 W = ra.Tensor(ra.randn(4, 3), requires_grad=True)
 b = ra.Tensor(ra.zeros(1, 3), requires_grad=True)
 opt = ra.Adam([W, b], lr=1e-3)
+
+# SGD with momentum
+opt = ra.SGD([W, b], lr=0.01, momentum=0.9)
 ```
 
 | Class | Signature | Description |
@@ -90,7 +100,118 @@ opt = ra.Adam([W, b], lr=1e-3)
 | `SGD` | `(params, lr, momentum=0.0)` | SGD with optional momentum |
 | `Adam` | `(params, lr=0.001, beta1=0.9, beta2=0.999, eps=1e-8)` | Adam optimizer |
 
+## LazyArray
+
+Memory-efficient lazy evaluation — operations build a pipeline, executed on demand.
+
+```python
+import rmath.array as ra
+
+lazy = ra.ones(10, 10).lazy().mul(5).abs()
+arr = lazy.execute()      # run the pipeline → Array
+print(arr.to_list())      # [[5.0, 5.0, ...], ...]
+```
+
+| Method | Description |
+|--------|-------------|
+| `lazy()` | Convert Array to LazyArray |
+| `execute()` | Run pipeline, return Array |
+| `mul(x)` | Lazy multiply |
+| `add(x)` | Lazy add |
+| `abs()` | Lazy abs |
+| `sin()` | Lazy sin |
+| `cos()` | Lazy cos |
+| `exp()` | Lazy exp |
+| `pow(x)` | Lazy power |
+| `sigmoid()` | Lazy sigmoid |
+| `sum()` | Lazy sum |
+| `peek()` | Inspect pipeline |
+| `load()` | Execute and load |
+
+## MmapArray
+
+Memory-mapped array for large datasets — data lives on disk, loaded in chunks.
+
+`save_bin` writes raw f64 values row-major (no header). `MmapArray.mmap` reads it back — you must provide `rows` and `cols` since there's no metadata in the file.
+
+```python
+import rmath.array as ra
+
+# save array to raw binary
+a = ra.Array.rand(1000, 512)
+a.save_bin("data.bin")                # 1000*512*8 = 4MB raw f64
+
+# open as memory-mapped (must know the shape)
+mm = ra.MmapArray.mmap("data.bin", 1000, 512)
+
+row = mm.get_row(0)                   # → list [float, ...]
+val = mm.get_element(0, 1)            # → float
+rows = mm.load_rows(0, 100)           # → Array (100, 512)
+all_data = mm.load_all()              # → Array (1000, 512)
+
+# iterate in chunks (each chunk is an Array)
+for chunk in mm.chunks(256):
+    print(chunk.shape)                # [256, 512]
+```
+
+| Method | Signature | Returns | Description |
+|--------|-----------|---------|-------------|
+| `mmap` | `(path, rows, cols)` | `MmapArray` | Open raw f64 binary |
+| `get_row` | `(i)` | `list` | Load single row |
+| `get_element` | `(r, c)` | `float` | Load single element |
+| `load_rows` | `(start, end)` | `Array` | Load row range |
+| `load_all` | `()` | `Array` | Load entire array |
+| `chunks` | `(chunk_size)` | `ChunkIterator` | Iterate in chunks |
+
+## File Formats
+
+| Format | Method | Header | Notes |
+|--------|--------|--------|-------|
+| `.rmath` | `save(path)` / `Array.load(path)` | Minimal header | Fastest, native format |
+| `.bin` | `save_bin(path)` | None | Raw f64 row-major — must know shape for mmap |
+| `.csv` | `save_csv(path)` / `Array.load_csv(path)` | Text | Human-readable |
+| `.safetensors` | `save_safetensors(key, path)` / `Array.load_safetensors(key, path)` | yes | HuggingFace format, needs key name |
+| `.npy` | — | — | **Not supported** — use `from_numpy()` / `to_numpy()` for interop |
+
+```python
+import rmath.array as ra
+import numpy as np
+
+a = ra.Array.rand(3, 3)
+
+# rmath native (fastest)
+a.save("model.rmath")
+loaded = ra.Array.load("model.rmath")
+
+# raw binary (for mmap)
+a.save_bin("model.bin")
+mm = ra.MmapArray.mmap("model.bin", 3, 3)
+
+# safetensors
+a.save_safetensors("weight", "model.safetensors")
+loaded = ra.Array.load_safetensors("weight", "model.safetensors")
+
+# NumPy interop (in-memory, not file-based)
+np_arr = np.array([[1.0, 2.0], [3.0, 4.0]])
+rm_arr = ra.Array.from_numpy(np_arr)      # numpy → rmath
+back = rm_arr.to_numpy()                  # rmath → numpy
+```
+
 ## Submodules
+
+```python
+import rmath.array as ra
+
+# Linear algebra
+ra.linalg.solve(A, b)
+ra.linalg.inv(A)
+ra.linalg.svd(A)
+
+# Neural network
+ra.nn.relu(x)
+ra.nn.sigmoid(x)
+ra.nn.mse_loss(pred, target)
+```
 
 | Module | Description |
 |--------|-------------|

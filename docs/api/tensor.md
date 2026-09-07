@@ -1,6 +1,17 @@
-# Tensor
+# Tensor (class)
 
 Autodiff-enabled array with forward and reverse mode automatic differentiation.
+
+## Import
+
+```python
+import rmath as rm                # root
+import rmath.array as ra         # module
+
+rm.Tensor is ra.Tensor           # same class
+```
+
+## Example
 
 ```python
 import rmath as rm

@@ -731,7 +731,7 @@ impl Tensor {
     /// Minimum value across all elements.
     pub fn min(&self) -> Self {
         let d = self.data_ptr.read().unwrap();
-        let val = d.min();
+        let val = d.min_no_axis();
         drop(d);
         let res_data = Array::from_flat(vec![val], vec![1]);
         Tensor::from_array(res_data, false)
@@ -740,7 +740,7 @@ impl Tensor {
     /// Maximum value across all elements.
     pub fn max(&self) -> Self {
         let d = self.data_ptr.read().unwrap();
-        let val = d.max();
+        let val = d.max_no_axis();
         drop(d);
         let res_data = Array::from_flat(vec![val], vec![1]);
         Tensor::from_array(res_data, false)
@@ -750,7 +750,7 @@ impl Tensor {
     /// Standard deviation of all elements.
     pub fn std_dev(&self) -> Self {
         let d = self.data_ptr.read().unwrap();
-        let val = d.std_dev();
+        let val = d.std_no_axis();
         drop(d);
         let res_data = Array::from_flat(vec![val], vec![1]);
         Tensor::from_array(res_data, false)
@@ -759,7 +759,7 @@ impl Tensor {
     /// Variance of all elements.
     pub fn variance(&self) -> Self {
         let d = self.data_ptr.read().unwrap();
-        let val = d.variance();
+        let val = d.var_no_axis();
         drop(d);
         let res_data = Array::from_flat(vec![val], vec![1]);
         Tensor::from_array(res_data, false)

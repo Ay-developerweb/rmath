@@ -610,7 +610,7 @@ impl Array {
     }
 
     /// Calculate the arithmetic mean of all elements in the array.
-    pub fn mean(&self) -> f64 {
+    pub fn mean_no_axis(&self) -> f64 {
         let n = self.len();
         if n == 0 {
             return f64::NAN;
@@ -621,7 +621,7 @@ impl Array {
     /// Calculate the sample variance of all elements in the array.
     ///
     /// Uses Welford's single-pass algorithm for numerical stability.
-    pub fn variance(&self) -> f64 {
+    pub fn var_no_axis(&self) -> f64 {
         let n = self.len();
         if n < 2 {
             return f64::NAN;
@@ -651,12 +651,12 @@ impl Array {
     }
 
     /// Calculate the sample standard deviation of all elements in the array.
-    pub fn std_dev(&self) -> f64 {
-        self.variance().sqrt()
+    pub fn std_no_axis(&self) -> f64 {
+        self.var_no_axis().sqrt()
     }
 
     /// Find the minimum element in the array.
-    pub fn min(&self) -> f64 {
+    pub fn min_no_axis(&self) -> f64 {
         let contig = self.to_contiguous();
         if contig.is_f32() {
             let d = contig.data_f32();
@@ -688,7 +688,7 @@ impl Array {
     }
 
     /// Find the maximum element in the array.
-    pub fn max(&self) -> f64 {
+    pub fn max_no_axis(&self) -> f64 {
         let contig = self.to_contiguous();
         if contig.is_f32() {
             let d = contig.data_f32();
@@ -719,7 +719,7 @@ impl Array {
         }
     }
 
-    pub fn argmin(&self) -> usize {
+    pub fn argmin_no_axis(&self) -> usize {
         if self.is_f32() {
             if !self.is_contiguous() {
                 let contig = self.to_contiguous();
@@ -739,7 +739,7 @@ impl Array {
         }
     }
 
-    pub fn argmax(&self) -> usize {
+    pub fn argmax_no_axis(&self) -> usize {
         if self.is_f32() {
             if !self.is_contiguous() {
                 let contig = self.to_contiguous();
@@ -981,7 +981,346 @@ impl Array {
         };
         Ok(Vector::new(vars))
     }
-    // ── Comparison / mask ops ─────────────────────────────────────────────
+
+    // ── axis1 variants for variance / std_dev ─────────────────────────────
+
+    pub fn std_axis1(&self) -> PyResult<Vector> {
+        let (_r, c) = (self.nrows(), self.ncols());
+        if c < 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Need at least 2 columns",
+            ));
+        }
+        let contig = self.to_contiguous();
+        let stds: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| {
+                    let mut mean = 0.0f64;
+                    let mut m2 = 0.0f64;
+                    for (i, &x) in row.iter().enumerate() {
+                        let xf = x as f64;
+                        let delta = xf - mean;
+                        mean += delta / (i + 1) as f64;
+                        m2 += delta * (xf - mean);
+                    }
+                    (m2 / (c - 1) as f64).max(0.0).sqrt() + 1e-8
+                })
+                .collect()
+        } else {
+            let d = contig.data();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| {
+                    let mut mean = 0.0f64;
+                    let mut m2 = 0.0f64;
+                    for (i, &x) in row.iter().enumerate() {
+                        let delta = x - mean;
+                        mean += delta / (i + 1) as f64;
+                        m2 += delta * (x - mean);
+                    }
+                    (m2 / (c - 1) as f64).max(0.0).sqrt() + 1e-8
+                })
+                .collect()
+        };
+        Ok(Vector::new(stds))
+    }
+
+    pub fn var_axis1(&self) -> PyResult<Vector> {
+        let (_r, c) = (self.nrows(), self.ncols());
+        if c < 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Need at least 2 columns",
+            ));
+        }
+        let contig = self.to_contiguous();
+        let vars: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| {
+                    let mut mean = 0.0f64;
+                    let mut m2 = 0.0f64;
+                    for (i, &x) in row.iter().enumerate() {
+                        let xf = x as f64;
+                        let delta = xf - mean;
+                        mean += delta / (i + 1) as f64;
+                        m2 += delta * (xf - mean);
+                    }
+                    m2 / (c - 1) as f64
+                })
+                .collect()
+        } else {
+            let d = contig.data();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| {
+                    let mut mean = 0.0f64;
+                    let mut m2 = 0.0f64;
+                    for (i, &x) in row.iter().enumerate() {
+                        let delta = x - mean;
+                        mean += delta / (i + 1) as f64;
+                        m2 += delta * (x - mean);
+                    }
+                    m2 / (c - 1) as f64
+                })
+                .collect()
+        };
+        Ok(Vector::new(vars))
+    }
+
+    // ── axis variants for max / min ───────────────────────────────────────
+
+    pub fn max_axis0(&self) -> PyResult<Vector> {
+        let (r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        let out: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j] as f64).collect();
+                    fast_max_f64(&col)
+                })
+                .collect()
+        } else {
+            let d = contig.data();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j]).collect();
+                    fast_max_f64(&col)
+                })
+                .collect()
+        };
+        Ok(Vector::new(out))
+    }
+
+    pub fn max_axis1(&self) -> PyResult<Vector> {
+        let (_r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        let out: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| fast_max_f32(row))
+                .collect()
+        } else {
+            let d = contig.data();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| fast_max_f64(row))
+                .collect()
+        };
+        Ok(Vector::new(out))
+    }
+
+    pub fn min_axis0(&self) -> PyResult<Vector> {
+        let (r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        let out: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j] as f64).collect();
+                    fast_min_f64(&col)
+                })
+                .collect()
+        } else {
+            let d = contig.data();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j]).collect();
+                    fast_min_f64(&col)
+                })
+                .collect()
+        };
+        Ok(Vector::new(out))
+    }
+
+    pub fn min_axis1(&self) -> PyResult<Vector> {
+        let (_r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        let out: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| fast_min_f32(row))
+                .collect()
+        } else {
+            let d = contig.data();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| fast_min_f64(row))
+                .collect()
+        };
+        Ok(Vector::new(out))
+    }
+
+    // ── axis variants for argmax / argmin ─────────────────────────────────
+
+    pub fn argmax_axis0(&self) -> PyResult<Vector> {
+        let (r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        let out: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j] as f64).collect();
+                    parallel_argmax_f64(&col) as f64
+                })
+                .collect()
+        } else {
+            let d = contig.data();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j]).collect();
+                    parallel_argmax_f64(&col) as f64
+                })
+                .collect()
+        };
+        Ok(Vector::new(out))
+    }
+
+    pub fn argmax_axis1(&self) -> PyResult<Vector> {
+        let (_r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        let out: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| parallel_argmax_f32(row) as f64)
+                .collect()
+        } else {
+            let d = contig.data();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| parallel_argmax_f64(row) as f64)
+                .collect()
+        };
+        Ok(Vector::new(out))
+    }
+
+    pub fn argmin_axis0(&self) -> PyResult<Vector> {
+        let (r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        let out: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j] as f64).collect();
+                    parallel_argmin_f64(&col) as f64
+                })
+                .collect()
+        } else {
+            let d = contig.data();
+            (0..c)
+                .into_par_iter()
+                .map(|j| {
+                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j]).collect();
+                    parallel_argmin_f64(&col) as f64
+                })
+                .collect()
+        };
+        Ok(Vector::new(out))
+    }
+
+    pub fn argmin_axis1(&self) -> PyResult<Vector> {
+        let (_r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        let out: Vec<f64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| parallel_argmin_f32(row) as f64)
+                .collect()
+        } else {
+            let d = contig.data();
+            d.par_chunks(c)
+                .with_min_len(32)
+                .map(|row| parallel_argmin_f64(row) as f64)
+                .collect()
+        };
+        Ok(Vector::new(out))
+    }
+
+    // ── axis= keyword wrappers ────────────────────────────────────────────
+
+    #[pyo3(signature = (axis=None))]
+    pub fn mean<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
+        match axis {
+            None => Ok(self.mean_no_axis().into_pyobject(py)?.into_any()),
+            Some(0) => Ok(self.mean_axis0()?.into_pyobject(py)?.into_any()),
+            Some(1) => Ok(self.mean_axis1()?.into_pyobject(py)?.into_any()),
+            _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+        }
+    }
+
+    #[pyo3(signature = (axis=None))]
+    pub fn variance<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
+        match axis {
+            None => Ok(self.var_no_axis().into_pyobject(py)?.into_any()),
+            Some(0) => Ok(self.var_axis0()?.into_pyobject(py)?.into_any()),
+            Some(1) => Ok(self.var_axis1()?.into_pyobject(py)?.into_any()),
+            _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+        }
+    }
+
+    #[pyo3(signature = (axis=None))]
+    pub fn std_dev<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
+        match axis {
+            None => Ok(self.std_no_axis().into_pyobject(py)?.into_any()),
+            Some(0) => Ok(self.std_axis0()?.into_pyobject(py)?.into_any()),
+            Some(1) => Ok(self.std_axis1()?.into_pyobject(py)?.into_any()),
+            _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+        }
+    }
+
+    #[pyo3(signature = (axis=None))]
+    pub fn max<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
+        match axis {
+            None => Ok(self.max_no_axis().into_pyobject(py)?.into_any()),
+            Some(0) => Ok(self.max_axis0()?.into_pyobject(py)?.into_any()),
+            Some(1) => Ok(self.max_axis1()?.into_pyobject(py)?.into_any()),
+            _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+        }
+    }
+
+    #[pyo3(signature = (axis=None))]
+    pub fn min<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
+        match axis {
+            None => Ok(self.min_no_axis().into_pyobject(py)?.into_any()),
+            Some(0) => Ok(self.min_axis0()?.into_pyobject(py)?.into_any()),
+            Some(1) => Ok(self.min_axis1()?.into_pyobject(py)?.into_any()),
+            _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+        }
+    }
+
+    #[pyo3(signature = (axis=None))]
+    pub fn argmax<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
+        match axis {
+            None => Ok(self.argmax_no_axis().into_pyobject(py)?.into_any()),
+            Some(0) => Ok(self.argmax_axis0()?.into_pyobject(py)?.into_any()),
+            Some(1) => Ok(self.argmax_axis1()?.into_pyobject(py)?.into_any()),
+            _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+        }
+    }
+
+    #[pyo3(signature = (axis=None))]
+    pub fn argmin<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
+        match axis {
+            None => Ok(self.argmin_no_axis().into_pyobject(py)?.into_any()),
+            Some(0) => Ok(self.argmin_axis0()?.into_pyobject(py)?.into_any()),
+            Some(1) => Ok(self.argmin_axis1()?.into_pyobject(py)?.into_any()),
+            _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+        }
+    }
 
     // ── Comparison / mask ops ─────────────────────────────────────────────
     // Use with_slice_f64 to borrow the data in-place rather than copying via to_vec_f64.
