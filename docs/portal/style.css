@@ -285,6 +285,35 @@ code {
   font-size: 0.9em;
 }
 
+/* Copy button */
+.copy-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-family: var(--font);
+  color: var(--text-secondary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+}
+
+pre:hover .copy-btn { opacity: 1; }
+.copy-btn:hover { color: var(--accent); border-color: var(--accent); }
+.copy-btn.copied { color: var(--green); border-color: var(--green); }
+
+/* Syntax highlighting */
+.hl-keyword { color: var(--purple); font-weight: 600; }
+.hl-string { color: var(--green); }
+.hl-comment { color: var(--text-secondary); font-style: italic; }
+.hl-number { color: var(--orange); }
+.hl-builtin { color: var(--accent); }
+.hl-decorator { color: var(--orange); font-weight: 600; }
+
 /* ─── Quick Example (inline on API pages) ─── */
 .quick-example {
   background: var(--accent-subtle);
