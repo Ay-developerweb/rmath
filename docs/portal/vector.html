@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Vector API \u2014 RMath</title>
+  <title>Vector API &mdash; RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -40,14 +40,14 @@
 
     <main>
       <h1>rmath.vector</h1>
-      <p>1D parallel vector engine \u2014 5 classes, 75 functions.</p>
+      <p>1D parallel vector engine &mdash; 5 classes, 75 functions.</p>
 
       <div class="quick-example">
         <h4>Quick Example</h4>
 <pre><code>from rmath import Vector
 
 v = Vector.random(1_000_000)
-print(v.mean())         # 2.9\u00D7 faster than NumPy
+print(v.mean())         # 2.9&times; faster than NumPy
 print(v.std_dev())      # parallel, GIL-released
 print(v.sum())          # sum of all elements
 
@@ -62,7 +62,7 @@ print(v.min(), v.max()) # min/max</code></pre>
         <thead><tr><th>Class</th><th>Description</th></tr></thead>
         <tbody>
           <tr><td><code>Vector</code></td><td>f64 vector with parallel operations via Rayon</td></tr>
-          <tr><td><code>Vector32</code></td><td>f32 variant \u2014 same API, half memory</td></tr>
+          <tr><td><code>Vector32</code></td><td>f32 variant &mdash; same API, half memory</td></tr>
           <tr><td><code>ComplexVector</code></td><td>Complex number vector</td></tr>
           <tr><td><code>Float32Vector</code></td><td>Alias for Vector32</td></tr>
           <tr><td><code>VectorIter</code></td><td>Iterator over elements</td></tr>
@@ -190,7 +190,7 @@ print(v.min(), v.max()) # min/max</code></pre>
     </main>
   </div>
 
-  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
+  <footer><div class="container"><span>RMath v0.2 &mdash; MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

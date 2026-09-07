@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Architecture \u2014 RMath</title>
+  <title>Architecture &mdash; RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -35,7 +35,7 @@
 
       <div class="quick-example">
         <h4>Stack</h4>
-<pre><code>Python code  \u2192  PyO3 (Bound API)  \u2192  Rust core (rayon)  \u2192  CPU (SIMD)</code></pre>
+<pre><code>Python code  &rarr;  PyO3 (Bound API)  &rarr;  Rust core (rayon)  &rarr;  CPU (SIMD)</code></pre>
       </div>
 
       <h2>Design Principles</h2>
@@ -70,14 +70,14 @@
 
       <h3>NumPy Interop</h3>
       <ul>
-        <li><strong>Inbound:</strong> Always copies (<code>from_numpy</code> \u2192 <code>ascontiguousarray</code> \u2192 <code>PyReadonlyArrayDyn</code>)</li>
+        <li><strong>Inbound:</strong> Always copies (<code>from_numpy</code> &rarr; <code>ascontiguousarray</code> &rarr; <code>PyReadonlyArrayDyn</code>)</li>
         <li><strong>Outbound:</strong> Copies by default. <code>to_numpy_zc</code> is opt-in zero-copy (consumes Array)</li>
         <li><strong>PyTorch:</strong> Deliberately avoids the numpy crate to sidestep version conflicts</li>
       </ul>
     </main>
   </div>
 
-  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
+  <footer><div class="container"><span>RMath v0.2 &mdash; MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Quickstart \u2014 RMath</title>
+  <title>Quickstart &mdash; RMath</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -44,7 +44,7 @@ v = Vector.random(1000)
 v = Vector.zeros(1000)
 
 print(v.mean())       # parallel reduction
-print(v.std_dev())    # 2.9\u00D7 faster than NumPy
+print(v.std_dev())    # 2.9&times; faster than NumPy
 print(v.sum())        # sum of all elements
 
 w = v * 2.0 + 1.0     # operations release the GIL
@@ -59,7 +59,7 @@ top = v.topk(10)       # 10 largest values</code></pre>
 A = Array([[1.0, 2.0], [3.0, 4.0]])
 B = Array.random((3, 3))
 
-C = A @ B              # 2.1\u00D7 faster matmul
+C = A @ B              # 2.1&times; faster matmul
 C = A.matmul(B)
 
 print(A.shape)         # [2, 2]
@@ -142,7 +142,7 @@ arr = a.to_numpy_zc()  # a is now empty</code></pre>
     </main>
   </div>
 
-  <footer><div class="container"><span>RMath v0.2 \u2014 MIT License</span></div></footer>
+  <footer><div class="container"><span>RMath v0.2 &mdash; MIT License</span></div></footer>
   <script src="script.js"></script>
 </body>
 </html>
