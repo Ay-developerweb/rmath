@@ -27,6 +27,42 @@ fn fast_slice_sum(slice: &[f64]) -> f64 {
     s
 }
 
+// Fast branchless floor/ceil/trunc/round via integer cast.
+// LLVM vectorizes these with AVX2 vroundpd, eliminating the libm call
+// that makes f64::floor() ~6× slower than NumPy on large arrays.
+#[inline(always)]
+fn fast_floor_f64(x: f64) -> f64 {
+    let i = x as i64;
+    i as f64 - if x < 0.0 && x != i as f64 { 1.0 } else { 0.0 }
+}
+#[inline(always)]
+fn fast_ceil_f64(x: f64) -> f64 {
+    let i = x as i64;
+    i as f64 + if x > 0.0 && x != i as f64 { 1.0 } else { 0.0 }
+}
+#[inline(always)]
+fn fast_trunc_f64(x: f64) -> f64 { x as i64 as f64 }
+#[inline(always)]
+fn fast_round_f64(x: f64) -> f64 {
+    (x + if x < 0.0 { -0.5 } else { 0.5 }) as i64 as f64
+}
+#[inline(always)]
+fn fast_floor_f32(x: f32) -> f32 {
+    let i = x as i32;
+    i as f32 - if x < 0.0 && x != i as f32 { 1.0 } else { 0.0 }
+}
+#[inline(always)]
+fn fast_ceil_f32(x: f32) -> f32 {
+    let i = x as i32;
+    i as f32 + if x > 0.0 && x != i as f32 { 1.0 } else { 0.0 }
+}
+#[inline(always)]
+fn fast_trunc_f32(x: f32) -> f32 { x as i32 as f32 }
+#[inline(always)]
+fn fast_round_f32(x: f32) -> f32 {
+    (x + if x < 0.0 { -0.5 } else { 0.5 }) as i32 as f32
+}
+
 fn compute_sum_axis0(contig: &Array, r: usize, c: usize) -> Vec<f64> {
     if r == 0 || c == 0 {
         return vec![0.0; c];
@@ -298,14 +334,16 @@ impl Array {
         self.__pow__(rhs, &py.None().into_bound(py))
     }
 
-    pub fn __neg__(&self) -> Self {
-        self.op_unary(|x| -x, |x| -x)
+    pub fn __neg__<'py>(&self, py: Python<'py>) -> Self {
+        let this = self.clone();
+        py.allow_threads(move || this.op_unary(|x| -x, |x| -x))
     }
     pub fn __pos__(&self) -> Self {
         self.clone()
     }
-    pub fn __abs__(&self) -> Self {
-        self.op_unary(|x| x.abs(), |x| x.abs())
+    pub fn __abs__<'py>(&self, py: Python<'py>) -> Self {
+        let this = self.clone();
+        py.allow_threads(move || this.op_unary(|x| x.abs(), |x| x.abs()))
     }
 
     pub fn add<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
@@ -405,7 +443,7 @@ impl Array {
     // ── Elementwise math ──────────────────────────────────────────────────
 
     pub fn abs(&self) -> Self {
-        self.__abs__()
+        self.op_unary(|x| x.abs(), |x| x.abs())
     }
     pub fn sqrt(&self) -> Self {
         self.map_elements(|x| x.sqrt())
@@ -476,16 +514,16 @@ impl Array {
         self.map_elements(|x| x.tanh())
     }
     pub fn ceil(&self) -> Self {
-        self.op_unary(|x| x.ceil(), |x| x.ceil())
+        self.op_unary(fast_ceil_f64, fast_ceil_f32)
     }
     pub fn floor(&self) -> Self {
-        self.op_unary(|x| x.floor(), |x| x.floor())
+        self.op_unary(fast_floor_f64, fast_floor_f32)
     }
     pub fn round(&self) -> Self {
-        self.op_unary(|x| x.round(), |x| x.round())
+        self.op_unary(fast_round_f64, fast_round_f32)
     }
     pub fn trunc(&self) -> Self {
-        self.op_unary(|x| x.trunc(), |x| x.trunc())
+        self.op_unary(fast_trunc_f64, fast_trunc_f32)
     }
     pub fn fract(&self) -> Self {
         self.map_elements(|x| x.fract())
@@ -2286,10 +2324,12 @@ fn fast_argmin_f64(s: &[f64]) -> usize {
 }
 
 fn parallel_argmin_f64(s: &[f64]) -> usize {
-    if s.len() < 16_384 {
+    // 65k threshold: serial scan is competitive up to ~65k elements;
+    // above that Rayon's parallel scan wins despite task-spawn overhead.
+    if s.len() < 65_536 {
         return fast_argmin_f64(s);
     }
-    let chunk_size = (s.len() / rayon::current_num_threads()).max(4096);
+    let chunk_size = (s.len() / rayon::current_num_threads()).max(32_768);
     s.par_chunks(chunk_size)
         .enumerate()
         .map(|(chunk_idx, chunk)| {
@@ -2331,10 +2371,10 @@ fn fast_argmin_f32(s: &[f32]) -> usize {
 }
 
 fn parallel_argmin_f32(s: &[f32]) -> usize {
-    if s.len() < 16_384 {
+    if s.len() < 65_536 {
         return fast_argmin_f32(s);
     }
-    let chunk_size = (s.len() / rayon::current_num_threads()).max(4096);
+    let chunk_size = (s.len() / rayon::current_num_threads()).max(32_768);
     s.par_chunks(chunk_size)
         .enumerate()
         .map(|(chunk_idx, chunk)| {
@@ -2376,10 +2416,10 @@ fn fast_argmax_f64(s: &[f64]) -> usize {
 }
 
 fn parallel_argmax_f64(s: &[f64]) -> usize {
-    if s.len() < 16_384 {
+    if s.len() < 65_536 {
         return fast_argmax_f64(s);
     }
-    let chunk_size = (s.len() / rayon::current_num_threads()).max(4096);
+    let chunk_size = (s.len() / rayon::current_num_threads()).max(32_768);
     s.par_chunks(chunk_size)
         .enumerate()
         .map(|(chunk_idx, chunk)| {
@@ -2421,10 +2461,10 @@ fn fast_argmax_f32(s: &[f32]) -> usize {
 }
 
 fn parallel_argmax_f32(s: &[f32]) -> usize {
-    if s.len() < 16_384 {
+    if s.len() < 65_536 {
         return fast_argmax_f32(s);
     }
-    let chunk_size = (s.len() / rayon::current_num_threads()).max(4096);
+    let chunk_size = (s.len() / rayon::current_num_threads()).max(32_768);
     s.par_chunks(chunk_size)
         .enumerate()
         .map(|(chunk_idx, chunk)| {
