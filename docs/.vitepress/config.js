@@ -19,7 +19,9 @@ export default defineConfig({
       {
         text: 'API',
         items: [
-          { text: 'array', link: '/api/array' },
+          { text: 'array (module)', link: '/api/array' },
+          { text: 'Array (class)', link: '/api/array-class' },
+          { text: 'Tensor', link: '/api/tensor' },
           { text: 'vector', link: '/api/vector' },
           { text: 'nn', link: '/api/nn' },
           { text: 'stats', link: '/api/stats' },
@@ -53,7 +55,9 @@ export default defineConfig({
       {
         text: 'API Reference',
         items: [
-          { text: 'array', link: '/api/array' },
+          { text: 'array (module)', link: '/api/array' },
+          { text: 'Array (class)', link: '/api/array-class' },
+          { text: 'Tensor', link: '/api/tensor' },
           { text: 'vector', link: '/api/vector' },
           { text: 'nn', link: '/api/nn' },
           { text: 'stats', link: '/api/stats' },
