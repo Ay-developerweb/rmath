@@ -1,79 +1,81 @@
-# RMath
+---
+layout: home
+hero:
+  name: RMath
+  text: Rust-powered numerical computing
+  tagline: Drop-in numerical accelerator for Python, powered by Rust. High-performance arrays, linear algebra, and statistics, outside the GIL.
+  actions:
+    - theme: brand
+      text: Get Started
+      link: /install
+    - theme: alt
+      text: API Reference
+      link: /api/array
+    - theme: alt
+      text: GitHub
+      link: https://github.com/Ay-developerweb/rmath
+  image:
+    src: /logo.svg
+    alt: RMath
 
-**High-performance numerical accelerator for Python, powered by Rust.**
+features:
+  - title: Fast
+    details: Rust + rayon parallelism + SIMD kernels. GIL released for true multi-threaded execution.
+    badge: 1-4x vs NumPy
+  - title: Safe
+    details: No undefined behavior. Panics become Python exceptions. Memory-safe by default.
+    badge: Zero crashes
+  - title: Simple
+    details: Drop-in acceleration. Same types, same API. pip install and go.
+    badge: Zero dependencies
+---
 
-RMath offloads heavy math to a Rust core via [PyO3](https://pyo3.rs), executing outside the GIL on a [Rayon](https://github.com/rayon-rs/rayon) thread pool. Drop-in compatible with NumPy, PyTorch, and pandas.
+## Performance
 
-## Install
-
-```bash
-pip install rmath-py
-```
-
-Pre-built wheels for Windows, Linux, macOS. No Rust toolchain required.
+| Operation | rmath | NumPy | Speedup |
+|-----------|-------|-------|---------|
+| Vector sum (10M) | 5.3ms | 12.2ms | 2.3x |
+| Vector std_dev (10M) | 10.6ms | 30.6ms | 2.9x |
+| Array matmul 100x100 | 58us | 123us | 2.1x |
+| Array sin (1M) | 14.1ms | 15.3ms | 1.1x |
 
 ## Quick Example
 
 ```python
-import rmath as rm
-from rmath import Vector, Array
+from rmath import Vector, Array, Tensor
+import rmath.nn.optim as optim
 
-# Vector operations (parallel, GIL-free)
-v = Vector([1.0, 2.0, 3.0, 4.0, 5.0])
-print(v.mean())      # 3.0
-print(v.std_dev())   # 1.5811...
+# 10M elements: 2.3x faster than NumPy
+v = Vector.random(10_000_000)
+print(v.mean())           # parallel GIL-released reduction
 
-# Array operations
-a = Array.randn(100, 10)
-b = Array.randn(10, 20)
-c = a.matmul(b)      # (100, 20) matrix multiply
+# Matrix multiply: 2.1x faster at 100x100
+A = Array.random((500, 500))
+B = Array.random((500, 500))
+C = A @ B
 
-# Statistics
-data = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]
-print(rm.stats.describe(data))
-# {'count': 8.0, 'mean': 5.0, 'variance': 4.0, ...}
+# Autograd training loop
+W = Tensor(Array.randn(4, 3), requires_grad=True)
+opt = optim.Adam([W], lr=1e-3)
 
-# Linear algebra
-A = Array([[4.0, 2.0], [1.0, 3.0]])
-b = Array([[1.0], [2.0]])
-x = rm.linalg.solve(A, b)
+x = Tensor(Array.randn(32, 4))
+loss = (x.matmul(W)).mse_loss(Tensor(Array.randn(32, 3)))
+loss.backward()
+opt.step()
 ```
 
 ## Modules
 
-| Module | Description |
-|--------|-------------|
-| `rmath.scalar` | Scalar math — 68 functions, 3 classes, 7 constants |
-| `rmath.vector` | 1D parallel engine — 75 functions, 5 classes |
-| `rmath.array` | N-dimensional arrays — autograd, matmul, broadcasting |
-| `rmath.stats` | Descriptive + inferential statistics |
-| `rmath.linalg` | Matrix solvers via [faer](https://github.com/sarah-ek/faer-rs) |
-| `rmath.calculus` | Dual-number autodiff, integration, root-finding |
-| `rmath.geometry` | Distances, convex hull, quaternions |
-| `rmath.signal` | FFT, convolution |
-| `rmath.nn` | Activations, loss functions, normalization |
-| `rmath.special` | Gamma, beta, error functions |
-| `rmath.constants` | Mathematical and physical constants |
-
-## Performance
-
-Vector operations run **parallel** via Rayon, releasing the GIL:
-
-```python
-from rmath import Vector
-import time
-
-data = list(range(1_000_000))
-v = Vector(data)
-
-t0 = time.perf_counter()
-_ = v.mean()
-print(f"Vector.mean: {time.perf_counter() - t0:.4f}s")
-```
-
-## Links
-
-- [Installation](installation.md)
-- [Quickstart](quickstart.md)
-- [API Reference](api/scalar.md)
-- [GitHub](https://github.com/Ay-developerweb/rmath)
+| Module | Description | Count |
+|--------|-------------|-------|
+| [array](/api/array) | N-dimensional arrays, autograd, matmul, broadcasting | 6 classes, 8 functions |
+| [vector](/api/vector) | 1D parallel engine, SIMD-accelerated math, reductions | 5 classes, 75 functions |
+| [nn](/api/nn) | Activations, differentiable losses, optimizers, weight init | 17 functions + optim |
+| [stats](/api/stats) | Descriptive and inferential statistics | 4 classes, 22 functions |
+| [linalg](/api/linalg) | Linear algebra via faer | 10 functions |
+| [scalar](/api/scalar) | 68 math functions, 3 classes | 79 items |
+| [calculus](/api/calculus) | Automatic differentiation, integration | 1 class, 4 functions |
+| [constants](/api/constants) | Mathematical and physical constants | 20 constants |
+| [geometry](/api/geometry) | Computational geometry | 1 class, 10 functions |
+| [signal](/api/signal) | FFT, convolution | 5 functions |
+| [special](/api/special) | Gamma, erf | 3 functions |

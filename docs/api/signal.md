@@ -1,39 +1,22 @@
 # rmath.signal
 
-Signal processing — 5 functions.
+Signal processing: FFT and convolution.
 
 ```python
-import rmath.signal as sig
+from rmath.signal import fft, ifft, convolve
+from rmath import Vector
+
+signal = Vector.random(1024)
+spectrum = fft(signal)
+reconstructed = ifft(spectrum)
 ```
 
 ## Functions
 
-| Function | Signature | Description |
-|----------|-----------|-------------|
-| `fft` | `(data) -> Array` | Fast Fourier transform |
-| `ifft` | `(data) -> Array` | Inverse FFT |
-| `rfft` | `(data) -> Array` | Real-valued FFT |
-| `fft_styled` | `(data, style) -> Array` | FFT with display style |
-| `convolve` | `(a, b, mode='full') -> Array` | Convolution |
-
-## Usage
-
-```python
-import rmath.signal as sig
-from rmath import Array
-
-# FFT
-signal = Array([1.0, 2.0, 3.0, 4.0])
-freq = sig.fft(signal)
-reconstructed = sig.ifft(freq)
-
-# Convolution
-a = Array([1.0, 2.0, 3.0])
-b = Array([0.5, 0.5])
-result = sig.convolve(a, b)
-```
-
-## Notes
-
-- `fft` and `ifft` use [rustfft](https://crates.io/crates/rustfft) for efficient computation.
-- `convolve` supports modes: `'full'`, `'same'`, `'valid'`.
+| Function | Description |
+|----------|-------------|
+| `fft(signal)` | Fast Fourier Transform |
+| `ifft(spectrum)` | Inverse FFT |
+| `fft_styled(signal)` | FFT with magnitude/phase output |
+| `rfft(signal)` | Real-valued FFT |
+| `convolve(a, b)` | Convolution |

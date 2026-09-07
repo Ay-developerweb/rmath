@@ -35,6 +35,9 @@ Thumbs.db
 
 # Documentation Builds
 /docs/html/
+/docs/node_modules/
+/docs/.vitepress/dist/
+/docs/.vitepress/cache/
 
 # AI & Internal Scratch (Internal)
 .antigravity_knowledge.md
