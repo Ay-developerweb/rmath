@@ -31,7 +31,7 @@ impl Array {
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_elements(|x| x + s)));
+            return py.allow_threads(move || Ok(this.op_unary(|x| x + s, |x| x + s as f32)));
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for +"))
     }
@@ -73,14 +73,14 @@ impl Array {
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_elements(|x| x - s)));
+            return py.allow_threads(move || Ok(this.op_unary(|x| x - s, |x| x - s as f32)));
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for -"))
     }
 
     pub fn __rsub__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
         if let Ok(s) = rhs.extract::<f64>() {
-            return Ok(self.map_elements(|x| s - x));
+            return Ok(self.op_unary(|x| s - x, |x| s as f32 - x));
         }
         Err(pyo3::exceptions::PyTypeError::new_err(
             "Invalid type for rsub",
@@ -104,7 +104,7 @@ impl Array {
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_elements(|x| x * s)));
+            return py.allow_threads(move || Ok(this.op_unary(|x| x * s, |x| x * s as f32)));
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for *"))
     }
@@ -130,14 +130,14 @@ impl Array {
                     "div by zero",
                 ));
             }
-            return Ok(self.map_elements(|x| x / s));
+            return Ok(self.op_unary(|x| x / s, |x| x / s as f32));
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for /"))
     }
 
     pub fn __rtruediv__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
         if let Ok(s) = rhs.extract::<f64>() {
-            return Ok(self.map_elements(|x| s / x));
+            return Ok(self.op_unary(|x| s / x, |x| s as f32 / x));
         }
         Err(pyo3::exceptions::PyTypeError::new_err(
             "Invalid type for rtruediv",
@@ -158,16 +158,16 @@ impl Array {
         if let Ok(s) = rhs.extract::<f64>() {
             // Fast-path for common integer exponents
             if s == 2.0 {
-                return Ok(self.map_elements(|x| x * x));
+                return Ok(self.op_unary(|x| x * x, |x| x * x));
             }
             if s == 3.0 {
-                return Ok(self.map_elements(|x| x * x * x));
+                return Ok(self.op_unary(|x| x * x * x, |x| x * x * x));
             }
             if s == 0.5 {
-                return Ok(self.map_elements(|x| x.sqrt()));
+                return Ok(self.op_unary(|x| x.sqrt(), |x| x.sqrt()));
             }
             if s == -1.0 {
-                return Ok(self.map_elements(|x| x.recip()));
+                return Ok(self.op_unary(|x| x.recip(), |x| x.recip()));
             }
             if s == 1.0 {
                 return Ok(self.clone());
@@ -193,13 +193,13 @@ impl Array {
     }
 
     pub fn __neg__(&self) -> Self {
-        self.map_elements(|x| -x)
+        self.op_unary(|x| -x, |x| -x)
     }
     pub fn __pos__(&self) -> Self {
         self.clone()
     }
     pub fn __abs__(&self) -> Self {
-        self.map_elements(|x| x.abs())
+        self.op_unary(|x| x.abs(), |x| x.abs())
     }
 
     pub fn add<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
@@ -299,7 +299,7 @@ impl Array {
     // ── Elementwise math ──────────────────────────────────────────────────
 
     pub fn abs(&self) -> Self {
-        self.map_elements(|x| x.abs())
+        self.__abs__()
     }
     pub fn sqrt(&self) -> Self {
         self.map_elements(|x| x.sqrt())
@@ -370,16 +370,16 @@ impl Array {
         self.map_elements(|x| x.tanh())
     }
     pub fn ceil(&self) -> Self {
-        self.map_elements(|x| x.ceil())
+        self.op_unary(|x| x.ceil(), |x| x.ceil())
     }
     pub fn floor(&self) -> Self {
-        self.map_elements(|x| x.floor())
+        self.op_unary(|x| x.floor(), |x| x.floor())
     }
     pub fn round(&self) -> Self {
-        self.map_elements(|x| x.round())
+        self.op_unary(|x| x.round(), |x| x.round())
     }
     pub fn trunc(&self) -> Self {
-        self.map_elements(|x| x.trunc())
+        self.op_unary(|x| x.trunc(), |x| x.trunc())
     }
     pub fn fract(&self) -> Self {
         self.map_elements(|x| x.fract())
@@ -388,7 +388,7 @@ impl Array {
         self.map_elements(|x| x.signum())
     }
     pub fn recip(&self) -> Self {
-        self.map_elements(|x| x.recip())
+        self.op_unary(|x| x.recip(), |x| x.recip())
     }
 
     pub fn pow_scalar(&self, p: f64) -> Self {
@@ -576,36 +576,42 @@ impl Array {
     }
 
     pub fn argmin(&self) -> usize {
-        let contig = self.to_contiguous();
-        if contig.is_f32() {
-            let d = contig.data_f32();
-            if d.is_empty() {
-                return 0;
+        if self.is_f32() {
+            if !self.is_contiguous() {
+                let contig = self.to_contiguous();
+                let d = contig.data_f32();
+                if d.is_empty() { return 0; }
+                parallel_argmin_f32(d)
+            } else {
+                let d = self.data_f32();
+                if d.is_empty() { return 0; }
+                parallel_argmin_f32(d)
             }
-            fast_argmin_f32(d)
         } else {
-            let d = contig.data();
-            if d.is_empty() {
-                return 0;
-            }
-            fast_argmin_f64(d)
+            self.with_slice_f64(|d| {
+                if d.is_empty() { return 0; }
+                parallel_argmin_f64(d)
+            })
         }
     }
 
     pub fn argmax(&self) -> usize {
-        let contig = self.to_contiguous();
-        if contig.is_f32() {
-            let d = contig.data_f32();
-            if d.is_empty() {
-                return 0;
+        if self.is_f32() {
+            if !self.is_contiguous() {
+                let contig = self.to_contiguous();
+                let d = contig.data_f32();
+                if d.is_empty() { return 0; }
+                parallel_argmax_f32(d)
+            } else {
+                let d = self.data_f32();
+                if d.is_empty() { return 0; }
+                parallel_argmax_f32(d)
             }
-            fast_argmax_f32(d)
         } else {
-            let d = contig.data();
-            if d.is_empty() {
-                return 0;
-            }
-            fast_argmax_f64(d)
+            self.with_slice_f64(|d| {
+                if d.is_empty() { return 0; }
+                parallel_argmax_f64(d)
+            })
         }
     }
 
@@ -630,18 +636,50 @@ impl Array {
                 let mut sums = vec![0.0f64; c];
                 if contig.is_f32() {
                     let d = contig.data_f32();
-                    for i in 0..r {
-                        let row = &d[i * c..(i + 1) * c];
-                        for j in 0..c {
-                            sums[j] += row[j] as f64;
+                    if r * c >= 8192 && c >= 8 {
+                        sums.par_chunks_mut(16)
+                            .enumerate()
+                            .for_each(|(chunk_idx, c_slice)| {
+                                let col_start = chunk_idx * 16;
+                                let chunk_len = c_slice.len();
+                                for i in 0..r {
+                                    let row_offset = i * c + col_start;
+                                    let row_slice = &d[row_offset..row_offset + chunk_len];
+                                    for k in 0..chunk_len {
+                                        c_slice[k] += row_slice[k] as f64;
+                                    }
+                                }
+                            });
+                    } else {
+                        for i in 0..r {
+                            let row = &d[i * c..(i + 1) * c];
+                            for j in 0..c {
+                                sums[j] += row[j] as f64;
+                            }
                         }
                     }
                 } else {
                     let d = contig.data();
-                    for i in 0..r {
-                        let row = &d[i * c..(i + 1) * c];
-                        for j in 0..c {
-                            sums[j] += row[j];
+                    if r * c >= 8192 && c >= 8 {
+                        sums.par_chunks_mut(16)
+                            .enumerate()
+                            .for_each(|(chunk_idx, c_slice)| {
+                                let col_start = chunk_idx * 16;
+                                let chunk_len = c_slice.len();
+                                for i in 0..r {
+                                    let row_offset = i * c + col_start;
+                                    let row_slice = &d[row_offset..row_offset + chunk_len];
+                                    for k in 0..chunk_len {
+                                        c_slice[k] += row_slice[k];
+                                    }
+                                }
+                            });
+                    } else {
+                        for i in 0..r {
+                            let row = &d[i * c..(i + 1) * c];
+                            for j in 0..c {
+                                sums[j] += row[j];
+                            }
                         }
                     }
                 }
@@ -649,14 +687,19 @@ impl Array {
             }
             Some(1) => {
                 let (r, c) = (self.nrows(), self.ncols());
-                let contig = self.to_contiguous();
-                let sums: Vec<f64> = if contig.is_f32() {
-                    let d = contig.data_f32();
-                    (0..r).map(|i| d[i * c..(i + 1) * c].iter().map(|&x| x as f64).sum()).collect()
-                } else {
-                    let d = contig.data();
-                    (0..r).map(|i| d[i * c..(i + 1) * c].iter().sum()).collect()
-                };
+                let sums: Vec<f64> = self.with_slice_f64(|d| {
+                    if r * c >= 8192 {
+                        (0..r).into_par_iter().map(|i| {
+                            let row = &d[i * c..(i + 1) * c];
+                            row.iter().sum::<f64>()
+                        }).collect()
+                    } else {
+                        (0..r).map(|i| {
+                            let row = &d[i * c..(i + 1) * c];
+                            row.iter().sum::<f64>()
+                        }).collect()
+                    }
+                });
                 Ok(Vector::new(sums).into_pyobject(py)?.into_any())
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err(
@@ -670,26 +713,58 @@ impl Array {
         if r == 0 {
             return Err(pyo3::exceptions::PyValueError::new_err("Empty array"));
         }
+        let inv = 1.0 / r as f64;
         let contig = self.to_contiguous();
         let mut sums = vec![0.0f64; c];
         if contig.is_f32() {
             let d = contig.data_f32();
-            for i in 0..r {
-                let row = &d[i * c..(i + 1) * c];
-                for j in 0..c {
-                    sums[j] += row[j] as f64;
+            if r * c >= 8192 && c >= 8 {
+                sums.par_chunks_mut(16)
+                    .enumerate()
+                    .for_each(|(chunk_idx, c_slice)| {
+                        let col_start = chunk_idx * 16;
+                        let chunk_len = c_slice.len();
+                        for i in 0..r {
+                            let row_offset = i * c + col_start;
+                            let row_slice = &d[row_offset..row_offset + chunk_len];
+                            for k in 0..chunk_len {
+                                c_slice[k] += row_slice[k] as f64;
+                            }
+                        }
+                    });
+            } else {
+                for i in 0..r {
+                    let row = &d[i * c..(i + 1) * c];
+                    for j in 0..c {
+                        sums[j] += row[j] as f64;
+                    }
                 }
             }
         } else {
             let d = contig.data();
-            for i in 0..r {
-                let row = &d[i * c..(i + 1) * c];
-                for j in 0..c {
-                    sums[j] += row[j];
+            if r * c >= 8192 && c >= 8 {
+                sums.par_chunks_mut(16)
+                    .enumerate()
+                    .for_each(|(chunk_idx, c_slice)| {
+                        let col_start = chunk_idx * 16;
+                        let chunk_len = c_slice.len();
+                        for i in 0..r {
+                            let row_offset = i * c + col_start;
+                            let row_slice = &d[row_offset..row_offset + chunk_len];
+                            for k in 0..chunk_len {
+                                c_slice[k] += row_slice[k];
+                            }
+                        }
+                    });
+            } else {
+                for i in 0..r {
+                    let row = &d[i * c..(i + 1) * c];
+                    for j in 0..c {
+                        sums[j] += row[j];
+                    }
                 }
             }
         }
-        let inv = 1.0 / r as f64;
         for s in sums.iter_mut() {
             *s *= inv;
         }
@@ -701,18 +776,19 @@ impl Array {
         if c == 0 {
             return Err(pyo3::exceptions::PyValueError::new_err("Empty array"));
         }
-        let contig = self.to_contiguous();
-        let sums: Vec<f64> = if contig.is_f32() {
-            let d = contig.data_f32();
-            (0..r)
-                .map(|i| d[i * c..(i + 1) * c].iter().map(|&x| x as f64).sum::<f64>() / c as f64)
-                .collect()
-        } else {
-            let d = contig.data();
-            (0..r)
-                .map(|i| d[i * c..(i + 1) * c].iter().sum::<f64>() / c as f64)
-                .collect()
-        };
+        let inv_c = 1.0 / c as f64;
+        let sums: Vec<f64> = self.with_slice_f64(|d| {
+            if r * c >= 8192 {
+                (0..r)
+                    .into_par_iter()
+                    .map(|i| d[i * c..(i + 1) * c].iter().sum::<f64>() * inv_c)
+                    .collect()
+            } else {
+                (0..r)
+                    .map(|i| d[i * c..(i + 1) * c].iter().sum::<f64>() * inv_c)
+                    .collect()
+            }
+        });
         Ok(Vector::new(sums))
     }
 
@@ -723,30 +799,65 @@ impl Array {
                 "Need at least 2 rows",
             ));
         }
-        let mu = self.mean_axis0()?;
         let contig = self.to_contiguous();
+        // Row-major Welford: scan rows sequentially, updating per-column accumulators.
+        // Parallelized over 32-column chunks so each thread accesses contiguous memory.
+        // Eliminates the old column-major stride (200*8=1600 byte jumps = cache thrash)
+        // and removes the redundant mean_axis0() pre-pass.
+        const CHUNK: usize = 32;
+        let n_chunks = (c + CHUNK - 1) / CHUNK;
         let stds: Vec<f64> = if contig.is_f32() {
             let d = contig.data_f32();
-            mu.with_slice(|s| {
-                (0..c)
-                    .map(|j| {
-                        let var: f64 =
-                            (0..r).map(|i| ((d[i * c + j] as f64) - s[j]).powi(2)).sum::<f64>() / (r - 1) as f64;
-                        var.sqrt() + 1e-8
-                    })
-                    .collect()
-            })
+            let chunks: Vec<Vec<f64>> = (0..n_chunks)
+                .into_par_iter()
+                .map(|ch| {
+                    let col_start = ch * CHUNK;
+                    let col_end = (col_start + CHUNK).min(c);
+                    let len = col_end - col_start;
+                    let mut means = vec![0.0f64; len];
+                    let mut m2s = vec![0.0f64; len];
+                    for i in 0..r {
+                        let row = &d[i * c + col_start..i * c + col_end];
+                        let count = (i + 1) as f64;
+                        for k in 0..len {
+                            let x = row[k] as f64;
+                            let delta = x - means[k];
+                            means[k] += delta / count;
+                            m2s[k] += delta * (x - means[k]);
+                        }
+                    }
+                    m2s.iter().map(|&m2| (m2 / (r - 1) as f64).max(0.0).sqrt() + 1e-8).collect()
+                })
+                .collect();
+            let mut out = Vec::with_capacity(c);
+            for ch in chunks { out.extend(ch); }
+            out
         } else {
             let d = contig.data();
-            mu.with_slice(|s| {
-                (0..c)
-                    .map(|j| {
-                        let var: f64 =
-                            (0..r).map(|i| (d[i * c + j] - s[j]).powi(2)).sum::<f64>() / (r - 1) as f64;
-                        var.sqrt() + 1e-8
-                    })
-                    .collect()
-            })
+            let chunks: Vec<Vec<f64>> = (0..n_chunks)
+                .into_par_iter()
+                .map(|ch| {
+                    let col_start = ch * CHUNK;
+                    let col_end = (col_start + CHUNK).min(c);
+                    let len = col_end - col_start;
+                    let mut means = vec![0.0f64; len];
+                    let mut m2s = vec![0.0f64; len];
+                    for i in 0..r {
+                        let row = &d[i * c + col_start..i * c + col_end];
+                        let count = (i + 1) as f64;
+                        for k in 0..len {
+                            let x = row[k];
+                            let delta = x - means[k];
+                            means[k] += delta / count;
+                            m2s[k] += delta * (x - means[k]);
+                        }
+                    }
+                    m2s.iter().map(|&m2| (m2 / (r - 1) as f64).max(0.0).sqrt() + 1e-8).collect()
+                })
+                .collect();
+            let mut out = Vec::with_capacity(c);
+            for ch in chunks { out.extend(ch); }
+            out
         };
         Ok(Vector::new(stds))
     }
@@ -759,96 +870,94 @@ impl Array {
             ));
         }
         let contig = self.to_contiguous();
+        // Same row-major column-chunked Welford as std_axis0 — fixes cache-stride issue.
+        const CHUNK: usize = 32;
+        let n_chunks = (c + CHUNK - 1) / CHUNK;
         let vars: Vec<f64> = if contig.is_f32() {
             let d = contig.data_f32();
-            (0..c)
+            let chunks: Vec<Vec<f64>> = (0..n_chunks)
                 .into_par_iter()
-                .map(|j| {
-                    let mut mean = 0.0;
-                    let mut m2 = 0.0;
+                .map(|ch| {
+                    let col_start = ch * CHUNK;
+                    let col_end = (col_start + CHUNK).min(c);
+                    let len = col_end - col_start;
+                    let mut means = vec![0.0f64; len];
+                    let mut m2s = vec![0.0f64; len];
                     for i in 0..r {
-                        let x = d[i * c + j] as f64;
-                        let delta = x - mean;
-                        mean += delta / (i + 1) as f64;
-                        m2 += delta * (x - mean);
+                        let row = &d[i * c + col_start..i * c + col_end];
+                        let count = (i + 1) as f64;
+                        for k in 0..len {
+                            let x = row[k] as f64;
+                            let delta = x - means[k];
+                            means[k] += delta / count;
+                            m2s[k] += delta * (x - means[k]);
+                        }
                     }
-                    m2 / (r - 1) as f64
+                    m2s.iter().map(|&m2| m2 / (r - 1) as f64).collect()
                 })
-                .collect()
+                .collect();
+            let mut out = Vec::with_capacity(c);
+            for ch in chunks { out.extend(ch); }
+            out
         } else {
             let d = contig.data();
-            (0..c)
+            let chunks: Vec<Vec<f64>> = (0..n_chunks)
                 .into_par_iter()
-                .map(|j| {
-                    let mut mean = 0.0;
-                    let mut m2 = 0.0;
+                .map(|ch| {
+                    let col_start = ch * CHUNK;
+                    let col_end = (col_start + CHUNK).min(c);
+                    let len = col_end - col_start;
+                    let mut means = vec![0.0f64; len];
+                    let mut m2s = vec![0.0f64; len];
                     for i in 0..r {
-                        let x = d[i * c + j];
-                        let delta = x - mean;
-                        mean += delta / (i + 1) as f64;
-                        m2 += delta * (x - mean);
+                        let row = &d[i * c + col_start..i * c + col_end];
+                        let count = (i + 1) as f64;
+                        for k in 0..len {
+                            let x = row[k];
+                            let delta = x - means[k];
+                            means[k] += delta / count;
+                            m2s[k] += delta * (x - means[k]);
+                        }
                     }
-                    m2 / (r - 1) as f64
+                    m2s.iter().map(|&m2| m2 / (r - 1) as f64).collect()
                 })
-                .collect()
+                .collect();
+            let mut out = Vec::with_capacity(c);
+            for ch in chunks { out.extend(ch); }
+            out
         };
         Ok(Vector::new(vars))
     }
     // ── Comparison / mask ops ─────────────────────────────────────────────
 
+    // ── Comparison / mask ops ─────────────────────────────────────────────
+    // Use with_slice_f64 to borrow the data in-place rather than copying via to_vec_f64.
     pub fn gt(&self, val: f64) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|&x| x > val)
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|&x| x > val).collect())
     }
     pub fn lt(&self, val: f64) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|&x| x < val)
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|&x| x < val).collect())
     }
     pub fn ge(&self, val: f64) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|&x| x >= val)
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|&x| x >= val).collect())
     }
     pub fn le(&self, val: f64) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|&x| x <= val)
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|&x| x <= val).collect())
     }
     pub fn eq_scalar(&self, val: f64) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|&x| x == val)
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|&x| x == val).collect())
     }
     pub fn ne_scalar(&self, val: f64) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|&x| x != val)
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|&x| x != val).collect())
     }
     pub fn isnan(&self) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|x| x.is_nan())
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|x| x.is_nan()).collect())
     }
     pub fn isfinite(&self) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|x| x.is_finite())
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|x| x.is_finite()).collect())
     }
     pub fn isinf(&self) -> Vec<bool> {
-        self.to_vec_f64()
-            .iter()
-            .map(|x| x.is_infinite())
-            .collect()
+        self.with_slice_f64(|d| d.iter().map(|x| x.is_infinite()).collect())
     }
 
     pub fn where_scalar(&self, mask: Vec<bool>, other: f64) -> PyResult<Self> {
@@ -1038,19 +1147,81 @@ impl Array {
             // Tier 1: Identical Shapes
             if self.shape == other.shape {
                 let n = s_data.len();
-                let data: Vec<f32> = if n > KERNEL_SERIAL_MAX {
-                    let mut out = vec![0.0_f32; n];
-                    zip_kernel_f32(s_data, o_data, &mut out, |a, b| f(a as f64, b as f64) as f32);
-                    out
-                } else {
-                    // Exact-size collect: one allocation, no memset, auto-vectorized.
-                    s_data
-                        .iter()
-                        .zip(o_data.iter())
-                        .map(|(&a, &b)| f(a as f64, b as f64) as f32)
-                        .collect()
-                };
-                return Ok(Self::from_flat_f32(data, self.shape.clone()));
+                let mut out = vec![0.0_f32; n];
+                match _op {
+                    "+" => {
+                        if n >= PAR_THRESHOLD {
+                            let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                            out.par_chunks_mut(chunk_size)
+                                .zip(s_data.par_chunks(chunk_size))
+                                .zip(o_data.par_chunks(chunk_size))
+                                .for_each(|((d, a), b)| {
+                                    for i in 0..d.len() {
+                                        d[i] = a[i] + b[i];
+                                    }
+                                });
+                        } else {
+                            for i in 0..n {
+                                out[i] = s_data[i] + o_data[i];
+                            }
+                        }
+                    }
+                    "-" => {
+                        if n >= PAR_THRESHOLD {
+                            let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                            out.par_chunks_mut(chunk_size)
+                                .zip(s_data.par_chunks(chunk_size))
+                                .zip(o_data.par_chunks(chunk_size))
+                                .for_each(|((d, a), b)| {
+                                    for i in 0..d.len() {
+                                        d[i] = a[i] - b[i];
+                                    }
+                                });
+                        } else {
+                            for i in 0..n {
+                                out[i] = s_data[i] - o_data[i];
+                            }
+                        }
+                    }
+                    "*" => {
+                        if n >= PAR_THRESHOLD {
+                            let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                            out.par_chunks_mut(chunk_size)
+                                .zip(s_data.par_chunks(chunk_size))
+                                .zip(o_data.par_chunks(chunk_size))
+                                .for_each(|((d, a), b)| {
+                                    for i in 0..d.len() {
+                                        d[i] = a[i] * b[i];
+                                    }
+                                });
+                        } else {
+                            for i in 0..n {
+                                out[i] = s_data[i] * o_data[i];
+                            }
+                        }
+                    }
+                    "/" => {
+                        if n >= PAR_THRESHOLD {
+                            let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                            out.par_chunks_mut(chunk_size)
+                                .zip(s_data.par_chunks(chunk_size))
+                                .zip(o_data.par_chunks(chunk_size))
+                                .for_each(|((d, a), b)| {
+                                    for i in 0..d.len() {
+                                        d[i] = a[i] / b[i];
+                                    }
+                                });
+                        } else {
+                            for i in 0..n {
+                                out[i] = s_data[i] / o_data[i];
+                            }
+                        }
+                    }
+                    _ => {
+                        zip_kernel_f32(s_data, o_data, &mut out, |a, b| f(a as f64, b as f64) as f32);
+                    }
+                }
+                return Ok(Self::from_flat_f32(out, self.shape.clone()));
             }
 
             // Tier 2: 2D Broadcasting
@@ -1204,18 +1375,81 @@ impl Array {
         // Tier 1: Identical Shapes (Hot Path)
         if self.shape == other.shape {
             let n = s_data.len();
-            let data: Vec<f64> = if n > KERNEL_SERIAL_MAX {
-                let mut out = vec![0.0_f64; n];
-                zip_kernel(s_data, o_data, &mut out, f);
-                out
-            } else {
-                s_data
-                    .iter()
-                    .zip(o_data.iter())
-                    .map(|(&a, &b)| f(a, b))
-                    .collect()
-            };
-            return Ok(Self::from_flat(data, self.shape.clone()));
+            let mut out = vec![0.0_f64; n];
+            match _op {
+                "+" => {
+                    if n >= PAR_THRESHOLD {
+                        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                        out.par_chunks_mut(chunk_size)
+                            .zip(s_data.par_chunks(chunk_size))
+                            .zip(o_data.par_chunks(chunk_size))
+                            .for_each(|((d, a), b)| {
+                                for i in 0..d.len() {
+                                    d[i] = a[i] + b[i];
+                                }
+                            });
+                    } else {
+                        for i in 0..n {
+                            out[i] = s_data[i] + o_data[i];
+                        }
+                    }
+                }
+                "-" => {
+                    if n >= PAR_THRESHOLD {
+                        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                        out.par_chunks_mut(chunk_size)
+                            .zip(s_data.par_chunks(chunk_size))
+                            .zip(o_data.par_chunks(chunk_size))
+                            .for_each(|((d, a), b)| {
+                                for i in 0..d.len() {
+                                    d[i] = a[i] - b[i];
+                                }
+                            });
+                    } else {
+                        for i in 0..n {
+                            out[i] = s_data[i] - o_data[i];
+                        }
+                    }
+                }
+                "*" => {
+                    if n >= PAR_THRESHOLD {
+                        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                        out.par_chunks_mut(chunk_size)
+                            .zip(s_data.par_chunks(chunk_size))
+                            .zip(o_data.par_chunks(chunk_size))
+                            .for_each(|((d, a), b)| {
+                                for i in 0..d.len() {
+                                    d[i] = a[i] * b[i];
+                                }
+                            });
+                    } else {
+                        for i in 0..n {
+                            out[i] = s_data[i] * o_data[i];
+                        }
+                    }
+                }
+                "/" => {
+                    if n >= PAR_THRESHOLD {
+                        let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                        out.par_chunks_mut(chunk_size)
+                            .zip(s_data.par_chunks(chunk_size))
+                            .zip(o_data.par_chunks(chunk_size))
+                            .for_each(|((d, a), b)| {
+                                for i in 0..d.len() {
+                                    d[i] = a[i] / b[i];
+                                }
+                            });
+                    } else {
+                        for i in 0..n {
+                            out[i] = s_data[i] / o_data[i];
+                        }
+                    }
+                }
+                _ => {
+                    zip_kernel(s_data, o_data, &mut out, f);
+                }
+            }
+            return Ok(Self::from_flat(out, self.shape.clone()));
         }
 
         // Tier 2: 2D Broadcasting Fast-Path (Parallelized)
@@ -2101,6 +2335,30 @@ fn fast_argmin_f64(s: &[f64]) -> usize {
     min_idx
 }
 
+fn parallel_argmin_f64(s: &[f64]) -> usize {
+    if s.len() < 16_384 {
+        return fast_argmin_f64(s);
+    }
+    let chunk_size = (s.len() / rayon::current_num_threads()).max(4096);
+    s.par_chunks(chunk_size)
+        .enumerate()
+        .map(|(chunk_idx, chunk)| {
+            let local_idx = fast_argmin_f64(chunk);
+            (chunk_idx * chunk_size + local_idx, chunk[local_idx])
+        })
+        .reduce(
+            || (0, f64::INFINITY),
+            |(idx_a, val_a), (idx_b, val_b)| {
+                if val_b < val_a || (val_b == val_a && idx_b < idx_a) {
+                    (idx_b, val_b)
+                } else {
+                    (idx_a, val_a)
+                }
+            },
+        )
+        .0
+}
+
 #[inline(always)]
 fn fast_argmin_f32(s: &[f32]) -> usize {
     if s.is_empty() { return 0; }
@@ -2120,6 +2378,30 @@ fn fast_argmin_f32(s: &[f32]) -> usize {
         if v < min_val { min_val = v; min_idx = base + i; }
     }
     min_idx
+}
+
+fn parallel_argmin_f32(s: &[f32]) -> usize {
+    if s.len() < 16_384 {
+        return fast_argmin_f32(s);
+    }
+    let chunk_size = (s.len() / rayon::current_num_threads()).max(4096);
+    s.par_chunks(chunk_size)
+        .enumerate()
+        .map(|(chunk_idx, chunk)| {
+            let local_idx = fast_argmin_f32(chunk);
+            (chunk_idx * chunk_size + local_idx, chunk[local_idx])
+        })
+        .reduce(
+            || (0, f32::INFINITY),
+            |(idx_a, val_a), (idx_b, val_b)| {
+                if val_b < val_a || (val_b == val_a && idx_b < idx_a) {
+                    (idx_b, val_b)
+                } else {
+                    (idx_a, val_a)
+                }
+            },
+        )
+        .0
 }
 
 #[inline(always)]
@@ -2143,6 +2425,30 @@ fn fast_argmax_f64(s: &[f64]) -> usize {
     max_idx
 }
 
+fn parallel_argmax_f64(s: &[f64]) -> usize {
+    if s.len() < 16_384 {
+        return fast_argmax_f64(s);
+    }
+    let chunk_size = (s.len() / rayon::current_num_threads()).max(4096);
+    s.par_chunks(chunk_size)
+        .enumerate()
+        .map(|(chunk_idx, chunk)| {
+            let local_idx = fast_argmax_f64(chunk);
+            (chunk_idx * chunk_size + local_idx, chunk[local_idx])
+        })
+        .reduce(
+            || (0, f64::NEG_INFINITY),
+            |(idx_a, val_a), (idx_b, val_b)| {
+                if val_b > val_a || (val_b == val_a && idx_b < idx_a) {
+                    (idx_b, val_b)
+                } else {
+                    (idx_a, val_a)
+                }
+            },
+        )
+        .0
+}
+
 #[inline(always)]
 fn fast_argmax_f32(s: &[f32]) -> usize {
     if s.is_empty() { return 0; }
@@ -2162,6 +2468,30 @@ fn fast_argmax_f32(s: &[f32]) -> usize {
         if v > max_val { max_val = v; max_idx = base + i; }
     }
     max_idx
+}
+
+fn parallel_argmax_f32(s: &[f32]) -> usize {
+    if s.len() < 16_384 {
+        return fast_argmax_f32(s);
+    }
+    let chunk_size = (s.len() / rayon::current_num_threads()).max(4096);
+    s.par_chunks(chunk_size)
+        .enumerate()
+        .map(|(chunk_idx, chunk)| {
+            let local_idx = fast_argmax_f32(chunk);
+            (chunk_idx * chunk_size + local_idx, chunk[local_idx])
+        })
+        .reduce(
+            || (0, f32::NEG_INFINITY),
+            |(idx_a, val_a), (idx_b, val_b)| {
+                if val_b > val_a || (val_b == val_a && idx_b < idx_a) {
+                    (idx_b, val_b)
+                } else {
+                    (idx_a, val_a)
+                }
+            },
+        )
+        .0
 }
 
 #[inline(always)]

@@ -21,15 +21,26 @@ impl Array {
     ///     >>> type(np_arr)
     ///     <class 'numpy.ndarray'>
     pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let contiguous = self.to_contiguous();
-        if contiguous.is_f32() {
-            let vec = contiguous.to_vec_f32();
-            let arr = vec.to_pyarray(py); 
+        if self.is_f32() {
+            let contig;
+            let slice = if self.is_contiguous() {
+                self.data_f32()
+            } else {
+                contig = self.to_contiguous();
+                contig.data_f32()
+            };
+            let arr = slice.to_pyarray(py); 
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
             Ok(reshaped.into_any())
         } else {
-            let vec = contiguous.to_vec_f64();
-            let arr = vec.to_pyarray(py); 
+            let contig;
+            let slice = if self.is_contiguous() {
+                self.data()
+            } else {
+                contig = self.to_contiguous();
+                contig.data()
+            };
+            let arr = slice.to_pyarray(py); 
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
             Ok(reshaped.into_any())
         }

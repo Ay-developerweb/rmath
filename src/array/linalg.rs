@@ -96,7 +96,14 @@ impl Array {
 
     // ... other methods kept same for compatibility ...
     pub fn norm_frobenius(&self) -> f64 {
-        self.to_vec_f64().iter().map(|x| x * x).sum::<f64>().sqrt()
+        use rayon::prelude::*;
+        self.with_slice_f64(|d| {
+            if d.len() >= 8192 {
+                d.par_iter().map(|&x| x * x).sum::<f64>().sqrt()
+            } else {
+                d.iter().map(|&x| x * x).sum::<f64>().sqrt()
+            }
+        })
     }
 
     /// Compute the QR decomposition of the matrix.
@@ -133,9 +140,10 @@ impl Array {
         let c = self.ncols();
         if self.is_f32() {
             let mut out = vec![0.0f32; c * c];
-            let d = self.to_vec_f32();
-            let rs = self.strides[0];
-            let cs = self.strides[1];
+            let contig = self.to_contiguous();
+            let d = contig.data_f32();
+            let rs = c as isize;
+            let cs = 1;
             
             unsafe {
                 matrixmultiply::sgemm(
@@ -150,9 +158,10 @@ impl Array {
             Self::from_flat_f32(out, vec![c, c])
         } else {
             let mut out = vec![0.0; c * c];
-            let d = self.to_vec_f64();
-            let rs = self.strides[0];
-            let cs = self.strides[1];
+            let contig = self.to_contiguous();
+            let d = contig.data();
+            let rs = c as isize;
+            let cs = 1;
             
             unsafe {
                 matrixmultiply::dgemm(

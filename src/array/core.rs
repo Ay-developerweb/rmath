@@ -675,6 +675,67 @@ impl Array {
         }
     }
 
+    /// Monomorphized zero-cost unary / scalar kernel applicator.
+    /// LLVM inlines the closure into the loop and generates native AVX/SIMD instructions.
+    pub fn op_unary<F64, F32>(&self, f64_op: F64, f32_op: F32) -> Self
+    where
+        F64: Fn(f64) -> f64 + Sync + Send + Copy,
+        F32: Fn(f32) -> f32 + Sync + Send + Copy,
+    {
+        use rayon::prelude::*;
+        if self.is_f32() {
+            let contig_storage;
+            let sd = if self.is_contiguous() {
+                self.data_f32()
+            } else {
+                contig_storage = self.to_contiguous();
+                contig_storage.data_f32()
+            };
+            let n = sd.len();
+            let mut out = vec![0.0_f32; n];
+            if n >= 32_768 {
+                let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                out.par_chunks_mut(chunk_size)
+                    .zip(sd.par_chunks(chunk_size))
+                    .for_each(|(o_c, s_c)| {
+                        for i in 0..o_c.len() {
+                            o_c[i] = f32_op(s_c[i]);
+                        }
+                    });
+            } else {
+                for i in 0..n {
+                    out[i] = f32_op(sd[i]);
+                }
+            }
+            Self::from_flat_f32(out, self.shape.clone())
+        } else {
+            let contig_storage;
+            let sd = if self.is_contiguous() {
+                self.data()
+            } else {
+                contig_storage = self.to_contiguous();
+                contig_storage.data()
+            };
+            let n = sd.len();
+            let mut out = vec![0.0_f64; n];
+            if n >= 32_768 {
+                let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                out.par_chunks_mut(chunk_size)
+                    .zip(sd.par_chunks(chunk_size))
+                    .for_each(|(o_c, s_c)| {
+                        for i in 0..o_c.len() {
+                            o_c[i] = f64_op(s_c[i]);
+                        }
+                    });
+            } else {
+                for i in 0..n {
+                    out[i] = f64_op(sd[i]);
+                }
+            }
+            Self::from_flat(out, self.shape.clone())
+        }
+    }
+
     /// Transpose the array (Zero-Copy View).
     pub fn transpose_internal(&self) -> Self {
         let nd = self.ndim();

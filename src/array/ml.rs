@@ -173,7 +173,7 @@ impl Array {
     ///     >>> a = ra.Array([-1.0, 0.0, 1.0])
     ///     >>> a.relu()
     ///     Array([0.0000, 0.0000, 1.0000])
-    pub fn relu(&self) -> Self { self.map_elements(|x| x.max(0.0)) }
+    pub fn relu(&self) -> Self { self.op_unary(|x| x.max(0.0), |x| x.max(0.0)) }
 
     /// Derivative of ReLU.
     pub fn relu_deriv(&self) -> Self { self.map_elements(|x| if x > 0.0 { 1.0 } else { 0.0 }) }
