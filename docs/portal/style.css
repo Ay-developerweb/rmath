@@ -306,14 +306,6 @@ pre:hover .copy-btn { opacity: 1; }
 .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
 .copy-btn.copied { color: var(--green); border-color: var(--green); }
 
-/* Syntax highlighting */
-.hl-keyword { color: var(--purple); font-weight: 600; }
-.hl-string { color: var(--green); }
-.hl-comment { color: var(--text-secondary); font-style: italic; }
-.hl-number { color: var(--orange); }
-.hl-builtin { color: var(--accent); }
-.hl-decorator { color: var(--orange); font-weight: 600; }
-
 /* ─── Quick Example (inline on API pages) ─── */
 .quick-example {
   background: var(--accent-subtle);

@@ -1,4 +1,4 @@
-// Theme, mobile menu, copy buttons, syntax highlighting
+// Theme, mobile menu, copy buttons
 document.addEventListener('DOMContentLoaded', () => {
   const html = document.documentElement;
   const toggle = document.getElementById('theme-toggle');
@@ -46,28 +46,5 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     pre.style.position = 'relative';
     pre.appendChild(btn);
-  });
-
-  // Lightweight syntax highlighting for Python
-  document.querySelectorAll('pre code').forEach(code => {
-    const text = code.textContent;
-    // Only highlight if it looks like Python (has import/def/print)
-    if (!/\b(import|def|print|class|for|if|return|with|as)\b/.test(text)) return;
-
-    let html = text
-      // Comments first (before strings)
-      .replace(/(#.*?)$/gm, '<span class="hl-comment">$1</span>')
-      // Strings (single and double quoted, including f-strings)
-      .replace(/(f?"""[\s\S]*?"""|f?'''[\s\S]*?'''|f?"[^"\\]*(?:\\.[^"\\]*)*"|f?'[^'\\]*(?:\\.[^'\\]*)*')/g, '<span class="hl-string">$1</span>')
-      // Keywords
-      .replace(/\b(import|from|as|def|class|return|if|else|elif|for|while|with|in|not|and|or|True|False|None|print|lambda|try|except|finally|raise|yield|assert|pass|break|continue|global|nonlocal|del|is)\b/g, '<span class="hl-keyword">$1</span>')
-      // Built-in functions
-      .replace(/\b(len|range|int|float|str|list|dict|tuple|set|type|isinstance|zip|map|enumerate|sorted|reversed|min|max|sum|abs|round|any|all|open|super|property|staticmethod|classmethod)\b(?=\()/g, '<span class="hl-builtin">$1</span>')
-      // Numbers
-      .replace(/\b(\d+\.?\d*(?:e[+-]?\d+)?)\b/g, '<span class="hl-number">$1</span>')
-      // Decorators
-      .replace(/(@\w+)/g, '<span class="hl-decorator">$1</span>');
-
-    code.innerHTML = html;
   });
 });
