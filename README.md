@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Ay-developerweb/rmath/main/docs/portal/logo.svg" width="150" alt="RMath Logo">
+  <img src="https://raw.githubusercontent.com/Ay-developerweb/rmath/main/docs/public/logo.svg" width="150" alt="RMath Logo">
 </p>
 
 <h3 align="center">Drop-in numerical accelerator for the Python computing ecosystem.</h3>
@@ -685,7 +685,7 @@ Python ─── PyO3 FFI ──> Rust core (rayon + faer)
 
 ## Documentation
 
-Full API reference: **[ay-developerweb.github.io/rmath/portal/](https://ay-developerweb.github.io/rmath/portal/)**
+Full API reference: **[ay-developerweb.github.io/rmath/](https://ay-developerweb.github.io/rmath/)**
 
 ## Author
 
