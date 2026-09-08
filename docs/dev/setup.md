@@ -25,7 +25,7 @@ pytest py_test test -x -q
 | `cargo check` | Fast type-check (~90s cold) |
 | `cargo clippy --all-targets` | Lint |
 | `maturin develop --release` | Build + install into venv (~3-5min) |
-| `pytest py_test test` | Run all tests (~421) |
+| `pytest py_test test` | Run all tests (404 total) |
 | `pytest py_test test --ignore=py_test/test_rmath_stats.py` | Skip slow stats tests |
 
 ## Iteration Workflow
