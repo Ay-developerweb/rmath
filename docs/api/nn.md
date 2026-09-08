@@ -185,3 +185,64 @@ W = rm.nn.initializers.he_normal(128, 64)
 | `glorot_normal` | `(*shape) -> Array` | Glorot normal (Xavier) |
 | `he_uniform` | `(*shape) -> Array` | He uniform (Kaiming) |
 | `he_normal` | `(*shape) -> Array` | He normal (Kaiming) |
+
+---
+
+## Full Example: XOR
+
+2-layer net (2 → 4 → 1) solving XOR with manual backprop:
+
+```python
+import rmath as rm
+
+# Data
+X = rm.Tensor([
+    [0.0, 0.0],
+    [0.0, 1.0],
+    [1.0, 0.0],
+    [1.0, 1.0],
+])
+y = rm.Tensor([
+    [0.0],
+    [1.0],
+    [1.0],
+    [0.0],
+])
+
+# Model (2 → 4 → 1)
+W1 = rm.Tensor.randn(2, 4, requires_grad=True)
+b1 = rm.Tensor.zeros(1, 4, requires_grad=True)
+W2 = rm.Tensor.randn(4, 1, requires_grad=True)
+b2 = rm.Tensor.zeros(1, 1, requires_grad=True)
+
+lr = 1.0
+
+for epoch in range(20000):
+    # Forward
+    h1 = X.matmul(W1).add(b1).relu()
+    y_pred = (1.0 / (1.0 + (-h1.matmul(W2).add(b2)).exp()))
+
+    # Loss
+    loss = (y_pred - y).mse_loss(rm.Tensor.zeros(4, 1))
+
+    # Backward
+    loss.backward()
+
+    # Update
+    with rm.no_grad():
+        W1 -= W1.grad * lr
+        b1 -= b1.grad * lr
+        W2 -= W2.grad * lr
+        b2 -= b2.grad * lr
+        W1.grad = None
+        b1.grad = None
+        W2.grad = None
+        b2.grad = None
+
+# Predictions
+h1 = X.matmul(W1).add(b1).relu()
+probs = (1.0 / (1.0 + (-h1.matmul(W2).add(b2)).exp()))
+print("Probabilities:", probs.data.to_flat_list())
+print("Classes:", [1 if p > 0.5 else 0 for p in probs.data.to_flat_list()])
+# [0, 1, 1, 0]
+```
