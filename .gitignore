@@ -51,6 +51,11 @@ target.md
 
 # Python build artifacts
 *.egg-info/
+*.egg-info
+
+# Data files that shouldn't be in git
+projects/rmath_cli/telemetry.csv
+benchmarks/*.png
 
 # Keep these in Git (important for library visibility)
 !/benchmarks/

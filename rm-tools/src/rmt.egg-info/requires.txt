@@ -1,2 +1,0 @@
-rmath-py
-click>=8.0
