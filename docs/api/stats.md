@@ -508,16 +508,77 @@ rs.z_scores([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ---
 
-## Benchmark Results
+## Benchmarks
 
-Performance versus Python statistics / SciPy on representative workloads:
+rmath is not faster than SciPy for every operation. It excels at specific workloads:
 
-| Function | Speedup | vs. |
-|----------|---------|-----|
-| `median()` | 39x | Python statistics |
-| `describe()` | 26x | SciPy |
-| `correlation()` | 17x | SciPy |
-| `spearman()` | 3x | SciPy |
-| `t_test()` | 1.8x | SciPy |
-| `iqr()` | 1.7x | SciPy |
-| **Average** | **119x** | Includes distribution call overheads |
+| Operation | Speedup | Why |
+|-----------|---------|-----|
+| `median()` | 39x | Quickselect O(n) vs Python's O(n log n) sort |
+| `describe()` | 22x | Single fused loop vs SciPy multi-pass |
+| `correlation()` | 10x | Single-pass with early exit |
+| `iqr()` | 1.8x | Fused sort + index vs SciPy two-pass |
+| `spearman()` | 2.9x | Fused ranking + correlation |
+| `linear_regression()` | 1.3x | Fused slope/intercept/r² |
+| `mean()` | 0.9x | NumPy is already C-optimized; comparable |
+| Distribution `cdf/pdf/ppf` | 386-898x | No Python call overhead per value |
+
+For bulk reductions over large arrays (`mean`, `sum`), NumPy is already highly optimized and rmath is comparable — the bottleneck shifts to memory bandwidth, not compute.
+
+The biggest wins are operations that require sorting or per-element Python callbacks in SciPy, where rmath's Rust kernel avoids the overhead entirely.
+
+Run the full benchmark yourself:
+
+```python
+import time, random
+import statistics as ps
+import scipy.stats as sp
+import numpy as np
+import rmath as rm
+import rmath.stats as rs
+
+N = 100_000
+PY = [random.gauss(100, 15) for _ in range(N)]
+RM = rm.Vector(PY)
+NP = np.array(PY)
+
+def bench(label, rm_fn, py_fn, n_iter=1):
+    for _ in range(3):
+        rm_fn(); py_fn()
+    rm_times, py_times = [], []
+    for _ in range(5):
+        t0 = time.perf_counter_ns()
+        for _ in range(n_iter): rm_fn()
+        rm_times.append((time.perf_counter_ns() - t0) / n_iter)
+        t0 = time.perf_counter_ns()
+        for _ in range(n_iter): py_fn()
+        py_times.append((time.perf_counter_ns() - t0) / n_iter)
+    rm_ns = sorted(rm_times)[len(rm_times) // 2]
+    py_ns = sorted(py_times)[len(py_times) // 2]
+    speedup = py_ns / rm_ns if rm_ns > 0 else float("inf")
+    print(f"  {label:50s}  rmath={rm_ns/1e6:7.3f} ms  ref={py_ns/1e6:7.3f} ms  {speedup:.1f}x")
+
+bench("median() N=1e5 (vs statistics)",
+      lambda: rs.median(RM), lambda: ps.median(PY))
+bench("describe() N=1e5 (vs SciPy)",
+      lambda: rs.describe(RM), lambda: sp.describe(NP))
+bench("correlation() N=1e5 (vs SciPy)",
+      lambda: rs.correlation(RM, RM), lambda: sp.pearsonr(NP, NP))
+bench("iqr() N=1e5 (vs SciPy)",
+      lambda: rs.iqr(RM), lambda: sp.iqr(NP))
+bench("spearman() N=1e4 (vs SciPy)",
+      lambda: rs.spearman_correlation(RM.head(10000), RM.head(10000)),
+      lambda: sp.spearmanr(NP[:10000], NP[:10000]))
+bench("linear_regression() N=1e5 (vs SciPy)",
+      lambda: rs.linear_regression(RM, RM.head(10000)), lambda: sp.linregress(NP[:10000], NP[:10000]))
+
+# Distribution call overhead (single value, 1000 iterations)
+rm_norm = rs.Normal(0, 1)
+sp_norm = sp.norm(0, 1)
+bench("Normal.cdf() x1000", lambda: rm_norm.cdf(1.96), lambda: sp_norm.cdf(1.96), n_iter=1000)
+bench("Normal.ppf() x1000", lambda: rm_norm.ppf(0.975), lambda: sp_norm.ppf(0.975), n_iter=1000)
+
+rm_t = rs.StudentT(0, 1, 10)
+sp_t = sp.t(df=10, loc=0, scale=1)
+bench("StudentT.pdf() x1000", lambda: rm_t.pdf(0), lambda: sp_t.pdf(0), n_iter=1000)
+```
