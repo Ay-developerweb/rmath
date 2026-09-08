@@ -220,10 +220,10 @@ lr = 1.0
 for epoch in range(20000):
     # Forward
     h1 = X.matmul(W1).add(b1).relu()
-    y_pred = (1.0 / (1.0 + (-h1.matmul(W2).add(b2)).exp()))
+    y_pred = h1.matmul(W2).add(b2).sigmoid()
 
     # Loss
-    loss = (y_pred - y).mse_loss(rm.Tensor.zeros(4, 1))
+    loss = y_pred.mse_loss(y)
 
     # Backward
     loss.backward()
@@ -241,8 +241,103 @@ for epoch in range(20000):
 
 # Predictions
 h1 = X.matmul(W1).add(b1).relu()
-probs = (1.0 / (1.0 + (-h1.matmul(W2).add(b2)).exp()))
+probs = h1.matmul(W2).add(b2).sigmoid()
 print("Probabilities:", probs.data.to_flat_list())
 print("Classes:", [1 if p > 0.5 else 0 for p in probs.data.to_flat_list()])
 # [0, 1, 1, 0]
+```
+
+---
+
+## Full Example: 8-bit Parity
+
+3-layer net (8 → 16 → 16 → 1) solving 8-bit parity with SGD + momentum. All 256 patterns, zero numpy.
+
+```python
+import rmath as rm
+import time
+
+start = time.time()
+
+# Generate all 256 8-bit patterns
+n = rm.VectorInt.range(0, 256)
+cols = []
+for i in range(8):
+    col = ((n >> (7 - i)) & 1).to_f64()
+    cols.append(col.to_list())
+
+X_raw = []
+for row_idx in range(256):
+    X_raw.append([cols[col_idx][row_idx] for col_idx in range(8)])
+
+X_arr = rm.Array(X_raw)
+
+total = cols[0]
+for c in cols[1:]:
+    total = [t + ci for t, ci in zip(total, c)]
+y_arr = rm.Array([[t % 2.0] for t in total])
+
+X = rm.Tensor(X_arr, requires_grad=False)
+y = rm.Tensor(y_arr, requires_grad=False)
+
+# Model: 8 -> 16 -> 16 -> 1
+W1 = rm.Tensor(rm.nn.initializers.he_uniform(8, 16, seed=1), requires_grad=True)
+b1 = rm.Tensor(rm.Array.zeros_nd((1, 16)), requires_grad=True)
+W2 = rm.Tensor(rm.nn.initializers.he_uniform(16, 16, seed=2), requires_grad=True)
+b2 = rm.Tensor(rm.Array.zeros_nd((1, 16)), requires_grad=True)
+W3 = rm.Tensor(rm.nn.initializers.glorot_uniform(16, 1, seed=3), requires_grad=True)
+b3 = rm.Tensor(rm.Array.zeros_nd((1, 1)), requires_grad=True)
+
+def forward(x):
+    z1 = x @ W1 + b1
+    a1 = z1.relu()
+    z2 = a1 @ W2 + b2
+    a2 = z2.relu()
+    z3 = a2 @ W3 + b3
+    return z3.sigmoid()
+
+# SGD + momentum
+lr = 0.05
+epochs = 5000
+momentum = 0.9
+
+vw1 = rm.Array.zeros_nd(W1.data.shape)
+vb1 = rm.Array.zeros_nd(b1.data.shape)
+vw2 = rm.Array.zeros_nd(W2.data.shape)
+vb2 = rm.Array.zeros_nd(b2.data.shape)
+vw3 = rm.Array.zeros_nd(W3.data.shape)
+vb3 = rm.Array.zeros_nd(b3.data.shape)
+
+for epoch in range(epochs):
+    y_pred = forward(X)
+    diff = y_pred - y
+    loss = (diff * diff).mean()
+    loss.backward()
+
+    vw1 = vw1 * momentum + W1.grad * lr
+    W1.update_data(W1.data - vw1); W1.zero_grad()
+    vb1 = vb1 * momentum + b1.grad * lr
+    b1.update_data(b1.data - vb1); b1.zero_grad()
+    vw2 = vw2 * momentum + W2.grad * lr
+    W2.update_data(W2.data - vw2); W2.zero_grad()
+    vb2 = vb2 * momentum + b2.grad * lr
+    b2.update_data(b2.data - vb2); b2.zero_grad()
+    vw3 = vw3 * momentum + W3.grad * lr
+    W3.update_data(W3.data - vw3); W3.zero_grad()
+    vb3 = vb3 * momentum + b3.grad * lr
+    b3.update_data(b3.data - vb3); b3.zero_grad()
+
+elapsed = time.time() - start
+
+y_pred = forward(X)
+pred_data = y_pred.data.to_list()
+correct = sum(
+    1 for i in range(256)
+    if (pred_data[i][0] >= 0.5) == (y_arr[i].to_list()[0][0] >= 0.5)
+)
+
+print(f"Accuracy: {correct}/256 ({correct/256*100:.1f}%)")
+print(f"Time: {elapsed:.2f}s")
+# Accuracy: 256/256 (100.0%)
+# Time: ~3-5s
 ```
