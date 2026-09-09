@@ -7,6 +7,22 @@ use crate::vector::Vector;
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
+/// Resolve negative axis to positive. Returns None if axis is None.
+fn resolve_axis(axis: Option<isize>, ndim: usize) -> PyResult<Option<usize>> {
+    match axis {
+        None => Ok(None),
+        Some(a) => {
+            let resolved = if a < 0 { (a + ndim as isize) as usize } else { a as usize };
+            if resolved >= ndim {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    format!("axis {} is out of bounds for array of dimension {}", a, ndim),
+                ));
+            }
+            Ok(Some(resolved))
+        }
+    }
+}
+
 #[inline(always)]
 fn fast_slice_sum(slice: &[f64]) -> f64 {
     let mut s0 = 0.0;
@@ -827,8 +843,9 @@ impl Array {
     ///     >>> a.sum(axis=0)
     ///     Vector([4.0, 6.0])
     #[pyo3(signature = (axis=None))]
-    pub fn sum<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
-        match axis {
+    pub fn sum<'py>(&self, py: Python<'py>, axis: Option<isize>) -> PyResult<Bound<'py, PyAny>> {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        match resolved {
             None => Ok(self.sum_all().into_pyobject(py)?.into_any()),
             Some(0) => {
                 let (r, c) = (self.nrows(), self.ncols());
@@ -1301,8 +1318,9 @@ impl Array {
     // ── axis= keyword wrappers ────────────────────────────────────────────
 
     #[pyo3(signature = (axis=None))]
-    pub fn mean<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
-        match axis {
+    pub fn mean<'py>(&self, py: Python<'py>, axis: Option<isize>) -> PyResult<Bound<'py, PyAny>> {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        match resolved {
             None => Ok(self.mean_no_axis().into_pyobject(py)?.into_any()),
             Some(0) => Ok(self.mean_axis0()?.into_pyobject(py)?.into_any()),
             Some(1) => Ok(self.mean_axis1()?.into_pyobject(py)?.into_any()),
@@ -1311,8 +1329,9 @@ impl Array {
     }
 
     #[pyo3(signature = (axis=None))]
-    pub fn variance<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
-        match axis {
+    pub fn variance<'py>(&self, py: Python<'py>, axis: Option<isize>) -> PyResult<Bound<'py, PyAny>> {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        match resolved {
             None => Ok(self.var_no_axis().into_pyobject(py)?.into_any()),
             Some(0) => Ok(self.var_axis0()?.into_pyobject(py)?.into_any()),
             Some(1) => Ok(self.var_axis1()?.into_pyobject(py)?.into_any()),
@@ -1321,8 +1340,9 @@ impl Array {
     }
 
     #[pyo3(signature = (axis=None))]
-    pub fn std_dev<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
-        match axis {
+    pub fn std_dev<'py>(&self, py: Python<'py>, axis: Option<isize>) -> PyResult<Bound<'py, PyAny>> {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        match resolved {
             None => Ok(self.std_no_axis().into_pyobject(py)?.into_any()),
             Some(0) => Ok(self.std_axis0()?.into_pyobject(py)?.into_any()),
             Some(1) => Ok(self.std_axis1()?.into_pyobject(py)?.into_any()),
@@ -1331,8 +1351,9 @@ impl Array {
     }
 
     #[pyo3(signature = (axis=None))]
-    pub fn max<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
-        match axis {
+    pub fn max<'py>(&self, py: Python<'py>, axis: Option<isize>) -> PyResult<Bound<'py, PyAny>> {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        match resolved {
             None => Ok(self.max_no_axis().into_pyobject(py)?.into_any()),
             Some(0) => Ok(self.max_axis0()?.into_pyobject(py)?.into_any()),
             Some(1) => Ok(self.max_axis1()?.into_pyobject(py)?.into_any()),
@@ -1341,8 +1362,9 @@ impl Array {
     }
 
     #[pyo3(signature = (axis=None))]
-    pub fn min<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
-        match axis {
+    pub fn min<'py>(&self, py: Python<'py>, axis: Option<isize>) -> PyResult<Bound<'py, PyAny>> {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        match resolved {
             None => Ok(self.min_no_axis().into_pyobject(py)?.into_any()),
             Some(0) => Ok(self.min_axis0()?.into_pyobject(py)?.into_any()),
             Some(1) => Ok(self.min_axis1()?.into_pyobject(py)?.into_any()),
@@ -1351,8 +1373,9 @@ impl Array {
     }
 
     #[pyo3(signature = (axis=None))]
-    pub fn argmax<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
-        match axis {
+    pub fn argmax<'py>(&self, py: Python<'py>, axis: Option<isize>) -> PyResult<Bound<'py, PyAny>> {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        match resolved {
             None => Ok(self.argmax_no_axis().into_pyobject(py)?.into_any()),
             Some(0) => Ok(self.argmax_axis0()?.into_pyobject(py)?.into_any()),
             Some(1) => Ok(self.argmax_axis1()?.into_pyobject(py)?.into_any()),
@@ -1361,8 +1384,9 @@ impl Array {
     }
 
     #[pyo3(signature = (axis=None))]
-    pub fn argmin<'py>(&self, py: Python<'py>, axis: Option<usize>) -> PyResult<Bound<'py, PyAny>> {
-        match axis {
+    pub fn argmin<'py>(&self, py: Python<'py>, axis: Option<isize>) -> PyResult<Bound<'py, PyAny>> {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        match resolved {
             None => Ok(self.argmin_no_axis().into_pyobject(py)?.into_any()),
             Some(0) => Ok(self.argmin_axis0()?.into_pyobject(py)?.into_any()),
             Some(1) => Ok(self.argmin_axis1()?.into_pyobject(py)?.into_any()),
@@ -2110,14 +2134,14 @@ impl Array {
             let s2d = if nd1 == 0 {
                 self.reshape(vec![1, 1])?
             } else if nd1 == 1 {
-                self.reshape(vec![1, self.shape[0]])?
+                self.reshape(vec![1, self.shape[0] as isize])?
             } else {
                 self.clone()
             };
             let o2d = if nd2 == 0 {
                 other.reshape(vec![1, 1])?
             } else if nd2 == 1 {
-                other.reshape(vec![other.shape[0], 1])?
+                other.reshape(vec![other.shape[0] as isize, 1])?
             } else {
                 other.clone()
             };

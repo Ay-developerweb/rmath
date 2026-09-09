@@ -769,7 +769,7 @@ impl Tensor {
     // ── Shape Ops ────────────────────────────────────────────────────────
 
     /// Reshape the tensor (no autograd graph node needed — shape-only change).
-    pub fn reshape(&self, new_shape: Vec<usize>) -> PyResult<Self> {
+    pub fn reshape(&self, new_shape: Vec<isize>) -> PyResult<Self> {
         let reshaped = self.data_ptr.read().unwrap().reshape(new_shape)?;
         Ok(Tensor::from_array(reshaped, self.requires_grad))
     }

@@ -1462,15 +1462,54 @@ impl Array {
     /// Reshape the array to a new shape.
     ///
     /// The total number of elements must remain the same.
-    pub fn reshape(&self, new_shape: Vec<usize>) -> PyResult<Self> {
-        let new_n: usize = new_shape.iter().product();
-        if new_n != self.len() {
-            return Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "Cannot reshape size {} into {:?}",
-                self.len(),
-                new_shape
-            )));
+    pub fn reshape(&self, new_shape_raw: Vec<isize>) -> PyResult<Self> {
+        let total = self.len();
+        let mut new_shape: Vec<usize> = Vec::with_capacity(new_shape_raw.len());
+        let mut infer_idx: Option<usize> = None;
+        let mut known_product: usize = 1;
+
+        for (i, &dim) in new_shape_raw.iter().enumerate() {
+            if dim == -1 {
+                if infer_idx.is_some() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "Can only infer one dimension (-1)",
+                    ));
+                }
+                infer_idx = Some(i);
+                new_shape.push(0); // placeholder
+            } else if dim == 0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "reshape dimension cannot be 0",
+                ));
+            } else if dim < 0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    format!("Invalid dimension {} in reshape", dim),
+                ));
+            } else {
+                let d = dim as usize;
+                known_product *= d;
+                new_shape.push(d);
+            }
         }
+
+        if let Some(idx) = infer_idx {
+            if known_product == 0 || total % known_product != 0 {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Cannot reshape size {} into {:?}",
+                    total, new_shape_raw
+                )));
+            }
+            new_shape[idx] = total / known_product;
+        } else {
+            let new_n: usize = new_shape.iter().product();
+            if new_n != total {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Cannot reshape size {} into {:?}",
+                    total, new_shape
+                )));
+            }
+        }
+
         if self.is_contiguous() {
             let strides = Self::compute_strides(&new_shape);
             Ok(Array {
@@ -1481,7 +1520,7 @@ impl Array {
                 dtype: self.dtype.clone(),
             })
         } else {
-            self.to_contiguous().reshape(new_shape)
+            self.to_contiguous().reshape(new_shape.iter().map(|&x| x as isize).collect())
         }
     }
 
