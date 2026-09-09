@@ -56,6 +56,9 @@ target.md
 # Data files that shouldn't be in git
 projects/rmath_cli/telemetry.csv
 benchmarks/*.png
+benchmarks/benchmark_scalar_analysis.md
+benchmarks/benchmark_vector_analysis.md
+benchmarks/linkedin_preview.md
 
 # Keep these in Git (important for library visibility)
 !/benchmarks/
