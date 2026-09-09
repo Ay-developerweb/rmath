@@ -2,6 +2,7 @@ use super::core::{Array, PAR_THRESHOLD};
 use crate::vector::kernels::{
     map_kernel, map_kernel_f32, zip_kernel, zip_kernel_f32, KERNEL_SERIAL_MAX,
 };
+use crate::vector::vector_int::VectorInt;
 use crate::vector::Vector;
 use pyo3::prelude::*;
 use rayon::prelude::*;
@@ -169,7 +170,19 @@ impl Array {
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let v_owned = v.clone();
+            if self.ndim() == 1 && v.len_internal() == self.len() {
+                let v_arr = Array::from_flat(v_owned.copy_to_vec(), vec![v_owned.len_internal()]);
+                return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a + b, "+"));
+            }
             return py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a + b));
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
+            let this = self.clone();
+            let vi_owned = vi.clone();
+            let v_f64 = vi_owned.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a + b, "+"));
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
@@ -211,7 +224,19 @@ impl Array {
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let v_owned = v.clone();
+            if self.ndim() == 1 && v.len_internal() == self.len() {
+                let v_arr = Array::from_flat(v_owned.copy_to_vec(), vec![v_owned.len_internal()]);
+                return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"));
+            }
             return py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a - b));
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
+            let this = self.clone();
+            let vi_owned = vi.clone();
+            let v_f64 = vi_owned.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"));
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
@@ -242,7 +267,19 @@ impl Array {
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let v_owned = v.clone();
+            if self.ndim() == 1 && v.len_internal() == self.len() {
+                let v_arr = Array::from_flat(v_owned.copy_to_vec(), vec![v_owned.len_internal()]);
+                return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a * b, "*"));
+            }
             return py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a * b));
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
+            let this = self.clone();
+            let vi_owned = vi.clone();
+            let v_f64 = vi_owned.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a * b, "*"));
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
@@ -260,11 +297,22 @@ impl Array {
     /// Supports broadcasting between Arrays, and scalar-Array division.
     /// Uses IEEE-754 semantics for 0-divisors.
     pub fn __truediv__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let py = rhs.py();
         if let Ok(other) = rhs.extract::<PyRef<Array>>() {
             return self.broadcast_op(&other, |a, b| a / b, "/");
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            if self.ndim() == 1 && v.len_internal() == self.len() {
+                let v_arr = Array::from_flat(v.copy_to_vec(), vec![v.len_internal()]);
+                return py.allow_threads(move || self.broadcast_op(&v_arr, |a, b| a / b, "/"));
+            }
             return self.broadcast_vector(&v, |a, b| a / b);
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
+            let v_f64 = vi.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return py.allow_threads(move || self.broadcast_op(&v_arr, |a, b| a / b, "/"));
         }
         if let Ok(s) = rhs.extract::<f64>() {
             if s == 0.0 {

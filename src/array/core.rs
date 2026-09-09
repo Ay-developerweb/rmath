@@ -2323,6 +2323,16 @@ impl Array {
 
             for i in 0..self.ndim() {
                 let dim_idx = &resolved[i];
+                if dim_idx.is_empty() {
+                    // Empty slice → return empty array
+                    return Ok(Array {
+                        storage: self.storage.clone(),
+                        shape: vec![0],
+                        strides: vec![1],
+                        offset: 0,
+                        dtype: self.dtype.clone(),
+                    }.into_pyobject(py)?.into_any().unbind());
+                }
                 let start = dim_idx[0];
                 let step = if dim_idx.len() > 1 { dim_idx[1].wrapping_sub(start) } else { 1 };
                 new_offset += (start as isize) * self.strides[i];
@@ -2792,22 +2802,45 @@ impl Array {
         let is_f32 = self.is_f32();
         let dtype_suffix = if is_f32 { ", dtype=float32" } else { "" };
 
+        // NumPy-style format: adaptive precision with scientific notation
+        fn fmt_val(v: f64) -> String {
+            if v.is_nan() { return "NaN".to_string(); }
+            if v.is_infinite() {
+                return if v > 0.0 { "inf".to_string() } else { "-inf".to_string() };
+            }
+            let abs_v = v.abs();
+            // Use scientific notation for very small or very large
+            if abs_v != 0.0 && (abs_v < 1e-4 || abs_v >= 1e6) {
+                format!("{:e}", v)
+            } else if abs_v == v && v == v.floor() && abs_v < 1e15 {
+                // Integer-looking float: show as "1." not "1.0000"
+                format!("{:.1}", v)
+            } else {
+                // Adaptive: strip trailing zeros, keep at least 1 decimal
+                let s = format!("{:.6}", v);
+                let s = s.trim_end_matches('0');
+                let s = s.trim_end_matches('.');
+                if s.contains('.') { s.to_string() } else { format!("{}.", s) }
+            }
+        }
+
         if shape.is_empty() {
-            return format!("Array({}{})", d.first().unwrap_or(&0.0), dtype_suffix);
+            return format!("Array([{}]{})", fmt_val(*d.first().unwrap_or(&0.0)), dtype_suffix);
         }
 
         if shape.len() == 1 {
             let n = shape[0];
             if n <= 10 {
-                let formatted_vals: Vec<String> = d.iter().map(|v| format!("{v:.4}")).collect();
+                let formatted_vals: Vec<String> = d.iter().map(|v| fmt_val(*v)).collect();
                 return format!("Array([{}]{})", formatted_vals.join(", "), dtype_suffix);
             } else {
+                // Truncated: always show decimal to indicate float type
                 return format!(
                     "Array([{}, {}, ..., {}, {}], len={}{})",
-                    d[0],
-                    d[1],
-                    d[n - 2],
-                    d[n - 1],
+                    fmt_val(d[0]),
+                    fmt_val(d[1]),
+                    fmt_val(d[n - 2]),
+                    fmt_val(d[n - 1]),
                     n,
                     dtype_suffix
                 );
@@ -2818,8 +2851,8 @@ impl Array {
             let rows = shape[0];
             let cols = shape[1];
 
-            let row_limit = if rows > 10 { 3 } else { rows };
-            let col_limit = if cols > 10 { 3 } else { cols };
+            let row_limit = if rows > 6 { 3 } else { rows };
+            let col_limit = if cols > 6 { 3 } else { cols };
 
             let mut s = String::from("Array([\n");
 
@@ -2827,12 +2860,12 @@ impl Array {
                 let mut row_str = String::from("       [");
                 let mut row_vals = Vec::new();
                 for c in 0..col_limit {
-                    row_vals.push(format!("{:>7.4}", d[r * cols + c]));
+                    row_vals.push(format!("{:>10}", fmt_val(d[r * cols + c])));
                 }
-                if cols > 10 {
-                    row_vals.push("  ...  ".to_string());
+                if cols > 6 {
+                    row_vals.push(" ... ".to_string());
                     for c in cols - 3..cols {
-                        row_vals.push(format!("{:>7.4}", d[r * cols + c]));
+                        row_vals.push(format!("{:>10}", fmt_val(d[r * cols + c])));
                     }
                 }
                 row_str.push_str(&row_vals.join(", "));
@@ -2842,12 +2875,12 @@ impl Array {
 
             for r in 0..row_limit {
                 s.push_str(&format_row(r));
-                if r < row_limit - 1 || rows > 10 {
+                if r < row_limit - 1 || rows > 6 {
                     s.push_str(",\n");
                 }
             }
 
-            if rows > 10 {
+            if rows > 6 {
                 s.push_str("       ...,\n");
                 for r in rows - 3..rows {
                     s.push_str(&format_row(r));

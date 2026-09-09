@@ -789,41 +789,13 @@ impl Tensor {
     // ── Display ──────────────────────────────────────────────────────────
 
     pub fn __repr__(&self) -> String {
-        let op_name = match &self.node {
-            Some(n) => match n.op {
-                OpType::Add => "Add",
-                OpType::Sub => "Sub",
-                OpType::Mul => "Mul",
-                OpType::MatMul => "MatMul",
-                OpType::Sigmoid => "Sigmoid",
-                OpType::ReLU => "ReLU",
-                OpType::Div => "Div",
-                OpType::Sum => "Sum",
-                OpType::Exp => "Exp",
-                OpType::Log => "Log",
-                OpType::Tanh => "Tanh",
-                OpType::Neg => "Neg",
-                OpType::Abs => "Abs",
-                OpType::Mean => "Mean",
-                OpType::Sqrt => "Sqrt",
-                OpType::Clamp(_, _) => "Clamp",
-                OpType::LeakyReLU(_) => "LeakyReLU",
-                OpType::GELU => "GELU",
-                OpType::Swish => "Swish",
-                OpType::Softmax => "Softmax",
-                OpType::LogSoftmax => "LogSoftmax",
-                OpType::MseLoss => "MseLoss",
-                OpType::MaeLoss => "MaeLoss",
-                OpType::HuberLoss(_) => "HuberLoss",
-                OpType::BinaryCrossEntropyLoss => "BCELoss",
-                OpType::CrossEntropyLoss(_) => "CrossEntropyLoss",
-                OpType::None => "None",
-            },
-            None => "None",
-        };
-        let repr = self.data_ptr.read().unwrap().__repr__();
-        format!("Tensor(data={}, grad_fn={}, requires_grad={})", 
-            repr, op_name, self.requires_grad)
+        let arr_repr = self.data_ptr.read().unwrap().__repr__();
+        // Strip "Array(" prefix and ")" suffix to get just the inner content [...]
+        let inner = arr_repr.strip_prefix("Array(").unwrap_or(&arr_repr);
+        // Only strip the LAST character if it's ')'
+        let inner = if inner.ends_with(')') { &inner[..inner.len()-1] } else { inner };
+        let grad_suffix = if self.requires_grad { ", requires_grad=true" } else { "" };
+        format!("tensor({}{})", inner, grad_suffix)
     }
 
     // ── Static Constructors ──────────────────────────────────────────────
