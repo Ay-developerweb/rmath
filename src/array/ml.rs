@@ -309,25 +309,33 @@ impl Array {
         };
 
         let mut out = vec![0.0; r * c];
-        self.with_slice_f64(|d| {
-            if r == 1 {
-                let max_val = if c >= 8192 {
-                    d.par_iter().cloned().reduce(|| f64::NEG_INFINITY, f64::max)
+
+        if !self.is_f32() && self.is_contiguous() {
+            self.with_slice_f64(|d| {
+                if r == 1 {
+                    crate::vector::simd_trig::softmax_batch(d, &mut out);
                 } else {
-                    d.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
-                };
-                if c >= 8192 {
-                    out.par_chunks_mut(8192)
-                        .zip(d.par_chunks(8192))
-                        .for_each(|(o_c, d_c)| {
-                            for i in 0..o_c.len() {
-                                o_c[i] = fast_exp(d_c[i] - max_val);
+                    out.par_chunks_exact_mut(c)
+                        .zip(d.par_chunks_exact(c))
+                        .for_each(|(out_row, in_row)| {
+                            let max_val = in_row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                            let mut sum = 0.0;
+                            for (o, &x) in out_row.iter_mut().zip(in_row.iter()) {
+                                let e = fast_exp(x - max_val);
+                                *o = e;
+                                sum += e;
+                            }
+                            let inv_sum = 1.0 / sum;
+                            for o in out_row.iter_mut() {
+                                *o *= inv_sum;
                             }
                         });
-                    let sum: f64 = out.par_iter().sum();
-                    let inv_sum = 1.0 / sum;
-                    out.par_iter_mut().for_each(|x| *x *= inv_sum);
-                } else {
+                }
+            });
+        } else {
+            self.with_slice_f64(|d| {
+                if r == 1 {
+                    let max_val = d.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
                     let mut sum = 0.0;
                     for (o, &x) in out.iter_mut().zip(d.iter()) {
                         let e = fast_exp(x - max_val);
@@ -338,25 +346,25 @@ impl Array {
                     for o in out.iter_mut() {
                         *o *= inv_sum;
                     }
+                } else if c > 0 {
+                    out.par_chunks_exact_mut(c)
+                        .zip(d.par_chunks_exact(c))
+                        .for_each(|(out_row, in_row)| {
+                            let max_val = in_row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                            let mut sum = 0.0;
+                            for (o, &x) in out_row.iter_mut().zip(in_row.iter()) {
+                                let e = fast_exp(x - max_val);
+                                *o = e;
+                                sum += e;
+                            }
+                            let inv_sum = 1.0 / sum;
+                            for o in out_row.iter_mut() {
+                                *o *= inv_sum;
+                            }
+                        });
                 }
-            } else if c > 0 {
-                out.par_chunks_exact_mut(c)
-                    .zip(d.par_chunks_exact(c))
-                    .for_each(|(out_row, in_row)| {
-                        let max_val = in_row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                        let mut sum = 0.0;
-                        for (o, &x) in out_row.iter_mut().zip(in_row.iter()) {
-                            let e = fast_exp(x - max_val);
-                            *o = e;
-                            sum += e;
-                        }
-                        let inv_sum = 1.0 / sum;
-                        for o in out_row.iter_mut() {
-                            *o *= inv_sum;
-                        }
-                    });
-            }
-        });
+            });
+        }
 
         let res = Self::from_flat(out, self.shape.clone());
         if self.is_f32() { res.to_f32().unwrap() } else { res }

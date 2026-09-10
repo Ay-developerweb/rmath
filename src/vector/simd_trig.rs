@@ -452,3 +452,210 @@ pub fn sigmoid_batch(src: &[f64], dst: &mut [f64]) {
         }
     }
 }
+
+// ============================================================
+// SIMD softmax: fused max→exp→sum→normalize
+// ============================================================
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn softmax_avx2_f64(src: &[f64], dst: &mut [f64]) {
+    let n = src.len();
+    // Pass 1: find max
+    let mut max_vec = _mm256_set1_pd(f64::NEG_INFINITY);
+    let mut i = 0;
+    while i + 4 <= n {
+        let v = _mm256_loadu_pd(src.as_ptr().add(i));
+        max_vec = _mm256_max_pd(max_vec, v);
+        i += 4;
+    }
+    let mut max_val = {
+        let hi = _mm256_extractf128_pd(max_vec, 1);
+        let lo = _mm256_castpd256_pd128(max_vec);
+        let h = _mm_add_pd(hi, lo);
+        let h2 = _mm_add_pd(h, _mm_unpackhi_pd(h, h));
+        _mm_cvtsd_f64(h2)
+    };
+    while i < n {
+        if src[i] > max_val { max_val = src[i]; }
+        i += 1;
+    }
+    let max_broadcast = _mm256_set1_pd(max_val);
+
+    // Pass 2: exp(x - max) and accumulate sum
+    let mut sum_vec = _mm256_setzero_pd();
+    i = 0;
+    while i + 4 <= n {
+        let v = _mm256_loadu_pd(src.as_ptr().add(i));
+        let shifted = _mm256_sub_pd(v, max_broadcast);
+        let clamped = _mm256_max_pd(_mm256_min_pd(shifted, _mm256_set1_pd(709.78)), _mm256_set1_pd(-708.39));
+        let e = exp_avx4(clamped);
+        _mm256_storeu_pd(dst.as_mut_ptr().add(i), e);
+        sum_vec = _mm256_add_pd(sum_vec, e);
+        i += 4;
+    }
+    let mut sum = {
+        let hi = _mm256_extractf128_pd(sum_vec, 1);
+        let lo = _mm256_castpd256_pd128(sum_vec);
+        let h = _mm_add_pd(hi, lo);
+        let h2 = _mm_add_pd(h, _mm_unpackhi_pd(h, h));
+        _mm_cvtsd_f64(h2)
+    };
+    while i < n {
+        let e = fast_exp_scalar(src[i] - max_val);
+        dst[i] = e;
+        sum += e;
+        i += 1;
+    }
+
+    // Pass 3: normalize
+    let inv_sum = _mm256_set1_pd(1.0 / sum);
+    i = 0;
+    while i + 4 <= n {
+        let v = _mm256_loadu_pd(dst.as_ptr().add(i));
+        _mm256_storeu_pd(dst.as_mut_ptr().add(i), _mm256_mul_pd(v, inv_sum));
+        i += 4;
+    }
+    while i < n {
+        *dst.get_unchecked_mut(i) *= 1.0 / sum;
+        i += 1;
+    }
+}
+
+pub fn softmax_batch(src: &[f64], dst: &mut [f64]) {
+    assert_eq!(src.len(), dst.len());
+    let n = src.len();
+    if n < SIMD_THRESHOLD {
+        let max_val = src.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let mut sum = 0.0;
+        for i in 0..n {
+            let e = fast_exp_scalar(src[i] - max_val);
+            dst[i] = e;
+            sum += e;
+        }
+        let inv = 1.0 / sum;
+        for i in 0..n { dst[i] *= inv; }
+        return;
+    }
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        unsafe { softmax_avx2_f64(src, dst) };
+    } else {
+        let max_val = src.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let mut sum = 0.0;
+        for i in 0..n {
+            let e = fast_exp_scalar(src[i] - max_val);
+            dst[i] = e;
+            sum += e;
+        }
+        let inv = 1.0 / sum;
+        for i in 0..n { dst[i] *= inv; }
+    }
+}
+
+// ============================================================
+// SIMD log: polynomial approximation of ln(x)
+// ============================================================
+
+const LN2: f64 = std::f64::consts::LN_2;
+
+#[inline(always)]
+fn fast_log_scalar(x: f64) -> f64 {
+    if x <= 0.0 { return f64::NAN; }
+    if x.is_infinite() { return f64::INFINITY; }
+    if x.is_nan() { return f64::NAN; }
+
+    // Extract exponent and mantissa
+    let bits = x.to_bits();
+    let exp_raw = ((bits >> 52) & 0x7FF) as i64;
+    let mantissa = f64::from_bits((bits & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000);
+    let exp = exp_raw - 1023;
+
+    // Reduce to [1,2): log(x) = exp*ln2 + log(mantissa)
+    // Use Cody-Waite style: log(m) ≈ (m-1) - (m-1)^2/2 + ... for m near 1
+    // Better: use log1p for accuracy
+    let f = mantissa - 1.0;
+
+    // Polynomial: log(1+f) ≈ f - f^2/2 + f^3/3 - f^4/4 + f^5/5 - f^6/6
+    let p = f * (1.0 - f * (0.5 - f * (1.0/3.0 - f * (0.25 - f * (0.2 - f * (1.0/6.0))))));
+
+    (exp as f64) * LN2 + p
+}
+
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+unsafe fn log_avx4(x: __m256d) -> __m256d {
+    let bits = _mm256_castpd_si256(x);
+
+    let exp_raw = _mm256_srli_epi64::<52>(bits);
+    // Extract low 32 bits of each i64 (exponent fits in 11 bits)
+    let lo = _mm256_castsi256_si128(exp_raw);
+    let hi = _mm256_extracti128_si256::<1>(exp_raw);
+    // Shuffle: pick the low 32 bits of each i64
+    let lo32_lo = _mm_shuffle_epi32::<0x88>(lo);  // dup low 32 of each i64
+    let lo32_hi = _mm_shuffle_epi32::<0x88>(hi);
+    let exp32 = _mm_unpacklo_epi32(lo32_lo, lo32_hi);  // 4x i32
+    let exp_i32 = _mm_sub_epi32(exp32, _mm_set1_epi32(1023));
+    let exp_f64 = _mm256_cvtepi32_pd(exp_i32);
+
+    // Extract mantissa: mask to [0, 0x000FFFFFFFFFFFFF], OR with 0x3FF0000000000000
+    let mantissa_mask = _mm256_set1_epi64x(0x000F_FFFF_FFFF_FFFFu64 as i64);
+    let one_bits = _mm256_set1_epi64x(0x3FF0_0000_0000_0000u64 as i64);
+    let mantissa_bits = _mm256_or_si256(_mm256_and_si256(bits, mantissa_mask), one_bits);
+    let mantissa = _mm256_castsi256_pd(mantissa_bits);
+
+    // f = mantissa - 1
+    let f = _mm256_sub_pd(mantissa, _mm256_set1_pd(1.0));
+
+    // Rational minimax: log(1+f) ≈ 2f/(2+f + f^2*p) using FMA
+    // Or polynomial: f - f^2/2 + f^3/3 - f^4/4 + f^5/5
+    let f2 = _mm256_mul_pd(f, f);
+    let t1 = _mm256_mul_pd(f2, _mm256_set1_pd(-0.5));
+    let p1 = _mm256_add_pd(f, t1);
+
+    let f3 = _mm256_mul_pd(f2, f);
+    let t2 = _mm256_mul_pd(f3, _mm256_set1_pd(1.0/3.0));
+    let p2 = _mm256_add_pd(p1, t2);
+
+    let f4 = _mm256_mul_pd(f2, f2);
+    let t3 = _mm256_mul_pd(f4, _mm256_set1_pd(-0.25));
+    let p3 = _mm256_add_pd(p2, t3);
+
+    let f5 = _mm256_mul_pd(f4, f);
+    let t4 = _mm256_mul_pd(f5, _mm256_set1_pd(0.2));
+    let p = _mm256_add_pd(p3, t4);
+
+    _mm256_fmadd_pd(exp_f64, _mm256_set1_pd(LN2), p)
+}
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn log_avx2_batch(src: &[f64], dst: &mut [f64]) {
+    let n = src.len();
+    let mut i = 0;
+    while i + 4 <= n {
+        let x = _mm256_loadu_pd(src.as_ptr().add(i));
+        let y = log_avx4(x);
+        _mm256_storeu_pd(dst.as_mut_ptr().add(i), y);
+        i += 4;
+    }
+    while i < n {
+        *dst.get_unchecked_mut(i) = fast_log_scalar(*src.get_unchecked(i));
+        i += 1;
+    }
+}
+
+pub fn log_batch(src: &[f64], dst: &mut [f64]) {
+    assert_eq!(src.len(), dst.len());
+    let n = src.len();
+    if n < SIMD_THRESHOLD {
+        for i in 0..n {
+            dst[i] = fast_log_scalar(src[i]);
+        }
+        return;
+    }
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        unsafe { log_avx2_batch(src, dst) };
+    } else {
+        for i in 0..n {
+            dst[i] = fast_log_scalar(src[i]);
+        }
+    }
+}
