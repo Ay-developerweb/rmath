@@ -51,6 +51,8 @@ pub enum OpType {
     Swish,
     Softmax,
     LogSoftmax,
+    Sin,
+    Cos,
     MseLoss,
     MaeLoss,
     HuberLoss(f64),
@@ -143,6 +145,26 @@ impl Tensor {
     pub fn zero_grad(&self) {
         let mut g = self.grad.lock().unwrap();
         *g = None;
+    }
+
+    /// Detach from computation graph (no gradient tracking)
+    pub fn detach(&self) -> Self {
+        Tensor {
+            data_ptr: Arc::new(RwLock::new(self.data_ptr.read().unwrap().clone())),
+            grad: Arc::new(Mutex::new(None)),
+            requires_grad: false,
+            node: None,
+        }
+    }
+
+    /// Deep clone of tensor data and graph
+    pub fn clone_tensor(&self) -> Self {
+        Tensor {
+            data_ptr: Arc::new(RwLock::new(self.data_ptr.read().unwrap().clone())),
+            grad: Arc::new(Mutex::new(self.grad.lock().unwrap().clone())),
+            requires_grad: self.requires_grad,
+            node: self.node.as_ref().map(|n| Arc::new(GraphNode { op: n.op.clone(), inputs: n.inputs.clone() })),
+        }
     }
 
     /// Set requires_grad in place (Torch alias)
@@ -496,6 +518,28 @@ impl Tensor {
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Tanh, inputs: vec![self.clone()] }));
+        }
+        res
+    }
+
+    /// Element-wise sine with autograd support.
+    pub fn sin(&self) -> Self {
+        let res_data = self.data_ptr.read().unwrap().sin();
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::Sin, inputs: vec![self.clone()] }));
+        }
+        res
+    }
+
+    /// Element-wise cosine with autograd support.
+    pub fn cos(&self) -> Self {
+        let res_data = self.data_ptr.read().unwrap().cos();
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::Cos, inputs: vec![self.clone()] }));
         }
         res
     }
@@ -1044,6 +1088,27 @@ impl Tensor {
                     drop(d);
                     let deriv = tanh_x.map_elements(|t| 1.0 - t * t);
                     let ig = grad.mul_array_elementwise(&deriv).unwrap();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::Sin => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let cos_x = d.cos();
+                    drop(d);
+                    let ig = grad.mul_array_elementwise(&cos_x).unwrap();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::Cos => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let d = input.data_ptr.read().unwrap();
+                    let sin_x = d.sin();
+                    drop(d);
+                    let neg_sin = sin_x.map_elements(|x| -x);
+                    let ig = grad.mul_array_elementwise(&neg_sin).unwrap();
                     input.accumulate_grad(&ig);
                 }
             }

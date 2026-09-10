@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 use super::core::Array;
+use super::autograd::Tensor;
 use crate::vector::kernels::fast_exp;
 use crate::vector::Vector;
 use rayon::prelude::*;
@@ -725,26 +726,83 @@ impl Array {
 // ── Functional API ───────────────────────────────────────────────────────────
 
 #[pyfunction]
-pub fn relu(a: &Array) -> Array { a.relu() }
+pub fn relu(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    let py = a.py();
+    if let Ok(arr) = a.extract::<PyRef<Array>>() {
+        Ok(arr.relu().into_pyobject(py)?.into_any().unbind())
+    } else if let Ok(tensor) = a.extract::<PyRef<Tensor>>() {
+        Ok(tensor.relu().into_pyobject(py)?.into_any().unbind())
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+    }
+}
 
 #[pyfunction]
-pub fn sigmoid(a: &Array) -> Array { a.sigmoid() }
+pub fn sigmoid(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    let py = a.py();
+    if let Ok(arr) = a.extract::<PyRef<Array>>() {
+        Ok(arr.sigmoid().into_pyobject(py)?.into_any().unbind())
+    } else if let Ok(tensor) = a.extract::<PyRef<Tensor>>() {
+        Ok(tensor.sigmoid().into_pyobject(py)?.into_any().unbind())
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+    }
+}
 
 #[pyfunction]
 #[pyo3(signature = (a, alpha=0.01))]
-pub fn leaky_relu(a: &Array, alpha: f64) -> Array { a.leaky_relu(alpha) }
+pub fn leaky_relu(a: &Bound<'_, PyAny>, alpha: f64) -> PyResult<PyObject> {
+    let py = a.py();
+    if let Ok(arr) = a.extract::<PyRef<Array>>() {
+        Ok(arr.leaky_relu(alpha).into_pyobject(py)?.into_any().unbind())
+    } else if let Ok(tensor) = a.extract::<PyRef<Tensor>>() {
+        Ok(tensor.leaky_relu(alpha).into_pyobject(py)?.into_any().unbind())
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+    }
+}
 
 #[pyfunction]
-pub fn gelu(a: &Array) -> Array { a.gelu() }
+pub fn gelu(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    let py = a.py();
+    if let Ok(arr) = a.extract::<PyRef<Array>>() {
+        Ok(arr.gelu().into_pyobject(py)?.into_any().unbind())
+    } else if let Ok(tensor) = a.extract::<PyRef<Tensor>>() {
+        Ok(tensor.gelu().into_pyobject(py)?.into_any().unbind())
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+    }
+}
 
 #[pyfunction]
-pub fn softmax(a: &Array) -> Array { a.softmax() }
+pub fn softmax(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+    let py = a.py();
+    if let Ok(arr) = a.extract::<PyRef<Array>>() {
+        Ok(arr.softmax().into_pyobject(py)?.into_any().unbind())
+    } else if let Ok(tensor) = a.extract::<PyRef<Tensor>>() {
+        Ok(tensor.softmax().into_pyobject(py)?.into_any().unbind())
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+    }
+}
 
 #[pyfunction]
-pub fn mse_loss(a: &Array, target: &Array) -> PyResult<f64> { a.mse_loss(target) }
+pub fn mse_loss(a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>) -> PyResult<f64> {
+    if let Ok(arr_a) = a.extract::<PyRef<Array>>() {
+        if let Ok(arr_t) = target.extract::<PyRef<Array>>() {
+            return arr_a.mse_loss(&arr_t);
+        }
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+}
 
 #[pyfunction]
-pub fn cross_entropy_loss(a: &Array, labels: Vec<usize>) -> PyResult<f64> { a.cross_entropy_loss(labels) }
+pub fn cross_entropy_loss(a: &Bound<'_, PyAny>, labels: Vec<usize>) -> PyResult<f64> {
+    if let Ok(arr) = a.extract::<PyRef<Array>>() {
+        return arr.cross_entropy_loss(labels);
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+}
 
 #[pyfunction]
 pub fn batch_norm(a: &Array, mu: &Vector, sigma: &Vector, gamma: &Vector, beta: &Vector) -> PyResult<Array> {

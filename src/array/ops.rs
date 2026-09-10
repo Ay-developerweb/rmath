@@ -470,6 +470,12 @@ impl Array {
             let res = py.allow_threads(move || this.matmul_array(&other_arr))?;
             return Ok(res.into_pyobject(py)?.into_any());
         }
+        if let Ok(tensor) = rhs.extract::<PyRef<super::autograd::Tensor>>() {
+            let other_arr = tensor.data();
+            let this = self.clone();
+            let res = py.allow_threads(move || this.matmul_array(&other_arr))?;
+            return Ok(res.into_pyobject(py)?.into_any());
+        }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             if self.ncols() != v.len_internal() {
                 return Err(pyo3::exceptions::PyValueError::new_err(
