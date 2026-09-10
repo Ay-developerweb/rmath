@@ -557,10 +557,28 @@ impl Array {
     ///     >>> a.sin()
     ///     Array([0.0000, 1.0000])
     pub fn sin(&self) -> Self {
-        self.map_elements(crate::vector::kernels::fast_sin)
+        if !self.is_f32() && self.is_contiguous() {
+            let n = self.len();
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            let src = self.data();
+            crate::vector::simd_trig::sin_batch(src, &mut out);
+            Self::from_flat(out, self.shape.clone())
+        } else {
+            self.map_elements(crate::vector::kernels::fast_sin)
+        }
     }
     pub fn cos(&self) -> Self {
-        self.map_elements(crate::vector::kernels::fast_cos)
+        if !self.is_f32() && self.is_contiguous() {
+            let n = self.len();
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            let src = self.data();
+            crate::vector::simd_trig::cos_batch(src, &mut out);
+            Self::from_flat(out, self.shape.clone())
+        } else {
+            self.map_elements(crate::vector::kernels::fast_cos)
+        }
     }
     pub fn tan(&self) -> Self {
         self.map_elements(|x| x.tan())

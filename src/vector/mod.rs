@@ -4,6 +4,7 @@ pub mod complex;
 pub mod kernels;
 pub mod vector32;
 pub mod vector_int;
+pub mod simd_trig;
 
 pub use core::{Vector, VectorIter};
 pub use vector32::Vector32;
