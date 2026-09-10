@@ -528,7 +528,16 @@ impl Array {
     ///     >>> a.exp()
     ///     Array([1.0000, 2.7183])
     pub fn exp(&self) -> Self {
-        self.map_elements(crate::vector::kernels::fast_exp)
+        if !self.is_f32() && self.is_contiguous() {
+            let n = self.len();
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            let src = self.data();
+            crate::vector::simd_trig::exp_batch(src, &mut out);
+            Self::from_flat(out, self.shape.clone())
+        } else {
+            self.map_elements(crate::vector::kernels::fast_exp)
+        }
     }
     pub fn exp2(&self) -> Self {
         self.map_elements(|x| x.exp2())

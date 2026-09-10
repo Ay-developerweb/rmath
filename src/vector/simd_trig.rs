@@ -222,3 +222,106 @@ pub fn cos_batch(src: &[f64], dst: &mut [f64]) {
         }
     }
 }
+
+// ============================================================
+// AVX2 exp
+// ============================================================
+
+const LOG2E: f64 = std::f64::consts::LOG2_E;
+const LN2_HI: f64 = 0.69314718036912381649017333984375;
+const LN2_LO: f64 = 1.90821492927058770002e-10;
+
+const EXP_C2: f64 = 0.5;
+const EXP_C3: f64 = 1.66666666666666657415e-01;
+const EXP_C4: f64 = 4.16666666666666643537e-02;
+const EXP_C5: f64 = 8.33333333333333321768e-03;
+const EXP_C6: f64 = 1.38888888888888894697e-03;
+const EXP_C7: f64 = 1.98412698412698412534e-04;
+const EXP_C8: f64 = 2.48015873015873015705e-05;
+const EXP_C9: f64 = 2.75573192239858906526e-06;
+const EXP_C10: f64 = 2.75573192239858906526e-07;
+
+#[inline(always)]
+fn fast_exp_scalar(x: f64) -> f64 {
+    if x.is_nan() { return f64::NAN; }
+    if x > 709.782712893384 { return f64::INFINITY; }
+    if x < -708.3964185322641 { return 0.0; }
+    let k_f = (x * LOG2E).round();
+    let k = k_f as i64;
+    let r = (x - k_f * LN2_HI) - k_f * LN2_LO;
+    let p = r.mul_add(r.mul_add(r.mul_add(r.mul_add(r.mul_add(r.mul_add(r.mul_add(r.mul_add(EXP_C10, EXP_C9), EXP_C8), EXP_C7), EXP_C6), EXP_C5), EXP_C4), EXP_C3), EXP_C2);
+    let poly = 1.0 + r * (1.0 + r * p);
+    let scale = f64::from_bits(((k + 1023) as u64) << 52);
+    scale * poly
+}
+
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+unsafe fn exp_avx4(x: __m256d) -> __m256d {
+    // Range reduction: k = round(x * LOG2E), r = x - k*LN2
+    let k_f = _mm256_round_pd::<{ _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC }>(
+        _mm256_mul_pd(x, _mm256_set1_pd(LOG2E)),
+    );
+    let r1 = _mm256_fnmadd_pd(k_f, _mm256_set1_pd(LN2_HI), x);
+    let r = _mm256_fnmadd_pd(k_f, _mm256_set1_pd(LN2_LO), r1);
+
+    // 10th order polynomial: 1 + r*(1 + r*p)
+    let r2 = _mm256_mul_pd(r, r);
+    let mut p = _mm256_fmadd_pd(r2, _mm256_set1_pd(EXP_C10), _mm256_set1_pd(EXP_C9));
+    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C8));
+    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C7));
+    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C6));
+    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C5));
+    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C4));
+    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C3));
+    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C2));
+    // poly = 1 + r*(1 + r*p) = 1 + r + r*r*p
+    let r2p = _mm256_mul_pd(r2, p);
+    let one_plus_r = _mm256_add_pd(_mm256_set1_pd(1.0), r);
+    let poly = _mm256_add_pd(_mm256_set1_pd(1.0), _mm256_fmadd_pd(r, _mm256_add_pd(one_plus_r, r2p), _mm256_setzero_pd()));
+
+    // Scale by 2^k via bit manipulation
+    let k_i32 = _mm256_cvtpd_epi32(k_f);
+    let biased = _mm_add_epi32(k_i32, _mm_set1_epi32(1023));
+    let biased_i64 = _mm256_cvtepi32_epi64(biased);
+    let exp_bits = _mm256_slli_epi64(biased_i64, 52);
+    let two_k = _mm256_castsi256_pd(exp_bits);
+
+    _mm256_mul_pd(poly, two_k)
+}
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn exp_avx2_batch(src: &[f64], dst: &mut [f64]) {
+    let n = src.len();
+    let mut i = 0;
+    while i + 4 <= n {
+        let x = _mm256_loadu_pd(src.as_ptr().add(i));
+        // Clamp for overflow/underflow
+        let clamped = _mm256_max_pd(_mm256_min_pd(x, _mm256_set1_pd(709.78)), _mm256_set1_pd(-708.39));
+        let y = exp_avx4(clamped);
+        _mm256_storeu_pd(dst.as_mut_ptr().add(i), y);
+        i += 4;
+    }
+    while i < n {
+        *dst.get_unchecked_mut(i) = fast_exp_scalar(*src.get_unchecked(i));
+        i += 1;
+    }
+}
+
+pub fn exp_batch(src: &[f64], dst: &mut [f64]) {
+    assert_eq!(src.len(), dst.len());
+    let n = src.len();
+    if n < SIMD_THRESHOLD {
+        for i in 0..n {
+            dst[i] = fast_exp_scalar(src[i]);
+        }
+        return;
+    }
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        unsafe { exp_avx2_batch(src, dst) };
+    } else {
+        for i in 0..n {
+            dst[i] = fast_exp_scalar(src[i]);
+        }
+    }
+}
