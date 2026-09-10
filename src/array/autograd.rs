@@ -437,6 +437,13 @@ impl Tensor {
         res
     }
 
+    pub fn __pow__<'py>(&self, other: &Bound<'py, PyAny>, _modulo: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let arr = self.data_ptr.read().unwrap();
+        let result = arr.__pow__(other, _modulo)?;
+        let requires_grad = self.requires_grad;
+        Ok(Tensor::from_array(result, requires_grad))
+    }
+
 
     // ── Activation / Math Ops (with autograd) ────────────────────────────
 

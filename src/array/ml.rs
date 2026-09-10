@@ -731,6 +731,7 @@ pub fn relu(a: &Array) -> Array { a.relu() }
 pub fn sigmoid(a: &Array) -> Array { a.sigmoid() }
 
 #[pyfunction]
+#[pyo3(signature = (a, alpha=0.01))]
 pub fn leaky_relu(a: &Array, alpha: f64) -> Array { a.leaky_relu(alpha) }
 
 #[pyfunction]
@@ -751,6 +752,7 @@ pub fn batch_norm(a: &Array, mu: &Vector, sigma: &Vector, gamma: &Vector, beta: 
 }
 
 #[pyfunction]
+#[pyo3(signature = (a, eps=1e-5))]
 pub fn layer_norm(a: &Array, eps: f64) -> Array { a.layer_norm(eps) }
 
 #[pyfunction]
