@@ -154,7 +154,16 @@ impl Array {
     ///     >>> a.sigmoid()
     ///     Array([0.2689, 0.5000, 0.7311])
     pub fn sigmoid(&self) -> Self {
-        self.map_elements(|x| 1.0 / (1.0 + fast_exp(-x)))
+        if !self.is_f32() && self.is_contiguous() {
+            let n = self.len();
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            let src = self.data();
+            crate::vector::simd_trig::sigmoid_batch(&src, &mut out);
+            Self::from_flat(out, self.shape.clone())
+        } else {
+            self.map_elements(|x| 1.0 / (1.0 + fast_exp(-x)))
+        }
     }
 
     /// Derivative of the Sigmoid function.
@@ -423,6 +432,11 @@ impl Array {
     pub fn mse_loss(&self, target: &Array) -> PyResult<f64> {
         if self.shape != target.shape {
             return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
+        }
+        if !self.is_f32() && self.is_contiguous() && target.is_contiguous() {
+            let s_d = self.data();
+            let t_d = target.data();
+            return Ok(crate::vector::simd_trig::mse_loss_batch(&s_d, &t_d));
         }
         let n = self.len() as f64;
         let loss = self.with_slice_f64(|s_d| {

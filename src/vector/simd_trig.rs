@@ -68,8 +68,13 @@ fn fast_cos_scalar(x: f64) -> f64 {
     let ps = poly_sin_scalar(r);
     let pc = poly_cos_scalar(r);
     let quad = ((q % 4) + 4) % 4;
-    let selected = if (quad & 1) == 0 { pc } else { ps };
-    if (quad & 2) != 0 { -selected } else { selected }
+    match quad {
+        0 => pc,
+        1 => -ps,
+        2 => -pc,
+        3 => ps,
+        _ => unreachable!(),
+    }
 }
 
 // AVX2 core: 4 doubles per call, fully branchless
@@ -141,13 +146,32 @@ unsafe fn fast_sin_avx4(x: __m256d) -> __m256d {
     _mm256_blendv_pd(selected, negated, sign_mask)
 }
 
+/// Cos sign mask: negate on quad=1 or quad=2 (XOR of bit0 and bit1)
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+unsafe fn cos_quadrant_masks(q_i32: __m128i) -> (__m256d, __m256d) {
+    let quad = _mm_and_si128(q_i32, _mm_set1_epi32(3));
+    let zero = _mm_setzero_si128();
+    let bit0 = _mm_and_si128(quad, _mm_set1_epi32(1));
+    let swap_mask_32 = _mm_cmpgt_epi32(bit0, zero);
+    let bit1 = _mm_and_si128(quad, _mm_set1_epi32(2));
+    let xor_32 = _mm_xor_si128(bit0, bit1);
+    let sign_mask_32 = _mm_cmpgt_epi32(xor_32, zero);
+    let swap_mask_64 = _mm256_cvtepi32_epi64(swap_mask_32);
+    let sign_mask_64 = _mm256_cvtepi32_epi64(sign_mask_32);
+    (
+        _mm256_castsi256_pd(swap_mask_64),
+        _mm256_castsi256_pd(sign_mask_64),
+    )
+}
+
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn fast_cos_avx4(x: __m256d) -> __m256d {
     let (r, q_i32) = range_reduce_avx(x);
     let ps = poly_sin_avx(r);
     let pc = poly_cos_avx(r);
-    let (swap_mask, sign_mask) = quadrant_masks(q_i32);
+    let (swap_mask, sign_mask) = cos_quadrant_masks(q_i32);
     let selected = _mm256_blendv_pd(pc, ps, swap_mask);
     let negated = _mm256_sub_pd(_mm256_setzero_pd(), selected);
     _mm256_blendv_pd(selected, negated, sign_mask)
@@ -322,6 +346,109 @@ pub fn exp_batch(src: &[f64], dst: &mut [f64]) {
     } else {
         for i in 0..n {
             dst[i] = fast_exp_scalar(src[i]);
+        }
+    }
+}
+
+// ============================================================
+// SIMD mse_loss: fused single-pass
+// ============================================================
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn mse_loss_avx2(pred: &[f64], target: &[f64]) -> f64 {
+    let n = pred.len();
+    let mut sum = _mm256_setzero_pd();
+    let mut i = 0;
+    while i + 4 <= n {
+        let p = _mm256_loadu_pd(pred.as_ptr().add(i));
+        let t = _mm256_loadu_pd(target.as_ptr().add(i));
+        let diff = _mm256_sub_pd(p, t);
+        let sq = _mm256_mul_pd(diff, diff);
+        sum = _mm256_add_pd(sum, sq);
+        i += 4;
+    }
+    // Horizontal sum
+    let hi = _mm256_extractf128_pd(sum, 1);
+    let lo = _mm256_castpd256_pd128(sum);
+    let h = _mm_add_pd(hi, lo);
+    let h2 = _mm_add_pd(h, _mm_unpackhi_pd(h, h));
+    let mut result = _mm_cvtsd_f64(h2);
+    // Tail
+    while i < n {
+        let diff = pred[i] - target[i];
+        result += diff * diff;
+        i += 1;
+    }
+    result / n as f64
+}
+
+pub fn mse_loss_batch(pred: &[f64], target: &[f64]) -> f64 {
+    assert_eq!(pred.len(), target.len());
+    let n = pred.len();
+    if n < SIMD_THRESHOLD {
+        let mut sum = 0.0;
+        for i in 0..n {
+            let diff = pred[i] - target[i];
+            sum += diff * diff;
+        }
+        return sum / n as f64;
+    }
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        unsafe { mse_loss_avx2(pred, target) }
+    } else {
+        let mut sum = 0.0;
+        for i in 0..n {
+            let diff = pred[i] - target[i];
+            sum += diff * diff;
+        }
+        sum / n as f64
+    }
+}
+
+// ============================================================
+// SIMD sigmoid: 1/(1+exp(-x)), uses exp_avx4
+// ============================================================
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn sigmoid_avx4(x: __m256d) -> __m256d {
+    let neg_x = _mm256_sub_pd(_mm256_setzero_pd(), x);
+    let clamped = _mm256_max_pd(_mm256_min_pd(neg_x, _mm256_set1_pd(709.78)), _mm256_set1_pd(-708.39));
+    let e = exp_avx4(clamped);
+    let one = _mm256_set1_pd(1.0);
+    let denom = _mm256_add_pd(one, e);
+    _mm256_div_pd(one, denom)
+}
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn sigmoid_avx2_batch(src: &[f64], dst: &mut [f64]) {
+    let n = src.len();
+    let mut i = 0;
+    while i + 4 <= n {
+        let x = _mm256_loadu_pd(src.as_ptr().add(i));
+        let y = sigmoid_avx4(x);
+        _mm256_storeu_pd(dst.as_mut_ptr().add(i), y);
+        i += 4;
+    }
+    while i < n {
+        *dst.get_unchecked_mut(i) = 1.0 / (1.0 + fast_exp_scalar(-*src.get_unchecked(i)));
+        i += 1;
+    }
+}
+
+pub fn sigmoid_batch(src: &[f64], dst: &mut [f64]) {
+    assert_eq!(src.len(), dst.len());
+    let n = src.len();
+    if n < SIMD_THRESHOLD {
+        for i in 0..n {
+            dst[i] = 1.0 / (1.0 + fast_exp_scalar(-src[i]));
+        }
+        return;
+    }
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        unsafe { sigmoid_avx2_batch(src, dst) };
+    } else {
+        for i in 0..n {
+            dst[i] = 1.0 / (1.0 + fast_exp_scalar(-src[i]));
         }
     }
 }

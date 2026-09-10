@@ -4063,7 +4063,7 @@ impl Vector {
         let n = self.len_internal();
         self.with_slice(|s| {
             let mut out = vec![0.0_f64; n];
-            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_sin);
+            super::simd_trig::sin_batch(s, &mut out);
             Vector::new(out)
         })
     }
@@ -4072,7 +4072,7 @@ impl Vector {
         let n = self.len_internal();
         self.with_slice(|s| {
             let mut out = vec![0.0_f64; n];
-            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_cos);
+            super::simd_trig::cos_batch(s, &mut out);
             Vector::new(out)
         })
     }
