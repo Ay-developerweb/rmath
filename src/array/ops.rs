@@ -1157,34 +1157,30 @@ impl Array {
         let contig = self.to_contiguous();
         let out: Vec<f64> = if contig.is_f32() {
             let d = contig.data_f32();
-            (0..c)
-                .into_par_iter()
-                .map(|j| {
-                    let mut m = f64::NEG_INFINITY;
-                    let mut i = 0;
-                    while i < r {
-                        let v = d[i * c + j] as f64;
-                        if v > m { m = v; }
-                        i += 1;
-                    }
-                    m
-                })
-                .collect()
+            let acc: Vec<f64> = (0..c).map(|j| d[j] as f64).collect();
+            let result = (1..r).into_par_iter().fold(|| acc.clone(), |mut acc, i| {
+                let base = i * c;
+                for j in 0..c {
+                    let v = d[base + j] as f64;
+                    if v > acc[j] { acc[j] = v; }
+                }
+                acc
+            }).reduce(|| vec![f64::NEG_INFINITY; c], |a, b| {
+                (0..c).map(|j| if a[j] > b[j] { a[j] } else { b[j] }).collect()
+            });
+            result
         } else {
             let d = contig.data();
-            (0..c)
-                .into_par_iter()
-                .map(|j| {
-                    let mut m = f64::NEG_INFINITY;
-                    let mut i = 0;
-                    while i < r {
-                        let v = d[i * c + j];
-                        if v > m { m = v; }
-                        i += 1;
-                    }
-                    m
-                })
-                .collect()
+            let acc: Vec<f64> = d[..c].to_vec();
+            (1..r).into_par_iter().fold(|| acc.clone(), |mut acc, i| {
+                let base = i * c;
+                for j in 0..c {
+                    if d[base + j] > acc[j] { acc[j] = d[base + j]; }
+                }
+                acc
+            }).reduce(|| vec![f64::NEG_INFINITY; c], |a, b| {
+                (0..c).map(|j| if a[j] > b[j] { a[j] } else { b[j] }).collect()
+            })
         };
         Ok(Vector::new(out))
     }
@@ -1213,34 +1209,29 @@ impl Array {
         let contig = self.to_contiguous();
         let out: Vec<f64> = if contig.is_f32() {
             let d = contig.data_f32();
-            (0..c)
-                .into_par_iter()
-                .map(|j| {
-                    let mut m = f64::INFINITY;
-                    let mut i = 0;
-                    while i < r {
-                        let v = d[i * c + j] as f64;
-                        if v < m { m = v; }
-                        i += 1;
-                    }
-                    m
-                })
-                .collect()
+            let acc: Vec<f64> = (0..c).map(|j| d[j] as f64).collect();
+            (1..r).into_par_iter().fold(|| acc.clone(), |mut acc, i| {
+                let base = i * c;
+                for j in 0..c {
+                    let v = d[base + j] as f64;
+                    if v < acc[j] { acc[j] = v; }
+                }
+                acc
+            }).reduce(|| vec![f64::INFINITY; c], |a, b| {
+                (0..c).map(|j| if a[j] < b[j] { a[j] } else { b[j] }).collect()
+            })
         } else {
             let d = contig.data();
-            (0..c)
-                .into_par_iter()
-                .map(|j| {
-                    let mut m = f64::INFINITY;
-                    let mut i = 0;
-                    while i < r {
-                        let v = d[i * c + j];
-                        if v < m { m = v; }
-                        i += 1;
-                    }
-                    m
-                })
-                .collect()
+            let acc: Vec<f64> = d[..c].to_vec();
+            (1..r).into_par_iter().fold(|| acc.clone(), |mut acc, i| {
+                let base = i * c;
+                for j in 0..c {
+                    if d[base + j] < acc[j] { acc[j] = d[base + j]; }
+                }
+                acc
+            }).reduce(|| vec![f64::INFINITY; c], |a, b| {
+                (0..c).map(|j| if a[j] < b[j] { a[j] } else { b[j] }).collect()
+            })
         };
         Ok(Vector::new(out))
     }
