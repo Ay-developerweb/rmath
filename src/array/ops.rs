@@ -846,7 +846,14 @@ impl Array {
     pub fn sum<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
-            None => Ok(self.sum_all().into_pyobject(py)?.into_any()),
+            None => {
+                let v = self.sum_all();
+                if keepdims {
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                } else {
+                    Ok(v.into_pyobject(py)?.into_any())
+                }
+            }
             Some(0) => {
                 let (r, c) = (self.nrows(), self.ncols());
                 let contig = self.to_contiguous();
@@ -1353,7 +1360,14 @@ impl Array {
     pub fn mean<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
-            None => Ok(self.mean_no_axis().into_pyobject(py)?.into_any()),
+            None => {
+                let v = self.mean_no_axis();
+                if keepdims {
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                } else {
+                    Ok(v.into_pyobject(py)?.into_any())
+                }
+            }
             Some(0) => {
                 let v = self.mean_axis0()?;
                 if keepdims {
@@ -1378,7 +1392,14 @@ impl Array {
     pub fn variance<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
-            None => Ok(self.var_no_axis().into_pyobject(py)?.into_any()),
+            None => {
+                let v = self.var_no_axis();
+                if keepdims {
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                } else {
+                    Ok(v.into_pyobject(py)?.into_any())
+                }
+            }
             Some(0) => {
                 let v = self.var_axis0()?;
                 if keepdims {
@@ -1403,7 +1424,14 @@ impl Array {
     pub fn std_dev<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
-            None => Ok(self.std_no_axis().into_pyobject(py)?.into_any()),
+            None => {
+                let v = self.std_no_axis();
+                if keepdims {
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                } else {
+                    Ok(v.into_pyobject(py)?.into_any())
+                }
+            }
             Some(0) => {
                 let v = self.std_axis0()?;
                 if keepdims {
@@ -1428,7 +1456,14 @@ impl Array {
     pub fn max<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
-            None => Ok(self.max_no_axis().into_pyobject(py)?.into_any()),
+            None => {
+                let v = self.max_no_axis();
+                if keepdims {
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                } else {
+                    Ok(v.into_pyobject(py)?.into_any())
+                }
+            }
             Some(0) => {
                 let v = self.max_axis0()?;
                 if keepdims {
@@ -1453,7 +1488,14 @@ impl Array {
     pub fn min<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
-            None => Ok(self.min_no_axis().into_pyobject(py)?.into_any()),
+            None => {
+                let v = self.min_no_axis();
+                if keepdims {
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                } else {
+                    Ok(v.into_pyobject(py)?.into_any())
+                }
+            }
             Some(0) => {
                 let v = self.min_axis0()?;
                 if keepdims {
@@ -1478,7 +1520,14 @@ impl Array {
     pub fn argmax<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
-            None => Ok(self.argmax_no_axis().into_pyobject(py)?.into_any()),
+            None => {
+                let v = self.argmax_no_axis() as f64;
+                if keepdims {
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                } else {
+                    Ok(v.into_pyobject(py)?.into_any())
+                }
+            }
             Some(0) => {
                 let v = self.argmax_axis0()?;
                 if keepdims {
@@ -1505,7 +1554,14 @@ impl Array {
     pub fn argmin<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
-            None => Ok(self.argmin_no_axis().into_pyobject(py)?.into_any()),
+            None => {
+                let v = self.argmin_no_axis() as f64;
+                if keepdims {
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                } else {
+                    Ok(v.into_pyobject(py)?.into_any())
+                }
+            }
             Some(0) => {
                 let v = self.argmin_axis0()?;
                 if keepdims {
