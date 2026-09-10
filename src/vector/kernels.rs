@@ -86,28 +86,25 @@ fn poly_cos(r: f64) -> f64 {
 }
 
 /// Fast double-precision sine using quadrant range reduction and FMA polynomial evaluation.
+/// Branchless: computes both sin/cos polys, blends via bitmask.
 #[inline(always)]
 pub fn fast_sin(x: f64) -> f64 {
     if !x.is_finite() {
         return x.sin();
     }
-    // Quadrant reduction: q = round(x / (pi/2))
     let q_f = (x * TWO_OVER_PI).round();
     let q = q_f as i64;
-    // Cody-Waite reduction for high accuracy: r = (x - q*PI_2_HI) - q*PI_2_LO
     let r = (x - q_f * PI_2_HI) - q_f * PI_2_LO;
 
+    // Branchless: compute both, blend
+    let ps = poly_sin(r);
+    let pc = poly_cos(r);
     let quad = ((q % 4) + 4) % 4;
-    match quad {
-        0 => poly_sin(r),
-        1 => poly_cos(r),
-        2 => -poly_sin(r),
-        3 => -poly_cos(r),
-        _ => unreachable!(),
-    }
+    let selected = if (quad & 1) == 0 { ps } else { pc };
+    if (quad & 2) != 0 { -selected } else { selected }
 }
 
-/// Fast double-precision cosine: cos(x) = sin(x + pi/2)
+/// Fast double-precision cosine: branchless blend of sin/cos polys.
 #[inline(always)]
 pub fn fast_cos(x: f64) -> f64 {
     if !x.is_finite() {
@@ -117,14 +114,11 @@ pub fn fast_cos(x: f64) -> f64 {
     let q = q_f as i64;
     let r = (x - q_f * PI_2_HI) - q_f * PI_2_LO;
 
+    let ps = poly_sin(r);
+    let pc = poly_cos(r);
     let quad = ((q % 4) + 4) % 4;
-    match quad {
-        0 => poly_cos(r),
-        1 => -poly_sin(r),
-        2 => -poly_cos(r),
-        3 => poly_sin(r),
-        _ => unreachable!(),
-    }
+    let selected = if (quad & 1) == 0 { pc } else { ps };
+    if (quad & 2) != 0 { -selected } else { selected }
 }
 
 /// Fast double-precision exponential using Cody-Waite range reduction and 11-term FMA polynomial.
@@ -365,13 +359,10 @@ pub fn fast_sin_f32(x: f32) -> f32 {
     let q = k as i64;
     let r = (x - k * PI_2_HI_F32) - k * PI_2_LO_F32;
     let quad = ((q % 4) + 4) % 4;
-    match quad {
-        0 => poly_sin_f32(r),
-        1 => poly_cos_f32(r),
-        2 => -poly_sin_f32(r),
-        3 => -poly_cos_f32(r),
-        _ => unreachable!(),
-    }
+    let ps = poly_sin_f32(r);
+    let pc = poly_cos_f32(r);
+    let selected = if (quad & 1) == 0 { ps } else { pc };
+    if (quad & 2) != 0 { -selected } else { selected }
 }
 
 #[inline(always)]
@@ -383,13 +374,10 @@ pub fn fast_cos_f32(x: f32) -> f32 {
     let q = k as i64;
     let r = (x - k * PI_2_HI_F32) - k * PI_2_LO_F32;
     let quad = ((q % 4) + 4) % 4;
-    match quad {
-        0 => poly_cos_f32(r),
-        1 => -poly_sin_f32(r),
-        2 => -poly_cos_f32(r),
-        3 => poly_sin_f32(r),
-        _ => unreachable!(),
-    }
+    let ps = poly_sin_f32(r);
+    let pc = poly_cos_f32(r);
+    let selected = if (quad & 1) == 0 { pc } else { ps };
+    if (quad & 2) != 0 { -selected } else { selected }
 }
 
 #[inline(always)]
