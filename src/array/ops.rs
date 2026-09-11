@@ -1588,6 +1588,11 @@ impl Array {
     }
 
     #[pyo3(signature = (axis=None, keepdims=false))]
+    pub fn std<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
+        self.std_dev(py, axis, keepdims)
+    }
+
+    #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn max<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
@@ -1653,6 +1658,9 @@ impl Array {
 
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn argmax<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
+        if self.len() == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err("argmax: cannot operate on empty array"));
+        }
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
             None => {
@@ -1687,6 +1695,9 @@ impl Array {
 
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn argmin<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
+        if self.len() == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err("argmin: cannot operate on empty array"));
+        }
         let resolved = resolve_axis(axis, self.ndim())?;
         match resolved {
             None => {

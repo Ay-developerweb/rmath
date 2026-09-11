@@ -2936,8 +2936,40 @@ impl Array {
             return s;
         }
 
-        // Fallback for >2D or large arrays:
-        format!("Array(shape={:?}, dtype={})", shape, self.dtype)
+        // 3D+ recursive repr
+        fn fmt_nd(d: &[f64], shape: &[usize], indent: usize, fmt_val: &dyn Fn(f64) -> String) -> String {
+            if shape.len() == 1 {
+                let vals: Vec<String> = d.iter().map(|v| fmt_val(*v)).collect();
+                if d.len() <= 10 {
+                    return format!("[{}]", vals.join(", "));
+                }
+                return format!("[{}, {}, ..., {}, {}]", vals[0], vals[1], vals[d.len()-2], vals[d.len()-1]);
+            }
+            let dim = shape[0];
+            let inner_size: usize = shape[1..].iter().product();
+            let pad = " ".repeat(indent);
+            let mut parts = Vec::new();
+            let limit = if dim > 6 { 3 } else { dim };
+            for i in 0..limit {
+                let sub = &d[i * inner_size..(i + 1) * inner_size];
+                parts.push(format!("{}{}", pad, fmt_nd(sub, &shape[1..], indent + 1, fmt_val)));
+            }
+            if dim > 6 {
+                parts.push(format!("{}...", pad));
+                for i in dim - 3..dim {
+                    let sub = &d[i * inner_size..(i + 1) * inner_size];
+                    parts.push(format!("{}{}", pad, fmt_nd(sub, &shape[1..], indent + 1, fmt_val)));
+                }
+            }
+            let bracket_pad = " ".repeat(indent - 1);
+            format!("[\n{},\n{}]", parts.join(&format!(",\n")), bracket_pad)
+        }
+        let body = fmt_nd(&d, &shape, 1, &fmt_val);
+        if is_f32 {
+            format!("Array({}, dtype=float32)", body)
+        } else {
+            format!("Array({})", body)
+        }
     }
 
     pub fn __len__(&self) -> usize {
