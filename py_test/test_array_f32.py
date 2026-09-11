@@ -100,12 +100,12 @@ class TestConstruction:
 
     def test_2d_f32_shape(self):
         a = make_f32(3, 4)
-        assert a.shape == [3, 4]
+        assert a.shape == (3, 4)
         assert a.dtype == "float32"
 
     def test_3d_f32_shape(self):
         a = make_f32(2, 3, 4)
-        assert a.shape == [2, 3, 4]
+        assert a.shape == (2, 3, 4)
         assert a.dtype == "float32"
 
 
@@ -196,7 +196,7 @@ class TestNumpyInterop:
         np_arr = a.to_numpy()
         a2 = ra.Array.from_numpy(np_arr)
         assert a2.dtype == "float32"
-        assert a2.shape == [2, 3, 4]
+        assert a2.shape == (2, 3, 4)
 
 
 # ── Phase 4: Vector32 → Array handshake ─────────────────────────────────────
@@ -206,7 +206,7 @@ class TestVector32Handshake:
         v = rm.Vector32([1.0, 2.0, 3.0])
         a = ra.Array(v)
         assert a.dtype == "float32"
-        assert a.shape == [3]
+        assert a.shape == (3,)
 
     def test_array_from_vector32_values(self):
         v = rm.Vector32([10.0, 20.0, 30.0])

@@ -1430,8 +1430,12 @@ impl Array {
     // ── Shape / metadata ─────────────────────────────────────────────────
 
     #[getter]
-    pub fn shape(&self) -> Vec<usize> {
-        self.shape.clone()
+    pub fn shape<'py>(&self, py: Python<'py>) -> Bound<'py, PyTuple> {
+        PyTuple::new(py, &self.shape).unwrap()
+    }
+
+    pub fn shape_ref(&self) -> &[usize] {
+        &self.shape
     }
 
     #[getter]
@@ -2839,7 +2843,7 @@ impl Array {
         let d = contig.to_vec_f64();
         let shape = &self.shape;
         let is_f32 = self.is_f32();
-        let dtype_suffix = if is_f32 { ", dtype=float32" } else { "" };
+        let dtype_suffix = if is_f32 { ", dtype=float32" } else { ", dtype=float64" };
 
         // NumPy-style format: adaptive precision with scientific notation
         fn fmt_val(v: f64) -> String {

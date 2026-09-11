@@ -181,8 +181,8 @@ impl Tensor {
     }
 
     #[getter]
-    pub fn shape(&self) -> Vec<usize> {
-        self.data_ptr.read().unwrap().shape.clone()
+    pub fn shape<'py>(&self, py: Python<'py>) -> Bound<'py, pyo3::types::PyTuple> {
+        pyo3::types::PyTuple::new(py, &self.data_ptr.read().unwrap().shape).unwrap()
     }
 
     #[getter]
@@ -473,7 +473,7 @@ impl Tensor {
         let other_arr = if let Ok(a) = other.extract::<PyRef<Array>>() {
             a.clone()
         } else if let Ok(s) = other.extract::<f64>() {
-            Array::from_flat(vec![s; self_data.len()], self_data.shape().clone())
+            Array::from_flat(vec![s; self_data.len()], self_data.shape_ref().to_vec())
         } else {
             return Err(pyo3::exceptions::PyTypeError::new_err("Unsupported type for **"));
         };

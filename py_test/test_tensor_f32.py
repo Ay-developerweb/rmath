@@ -42,7 +42,7 @@ class TestTensorF32:
         v32 = rm.Vector32([1.0, 2.0, 3.0])
         t = ra.Tensor(v32)
         assert t.dtype == "float32"
-        assert t.shape == [3]
+        assert t.shape == (3,)
 
     def test_tensor_mixed_add_vector32(self):
         t = ra.Tensor([1.0, 2.0, 3.0], dtype="float32")

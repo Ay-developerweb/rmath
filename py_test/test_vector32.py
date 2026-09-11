@@ -125,16 +125,16 @@ def test_array_and_tensor_interop():
     # into_array
     v_for_arr = Vector32([10.0, 20.0, 30.0])
     arr_rm = v_for_arr.into_array()
-    assert arr_rm.shape == [3]
+    assert arr_rm.shape == (3,)
     assert np.allclose(arr_rm.to_numpy().flatten(), [10.0, 20.0, 30.0])
     
     # Array.from_numpy
     arr_from_np = rm.Array.from_numpy(arr_np.astype(np.float64))
-    assert arr_from_np.shape == [3]
+    assert arr_from_np.shape == (3,)
     
     # Tensor
     tensor_rm = rm.Tensor(arr_np.tolist())
-    assert tensor_rm.shape == [3]
+    assert tensor_rm.shape == (3,)
 
 def test_type_promotion():
     v32 = Vector32([1.0, 2.0, 3.0])
