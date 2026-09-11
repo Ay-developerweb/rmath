@@ -573,9 +573,7 @@ impl VectorInt {
                 return Ok(a.map_internal(move |x| x / s).into_py(py));
             }
             if let Ok(v) = other.extract::<PyRef<Vector>>() {
-                return Ok(a.zip_map_internal(&v, |x, y| {
-                    if y == 0.0 { f64::NAN } else { x / y }
-                })?.into_py(py));
+                return Ok(a.zip_map_internal(&v, |x, y| x / y)?.into_py(py));
             }
             if let Ok(s) = other.extract::<i64>() {
                 if s == 0 {
@@ -586,15 +584,11 @@ impl VectorInt {
             }
             if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
                 let b = v.to_f64();
-                return Ok(a.zip_map_internal(&b, |x, y| {
-                    if y == 0.0 { f64::NAN } else { x / y }
-                })?.into_py(py));
+                return Ok(a.zip_map_internal(&b, |x, y| x / y)?.into_py(py));
             }
             if let Ok(v) = other.extract::<PyRef<Vector32>>() {
                 let b = v.to_f64();
-                return Ok(a.zip_map_internal(&b, |x, y| {
-                    if y == 0.0 { f64::NAN } else { x / y }
-                })?.into_py(py));
+                return Ok(a.zip_map_internal(&b, |x, y| x / y)?.into_py(py));
             }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for /"))
         })
