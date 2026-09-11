@@ -441,6 +441,85 @@ impl Array {
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for rtruediv"))
     }
 
+    // ── Comparison operators ────────────────────────────────────────────────
+    // Return Array of 0.0/1.0 values for use with boolean indexing and masking.
+
+    pub fn __gt__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
+        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a > b, ">")? { return Ok(r); }
+        self.cmp_scalar_py(rhs, |a, b| a > b, ">")
+    }
+
+    pub fn __lt__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
+        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a < b, "<")? { return Ok(r); }
+        self.cmp_scalar_py(rhs, |a, b| a < b, "<")
+    }
+
+    pub fn __ge__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
+        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a >= b, ">=")? { return Ok(r); }
+        self.cmp_scalar_py(rhs, |a, b| a >= b, ">=")
+    }
+
+    pub fn __le__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
+        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a <= b, "<=")? { return Ok(r); }
+        self.cmp_scalar_py(rhs, |a, b| a <= b, "<=")
+    }
+
+    pub fn __eq__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
+        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a == b, "==")? { return Ok(r); }
+        self.cmp_scalar_py(rhs, |a, b| a == b, "==")
+    }
+
+    pub fn __ne__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
+        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a != b, "!=")? { return Ok(r); }
+        self.cmp_scalar_py(rhs, |a, b| a != b, "!=")
+    }
+
+    // ── Bitwise-like mask ops for boolean chaining ──────────────────────────
+    // Treat 0.0 as false, nonzero as true; return 0.0/1.0.
+
+    pub fn __and__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Ok(other) = rhs.extract::<PyRef<Array>>() {
+            return Ok(self.broadcast_op(&other, |a, b| if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 }, "&")?.into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(s) = rhs.extract::<f64>() {
+            let data: Vec<f64> = self.with_slice_f64(|d| d.iter().map(|&x| if x != 0.0 && s != 0.0 { 1.0 } else { 0.0 }).collect());
+            return Ok(Array::from_flat(data, self.shape.clone()).into_pyobject(py)?.into_any().into());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for &"))
+    }
+
+    pub fn __or__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Ok(other) = rhs.extract::<PyRef<Array>>() {
+            return Ok(self.broadcast_op(&other, |a, b| if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 }, "|")?.into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(s) = rhs.extract::<f64>() {
+            let data: Vec<f64> = self.with_slice_f64(|d| d.iter().map(|&x| if x != 0.0 || s != 0.0 { 1.0 } else { 0.0 }).collect());
+            return Ok(Array::from_flat(data, self.shape.clone()).into_pyobject(py)?.into_any().into());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for |"))
+    }
+
+    pub fn __invert__(&self) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            let data: Vec<f64> = self.with_slice_f64(|d| d.iter().map(|&x| if x == 0.0 { 1.0 } else { 0.0 }).collect());
+            Ok(Array::from_flat(data, self.shape.clone()).into_pyobject(py)?.into_any().into())
+        })
+    }
+
     /// Element-wise power.
     ///
     /// Supports scalar exponents and Array-Array element-wise power.
@@ -2314,6 +2393,54 @@ impl Array {
         };
 
         Ok(Self::from_flat(out_data, res_shape))
+    }
+
+    /// Broadcasting comparison: returns Array of 0.0/1.0 values.
+    pub(crate) fn broadcast_cmp(
+        &self,
+        other: &Array,
+        f: impl Fn(f64, f64) -> bool + Sync + Send + Copy,
+        _op: &str,
+    ) -> PyResult<Self> {
+        self.broadcast_op(other, |a, b| if f(a, b) { 1.0 } else { 0.0 }, _op)
+    }
+
+    /// Scalar comparison helper: rhs is a scalar.
+    pub(crate) fn cmp_scalar_py<'py>(&self, rhs: &Bound<'py, PyAny>, f: fn(f64, f64) -> bool, op: &str) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Ok(s) = rhs.extract::<f64>() {
+            let data: Vec<f64> = self.with_slice_f64(|d| d.iter().map(|&x| if f(x, s) { 1.0 } else { 0.0 }).collect());
+            return Ok(Array::from_flat(data, self.shape.clone()).into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(s) = rhs.extract::<i64>() {
+            let sf = s as f64;
+            let data: Vec<f64> = self.with_slice_f64(|d| d.iter().map(|&x| if f(x, sf) { 1.0 } else { 0.0 }).collect());
+            return Ok(Array::from_flat(data, self.shape.clone()).into_pyobject(py)?.into_any().into());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err(format!("Invalid type for {}", op)))
+    }
+
+    /// Vector/Array comparison helper: rhs is Array, Vector, Vector32, or VectorInt.
+    pub(crate) fn cmp_vec_py<'py>(&self, rhs: &Bound<'py, PyAny>, f: fn(f64, f64) -> bool, op: &str) -> PyResult<Option<PyObject>> {
+        let py = rhs.py();
+        if let Ok(other) = rhs.extract::<PyRef<Array>>() {
+            return Ok(Some(self.broadcast_cmp(&other, f, op)?.into_pyobject(py)?.into_any().into()));
+        }
+        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            let v_arr = Array::from_flat(v.copy_to_vec(), vec![v.len_internal()]);
+            return Ok(Some(self.broadcast_cmp(&v_arr, f, op)?.into_pyobject(py)?.into_any().into()));
+        }
+        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
+            let v_f64 = v32.to_f64();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![v_f64.len_internal()]);
+            return Ok(Some(self.broadcast_cmp(&v_arr, f, op)?.into_pyobject(py)?.into_any().into()));
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
+            let v_f64 = vi.to_f64();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![v_f64.len_internal()]);
+            return Ok(Some(self.broadcast_cmp(&v_arr, f, op)?.into_pyobject(py)?.into_any().into()));
+        }
+        Ok(None)
     }
 
     fn broadcast_vector(
