@@ -451,6 +451,9 @@ impl VectorInt {
 
     pub fn __add__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
             if let Ok(s) = other.extract::<i64>() {
                 return Ok(self.map_internal(move |x| x + s).into_py(py));
             }
@@ -478,6 +481,9 @@ impl VectorInt {
 
     pub fn __sub__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
             if let Ok(s) = other.extract::<i64>() {
                 return Ok(self.map_internal(move |x| x - s).into_py(py));
             }
@@ -525,6 +531,9 @@ impl VectorInt {
 
     pub fn __mul__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
             if let Ok(s) = other.extract::<i64>() {
                 return Ok(self.map_internal(move |x| x * s).into_py(py));
             }
@@ -553,6 +562,9 @@ impl VectorInt {
     /// True division (`/`) always returns float Vector.
     pub fn __truediv__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
             let a = self.to_f64();
             if let Ok(s) = other.extract::<f64>() {
                 if s == 0.0 {

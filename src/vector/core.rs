@@ -2315,34 +2315,36 @@ impl Vector {
     ///
     /// Supports addition with a scalar (float) or another Vector.
     /// Parallelized for large vectors.
-    pub fn __add__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn __add__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Ok(_a) = rhs.extract::<PyRef<super::super::array::core::Array>>() {
+            return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+        }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x + s)));
+            return py.allow_threads(move || Ok(this.map_internal(move |x| x + s))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let other = v.clone();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
             let this = self.clone();
             let other = vi.to_f64();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         Err(pyo3::exceptions::PyTypeError::new_err(
             "Expected float, Vector, Vector32, or VectorInt",
         ))
     }
 
-    pub fn __radd__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
-        // addition is commutative — delegates to __add__ which releases GIL
+    pub fn __radd__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         self.__add__(lhs)
     }
 
@@ -2350,89 +2352,92 @@ impl Vector {
     ///
     /// Supports subtraction of a scalar (float) or another Vector.
     /// Parallelized for large vectors.
-    pub fn __sub__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn __sub__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Ok(_a) = rhs.extract::<PyRef<super::super::array::core::Array>>() {
+            return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+        }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x - s)));
+            return py.allow_threads(move || Ok(this.map_internal(move |x| x - s))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let other = v.clone();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
             let this = self.clone();
             let other = vi.to_f64();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, Vector32, or VectorInt",
-        ))
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
     }
 
-    pub fn __rsub__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn __rsub__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = lhs.py();
+        if let Ok(_a) = lhs.extract::<PyRef<super::super::array::core::Array>>() {
+            return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+        }
         if let Ok(s) = lhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| s - x)));
+            return py.allow_threads(move || Ok(this.map_internal(move |x| s - x))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v) = lhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let other = v.clone();
-            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b));
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = lhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
-            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b));
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(vi) = lhs.extract::<PyRef<super::vector_int::VectorInt>>() {
             let this = self.clone();
             let other = vi.to_f64();
-            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b));
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, Vector32, or VectorInt",
-        ))
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
     }
 
     /// Multiplication operator: self * other.
     ///
     /// Supports multiplication by a scalar (float) or another Vector.
     /// Parallelized for large vectors.
-    pub fn __mul__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn __mul__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Ok(_a) = rhs.extract::<PyRef<super::super::array::core::Array>>() {
+            return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+        }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x * s)));
+            return py.allow_threads(move || Ok(this.map_internal(move |x| x * s))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let other = v.clone();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
             let this = self.clone();
             let other = vi.to_f64();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, Vector32, or VectorInt",
-        ))
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
     }
 
-    pub fn __rmul__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn __rmul__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         self.__mul__(lhs)
     }
 
@@ -2443,62 +2448,61 @@ impl Vector {
     ///
     /// Note: Vector-Vector division follows IEEE-754 semantics (0-divisors
     /// yield inf/nan). Scalar division by 0.0 raises `ZeroDivisionError`.
-    pub fn __truediv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn __truediv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Ok(_a) = rhs.extract::<PyRef<super::super::array::core::Array>>() {
+            return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+        }
         if let Ok(s) = rhs.extract::<f64>() {
             if s == 0.0 {
-                return Err(pyo3::exceptions::PyZeroDivisionError::new_err(
-                    "division by zero",
-                ));
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
             }
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x / s)));
+            return py.allow_threads(move || Ok(this.map_internal(move |x| x / s))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let other = v.clone();
-            // elementwise: 0-divisors produce INFINITY (documented IEEE behaviour)
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
             let this = self.clone();
             let other = vi.to_f64();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b));
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, Vector32, or VectorInt",
-        ))
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
     }
 
-    pub fn __rtruediv__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn __rtruediv__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = lhs.py();
+        if let Ok(_a) = lhs.extract::<PyRef<super::super::array::core::Array>>() {
+            return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+        }
         if let Ok(s) = lhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| s / x)));
+            return py.allow_threads(move || Ok(this.map_internal(move |x| s / x))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v) = lhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let other = v.clone();
-            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b));
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = lhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
-            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b));
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(vi) = lhs.extract::<PyRef<super::vector_int::VectorInt>>() {
             let this = self.clone();
             let other = vi.to_f64();
-            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b));
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, Vector32, or VectorInt",
-        ))
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
     }
 
     pub fn __floordiv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
@@ -2642,7 +2646,7 @@ impl Vector {
     ///     Vector([4.0, 6.0], dtype=float64)
     ///     >>> Vector([1, 2]).add(10)
     ///     Vector([11.0, 12.0], dtype=float64)
-    pub fn add(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn add(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         self.__add__(other)
     }
     /// Element-wise subtraction. Accepts a Vector, Vector32, or scalar.
@@ -2651,7 +2655,13 @@ impl Vector {
     ///     >>> from rmath import Vector
     ///     >>> Vector([5, 7]).sub(Vector([1, 2]))
     ///     Vector([4.0, 5.0], dtype=float64)
-    pub fn sub(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    /// Element-wise subtraction. Accepts a Vector, Vector32, or scalar.
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> Vector([5, 7]).sub(Vector([1, 2]))
+    ///     Vector([4.0, 5.0], dtype=float64)
+    pub fn sub(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         self.__sub__(other)
     }
     /// Element-wise multiplication. Accepts a Vector, Vector32, or scalar.
@@ -2660,7 +2670,7 @@ impl Vector {
     ///     >>> from rmath import Vector
     ///     >>> Vector([2, 3]).mul(Vector([4, 5]))
     ///     Vector([8.0, 15.0], dtype=float64)
-    pub fn mul(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn mul(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         self.__mul__(other)
     }
     /// Element-wise division. Accepts a Vector, Vector32, or scalar.
@@ -2669,7 +2679,7 @@ impl Vector {
     ///     >>> from rmath import Vector
     ///     >>> Vector([4, 6]).div(Vector([2, 3]))
     ///     Vector([2.0, 2.0], dtype=float64)
-    pub fn div(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    pub fn div(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         self.__truediv__(other)
     }
 

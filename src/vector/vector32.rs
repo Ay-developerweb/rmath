@@ -868,6 +868,9 @@ impl Vector32 {
 
     pub fn __add__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
             if let Ok(scalar) = other.extract::<f32>() {
                 return Ok(self.map_internal(move |x| x + scalar).into_py(py));
             }
@@ -895,6 +898,9 @@ impl Vector32 {
 
     pub fn __sub__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
             if let Ok(scalar) = other.extract::<f32>() {
                 return Ok(self.map_internal(move |x| x - scalar).into_py(py));
             }
@@ -941,6 +947,9 @@ impl Vector32 {
 
     pub fn __mul__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
             if let Ok(scalar) = other.extract::<f32>() {
                 return Ok(self.map_internal(move |x| x * scalar).into_py(py));
             }
@@ -968,6 +977,9 @@ impl Vector32 {
 
     pub fn __truediv__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
             if let Ok(scalar) = other.extract::<f32>() {
                 return Ok(self.map_internal(move |x| x / scalar).into_py(py));
             }

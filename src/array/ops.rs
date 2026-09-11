@@ -3,7 +3,7 @@ use crate::vector::kernels::{
     map_kernel, map_kernel_f32, zip_kernel, zip_kernel_f32, KERNEL_SERIAL_MAX,
 };
 use crate::vector::vector_int::VectorInt;
-use crate::vector::Vector;
+use crate::vector::{Vector, Vector32};
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
@@ -217,6 +217,13 @@ impl Array {
             let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
             return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a + b, "+"))?.into_pyobject(py)?.into_any().into());
         }
+        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
+            let this = self.clone();
+            let v_f64 = v32.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a + b, "+"))?.into_pyobject(py)?.into_any().into());
+        }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
             return Ok(this.op_unary(|x| x + s, |x| x + s as f32).into_pyobject(py)?.into_any().into());
@@ -276,6 +283,13 @@ impl Array {
             let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
             return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"))?.into_pyobject(py)?.into_any().into());
         }
+        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
+            let this = self.clone();
+            let v_f64 = v32.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"))?.into_pyobject(py)?.into_any().into());
+        }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
             return Ok(this.op_unary(|x| x - s, |x| x - s as f32).into_pyobject(py)?.into_any().into());
@@ -287,6 +301,21 @@ impl Array {
         let py = rhs.py();
         if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
             return Ok(ni.into_any().into());
+        }
+        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            let v_arr = Array::from_flat(v.copy_to_vec(), vec![v.len_internal()]);
+            return Ok(v_arr.broadcast_op(self, |a, b| a - b, "-")?.into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
+            let v_arr = Array::from_flat_f32(v32.copy_to_vec(), vec![v32.len_internal()]).to_f64()?;
+            return Ok(v_arr.broadcast_op(self, |a, b| a - b, "-")?.into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
+            let this = self.clone();
+            let v_f64 = vi.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             return Ok(self.op_unary(|x| s - x, |x| s as f32 - x).into_pyobject(py)?.into_any().into());
@@ -322,6 +351,13 @@ impl Array {
             let this = self.clone();
             let vi_owned = vi.clone();
             let v_f64 = vi_owned.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a * b, "*"))?.into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
+            let this = self.clone();
+            let v_f64 = v32.to_f64();
             let n = v_f64.len_internal();
             let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
             return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a * b, "*"))?.into_pyobject(py)?.into_any().into());
@@ -364,6 +400,12 @@ impl Array {
             let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
             return Ok(py.allow_threads(move || self.broadcast_op(&v_arr, |a, b| a / b, "/"))?.into_pyobject(py)?.into_any().into());
         }
+        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
+            let v_f64 = v32.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return Ok(py.allow_threads(move || self.broadcast_op(&v_arr, |a, b| a / b, "/"))?.into_pyobject(py)?.into_any().into());
+        }
         if let Ok(s) = rhs.extract::<f64>() {
             if s == 0.0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("div by zero"));
@@ -377,6 +419,21 @@ impl Array {
         let py = rhs.py();
         if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
             return Ok(ni.into_any().into());
+        }
+        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            let v_arr = Array::from_flat(v.copy_to_vec(), vec![v.len_internal()]);
+            return Ok(v_arr.broadcast_op(self, |a, b| a / b, "/")?.into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
+            let v_arr = Array::from_flat_f32(v32.copy_to_vec(), vec![v32.len_internal()]).to_f64()?;
+            return Ok(v_arr.broadcast_op(self, |a, b| a / b, "/")?.into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
+            let this = self.clone();
+            let v_f64 = vi.to_f64();
+            let n = v_f64.len_internal();
+            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
+            return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a / b, "/"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             return Ok(self.op_unary(|x| s / x, |x| s as f32 / x).into_pyobject(py)?.into_any().into());
