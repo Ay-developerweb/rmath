@@ -7,6 +7,18 @@ use crate::vector::Vector;
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
+/// Check if rhs is a Tensor; if so, return NotImplemented so Python tries __radd__ etc.
+fn check_tensor_not_implemented<'py>(
+    py: Python<'py>,
+    rhs: &Bound<'py, PyAny>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    use crate::array::autograd::Tensor;
+    if rhs.extract::<PyRef<Tensor>>().is_ok() {
+        return Ok(Some(py.import("builtins")?.getattr("NotImplemented")?.into_any()));
+    }
+    Ok(None)
+}
+
 /// Resolve negative axis to positive. Returns None if axis is None.
 fn resolve_axis(axis: Option<isize>, ndim: usize) -> PyResult<Option<usize>> {
     match axis {
@@ -176,21 +188,26 @@ impl Array {
     /// Element-wise addition.
     ///
     /// Supports broadcasting between Arrays, and scalar-Array addition.
-    pub fn __add__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
+    pub fn __add__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
+            return Ok(ni.into_any().into());
+        }
         if let Ok(other) = rhs.extract::<PyRef<Array>>() {
             let this = self.clone();
             let other_arr = other.clone();
-            return py.allow_threads(move || this.broadcast_op(&other_arr, |a, b| a + b, "+"));
+            return Ok(py.allow_threads(move || this.broadcast_op(&other_arr, |a, b| a + b, "+"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let v_owned = v.clone();
-            if self.ndim() == 1 && v.len_internal() == self.len() {
+            let result = if self.ndim() == 1 && v.len_internal() == self.len() {
                 let v_arr = Array::from_flat(v_owned.copy_to_vec(), vec![v_owned.len_internal()]);
-                return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a + b, "+"));
-            }
-            return py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a + b));
+                py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a + b, "+"))?
+            } else {
+                py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a + b))?
+            };
+            return Ok(result.into_pyobject(py)?.into_any().into());
         }
         if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
             let this = self.clone();
@@ -198,16 +215,16 @@ impl Array {
             let v_f64 = vi_owned.to_f64();
             let n = v_f64.len_internal();
             let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
-            return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a + b, "+"));
+            return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a + b, "+"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.op_unary(|x| x + s, |x| x + s as f32)));
+            return Ok(this.op_unary(|x| x + s, |x| x + s as f32).into_pyobject(py)?.into_any().into());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for +"))
     }
 
-    pub fn __radd__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
+    pub fn __radd__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         self.__add__(rhs)
     }
 
@@ -230,21 +247,26 @@ impl Array {
     /// Element-wise subtraction.
     ///
     /// Supports broadcasting between Arrays, and scalar-Array subtraction.
-    pub fn __sub__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
+    pub fn __sub__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
+            return Ok(ni.into_any().into());
+        }
         if let Ok(other) = rhs.extract::<PyRef<Array>>() {
             let this = self.clone();
             let other_arr = other.clone();
-            return py.allow_threads(move || this.broadcast_op(&other_arr, |a, b| a - b, "-"));
+            return Ok(py.allow_threads(move || this.broadcast_op(&other_arr, |a, b| a - b, "-"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let v_owned = v.clone();
-            if self.ndim() == 1 && v.len_internal() == self.len() {
+            let result = if self.ndim() == 1 && v.len_internal() == self.len() {
                 let v_arr = Array::from_flat(v_owned.copy_to_vec(), vec![v_owned.len_internal()]);
-                return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"));
-            }
-            return py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a - b));
+                py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"))?
+            } else {
+                py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a - b))?
+            };
+            return Ok(result.into_pyobject(py)?.into_any().into());
         }
         if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
             let this = self.clone();
@@ -252,42 +274,49 @@ impl Array {
             let v_f64 = vi_owned.to_f64();
             let n = v_f64.len_internal();
             let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
-            return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"));
+            return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a - b, "-"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.op_unary(|x| x - s, |x| x - s as f32)));
+            return Ok(this.op_unary(|x| x - s, |x| x - s as f32).into_pyobject(py)?.into_any().into());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for -"))
     }
 
-    pub fn __rsub__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
-        if let Ok(s) = rhs.extract::<f64>() {
-            return Ok(self.op_unary(|x| s - x, |x| s as f32 - x));
+    pub fn __rsub__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
+            return Ok(ni.into_any().into());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Invalid type for rsub",
-        ))
+        if let Ok(s) = rhs.extract::<f64>() {
+            return Ok(self.op_unary(|x| s - x, |x| s as f32 - x).into_pyobject(py)?.into_any().into());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for rsub"))
     }
 
     /// Element-wise multiplication.
     ///
     /// Supports broadcasting between Arrays, and scalar-Array multiplication.
-    pub fn __mul__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
+    pub fn __mul__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
+            return Ok(ni.into_any().into());
+        }
         if let Ok(other) = rhs.extract::<PyRef<Array>>() {
             let this = self.clone();
             let other_arr = other.clone();
-            return py.allow_threads(move || this.broadcast_op(&other_arr, |a, b| a * b, "*"));
+            return Ok(py.allow_threads(move || this.broadcast_op(&other_arr, |a, b| a * b, "*"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
             let v_owned = v.clone();
-            if self.ndim() == 1 && v.len_internal() == self.len() {
+            let result = if self.ndim() == 1 && v.len_internal() == self.len() {
                 let v_arr = Array::from_flat(v_owned.copy_to_vec(), vec![v_owned.len_internal()]);
-                return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a * b, "*"));
-            }
-            return py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a * b));
+                py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a * b, "*"))?
+            } else {
+                py.allow_threads(move || this.broadcast_vector(&v_owned, |a, b| a * b))?
+            };
+            return Ok(result.into_pyobject(py)?.into_any().into());
         }
         if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
             let this = self.clone();
@@ -295,16 +324,16 @@ impl Array {
             let v_f64 = vi_owned.to_f64();
             let n = v_f64.len_internal();
             let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
-            return py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a * b, "*"));
+            return Ok(py.allow_threads(move || this.broadcast_op(&v_arr, |a, b| a * b, "*"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.op_unary(|x| x * s, |x| x * s as f32)));
+            return Ok(this.op_unary(|x| x * s, |x| x * s as f32).into_pyobject(py)?.into_any().into());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for *"))
     }
 
-    pub fn __rmul__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
+    pub fn __rmul__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         self.__mul__(rhs)
     }
 
@@ -312,42 +341,47 @@ impl Array {
     ///
     /// Supports broadcasting between Arrays, and scalar-Array division.
     /// Uses IEEE-754 semantics for 0-divisors.
-    pub fn __truediv__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
+    pub fn __truediv__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
+            return Ok(ni.into_any().into());
+        }
         if let Ok(other) = rhs.extract::<PyRef<Array>>() {
-            return self.broadcast_op(&other, |a, b| a / b, "/");
+            return Ok(self.broadcast_op(&other, |a, b| a / b, "/")?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
-            if self.ndim() == 1 && v.len_internal() == self.len() {
+            let result = if self.ndim() == 1 && v.len_internal() == self.len() {
                 let v_arr = Array::from_flat(v.copy_to_vec(), vec![v.len_internal()]);
-                return py.allow_threads(move || self.broadcast_op(&v_arr, |a, b| a / b, "/"));
-            }
-            return self.broadcast_vector(&v, |a, b| a / b);
+                py.allow_threads(move || self.broadcast_op(&v_arr, |a, b| a / b, "/"))?
+            } else {
+                self.broadcast_vector(&v, |a, b| a / b)?
+            };
+            return Ok(result.into_pyobject(py)?.into_any().into());
         }
         if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
             let v_f64 = vi.to_f64();
             let n = v_f64.len_internal();
             let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![n]);
-            return py.allow_threads(move || self.broadcast_op(&v_arr, |a, b| a / b, "/"));
+            return Ok(py.allow_threads(move || self.broadcast_op(&v_arr, |a, b| a / b, "/"))?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             if s == 0.0 {
-                return Err(pyo3::exceptions::PyZeroDivisionError::new_err(
-                    "div by zero",
-                ));
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("div by zero"));
             }
-            return Ok(self.op_unary(|x| x / s, |x| x / s as f32));
+            return Ok(self.op_unary(|x| x / s, |x| x / s as f32).into_pyobject(py)?.into_any().into());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for /"))
     }
 
-    pub fn __rtruediv__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
-        if let Ok(s) = rhs.extract::<f64>() {
-            return Ok(self.op_unary(|x| s / x, |x| s as f32 / x));
+    pub fn __rtruediv__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
+            return Ok(ni.into_any().into());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Invalid type for rtruediv",
-        ))
+        if let Ok(s) = rhs.extract::<f64>() {
+            return Ok(self.op_unary(|x| s / x, |x| s as f32 / x).into_pyobject(py)?.into_any().into());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for rtruediv"))
     }
 
     /// Element-wise power.
@@ -357,45 +391,44 @@ impl Array {
         &self,
         rhs: &Bound<'py, PyAny>,
         _modulo: &Bound<'py, PyAny>,
-    ) -> PyResult<Self> {
+    ) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
+            return Ok(ni.into_any().into());
+        }
         if let Ok(other) = rhs.extract::<PyRef<Array>>() {
-            return self.broadcast_op(&other, |a, b| a.powf(b), "**");
+            return Ok(self.broadcast_op(&other, |a, b| a.powf(b), "**")?.into_pyobject(py)?.into_any().into());
         }
         if let Ok(s) = rhs.extract::<f64>() {
-            // Fast-path for common integer exponents
-            if s == 2.0 {
-                return Ok(self.op_unary(|x| x * x, |x| x * x));
-            }
-            if s == 3.0 {
-                return Ok(self.op_unary(|x| x * x * x, |x| x * x * x));
-            }
-            if s == 0.5 {
-                return Ok(self.op_unary(|x| x.sqrt(), |x| x.sqrt()));
-            }
-            if s == -1.0 {
-                return Ok(self.op_unary(|x| x.recip(), |x| x.recip()));
-            }
-            if s == 1.0 {
-                return Ok(self.clone());
-            }
-            if s == 0.0 {
-                return Ok(Self::from_flat(vec![1.0; self.len()], self.shape.clone()));
-            }
-            // Check if s is a small positive integer for powi
-            if s == s.trunc() && s.abs() <= 32.0 {
+            let result = if s == 2.0 {
+                self.op_unary(|x| x * x, |x| x * x)
+            } else if s == 3.0 {
+                self.op_unary(|x| x * x * x, |x| x * x * x)
+            } else if s == 0.5 {
+                self.op_unary(|x| x.sqrt(), |x| x.sqrt())
+            } else if s == -1.0 {
+                self.op_unary(|x| x.recip(), |x| x.recip())
+            } else if s == 1.0 {
+                self.clone()
+            } else if s == 0.0 {
+                Self::from_flat(vec![1.0; self.len()], self.shape.clone())
+            } else if s == s.trunc() && s.abs() <= 32.0 {
                 let si = s as i32;
-                return Ok(self.map_elements(move |x| x.powi(si)));
-            }
-            return Ok(self.map_elements(|x| x.powf(s)));
+                self.map_elements(move |x| x.powi(si))
+            } else {
+                self.map_elements(|x| x.powf(s))
+            };
+            return Ok(result.into_pyobject(py)?.into_any().into());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Invalid type for **",
-        ))
+        Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for **"))
     }
 
     pub fn pow<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
         let py = rhs.py();
-        self.__pow__(rhs, &py.None().into_bound(py))
+        let result = self.__pow__(rhs, &py.None().into_bound(py))?;
+        result.extract::<PyRef<Array>>(py).map(|r| r.clone()).map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err("pow result is not an Array")
+        })
     }
 
     pub fn __neg__<'py>(&self, py: Python<'py>) -> Self {
@@ -411,16 +444,28 @@ impl Array {
     }
 
     pub fn add<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
-        self.__add__(rhs)
+        let result = self.__add__(rhs)?;
+        result.extract::<PyRef<Array>>(rhs.py()).map(|r| r.clone()).map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err("add result is not an Array")
+        })
     }
     pub fn sub<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
-        self.__sub__(rhs)
+        let result = self.__sub__(rhs)?;
+        result.extract::<PyRef<Array>>(rhs.py()).map(|r| r.clone()).map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err("sub result is not an Array")
+        })
     }
     pub fn mul<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
-        self.__mul__(rhs)
+        let result = self.__mul__(rhs)?;
+        result.extract::<PyRef<Array>>(rhs.py()).map(|r| r.clone()).map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err("mul result is not an Array")
+        })
     }
     pub fn div<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Self> {
-        self.__truediv__(rhs)
+        let result = self.__truediv__(rhs)?;
+        result.extract::<PyRef<Array>>(rhs.py()).map(|r| r.clone()).map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err("div result is not an Array")
+        })
     }
 
     // In-place operators
@@ -468,13 +513,13 @@ impl Array {
             let this = self.clone();
             let other_arr = other.clone();
             let res = py.allow_threads(move || this.matmul_array(&other_arr))?;
-            return Ok(res.into_pyobject(py)?.into_any());
+            return Ok(res.into_pyobject(py)?.into_any().into());
         }
         if let Ok(tensor) = rhs.extract::<PyRef<super::autograd::Tensor>>() {
             let other_arr = tensor.data();
             let this = self.clone();
             let res = py.allow_threads(move || this.matmul_array(&other_arr))?;
-            return Ok(res.into_pyobject(py)?.into_any());
+            return Ok(res.into_pyobject(py)?.into_any().into());
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             if self.ncols() != v.len_internal() {
@@ -485,7 +530,7 @@ impl Array {
             let this = self.clone();
             let v_owned = v.clone();
             let res = py.allow_threads(move || this.matmul_vec(&v_owned));
-            return Ok(Vector::new(res).into_pyobject(py)?.into_any());
+            return Ok(Vector::new(res).into_pyobject(py)?.into_any().into());
         }
         Err(pyo3::exceptions::PyTypeError::new_err(
             "Expected Array or Vector",
@@ -891,9 +936,9 @@ impl Array {
             None => {
                 let v = self.sum_all();
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(0) => {
@@ -901,9 +946,9 @@ impl Array {
                 let contig = self.to_contiguous();
                 let sums = compute_sum_axis0(&contig, r, c);
                 if keepdims {
-                    Ok(Array::from_flat(sums, vec![1, c]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(sums, vec![1, c]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(Vector::new(sums).into_pyobject(py)?.into_any())
+                    Ok(Vector::new(sums).into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
@@ -921,9 +966,9 @@ impl Array {
                     }
                 });
                 if keepdims {
-                    Ok(Array::from_flat(sums, vec![r, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(sums, vec![r, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(Vector::new(sums).into_pyobject(py)?.into_any())
+                    Ok(Vector::new(sums).into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err(
@@ -1396,25 +1441,25 @@ impl Array {
             None => {
                 let v = self.mean_no_axis();
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(0) => {
                 let v = self.mean_axis0()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
                 let v = self.mean_axis1()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
@@ -1428,25 +1473,25 @@ impl Array {
             None => {
                 let v = self.var_no_axis();
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(0) => {
                 let v = self.var_axis0()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
                 let v = self.var_axis1()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
@@ -1460,25 +1505,25 @@ impl Array {
             None => {
                 let v = self.std_no_axis();
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(0) => {
                 let v = self.std_axis0()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
                 let v = self.std_axis1()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
@@ -1492,25 +1537,25 @@ impl Array {
             None => {
                 let v = self.max_no_axis();
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(0) => {
                 let v = self.max_axis0()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
                 let v = self.max_axis1()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
@@ -1524,25 +1569,25 @@ impl Array {
             None => {
                 let v = self.min_no_axis();
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(0) => {
                 let v = self.min_axis0()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
                 let v = self.min_axis1()?;
                 if keepdims {
-                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
@@ -1556,27 +1601,27 @@ impl Array {
             None => {
                 let v = self.argmax_no_axis() as f64;
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(0) => {
                 let v = self.argmax_axis0()?;
                 if keepdims {
                     let ints: Vec<f64> = v.copy_to_vec().iter().map(|&x| x as f64).collect();
-                    Ok(Array::from_flat(ints, vec![1, self.ncols()]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(ints, vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
                 let v = self.argmax_axis1()?;
                 if keepdims {
                     let ints: Vec<f64> = v.copy_to_vec().iter().map(|&x| x as f64).collect();
-                    Ok(Array::from_flat(ints, vec![self.nrows(), 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(ints, vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
@@ -1590,27 +1635,27 @@ impl Array {
             None => {
                 let v = self.argmin_no_axis() as f64;
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(0) => {
                 let v = self.argmin_axis0()?;
                 if keepdims {
                     let ints: Vec<f64> = v.copy_to_vec().iter().map(|&x| x as f64).collect();
-                    Ok(Array::from_flat(ints, vec![1, self.ncols()]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(ints, vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
                 let v = self.argmin_axis1()?;
                 if keepdims {
                     let ints: Vec<f64> = v.copy_to_vec().iter().map(|&x| x as f64).collect();
-                    Ok(Array::from_flat(ints, vec![self.nrows(), 1]).into_pyobject(py)?.into_any())
+                    Ok(Array::from_flat(ints, vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
@@ -1729,11 +1774,11 @@ impl Array {
                         .collect()
                 }
             });
-            Ok(Vector::new(distances).into_pyobject(py)?.into_any())
+            Ok(Vector::new(distances).into_pyobject(py)?.into_any().into())
         } else if let Ok(arr) = query.extract::<PyRef<Array>>() {
             // Fall back to cdist if passing an Array
             let res = crate::geometry::cdist(py, self, &arr)?;
-            Ok(res.into_pyobject(py)?.into_any())
+            Ok(res.into_pyobject(py)?.into_any().into())
         } else {
             Err(pyo3::exceptions::PyTypeError::new_err(
                 "Query must be a Vector or Array",
@@ -1877,7 +1922,7 @@ macro_rules! binary_elem_op {
 // ── Internal non-pymethods ────────────────────────────────────────────────────
 
 impl Array {
-    fn broadcast_op(
+    pub(crate) fn broadcast_op(
         &self,
         other: &Array,
         f: impl Fn(f64, f64) -> f64 + Sync + Send + Copy,

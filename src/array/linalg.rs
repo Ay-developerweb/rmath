@@ -185,7 +185,10 @@ impl Array {
         let gram = centered.gram_matrix();
         let scale = 1.0 / (r - 1) as f64;
         let scale_any = scale.into_pyobject(py)?.into_any();
-        gram.__mul__(&scale_any)
+        let result = gram.__mul__(&scale_any)?;
+        result.extract::<PyRef<Array>>(py).map(|r| r.clone()).map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err("mul result is not an Array")
+        })
     }
 }
 
@@ -235,6 +238,12 @@ impl Array {
     pub fn inv_internal(&self) -> PyResult<Self> {
         self.assert_square("inv")?;
         let m = self.to_mat();
+        let det = m.determinant();
+        if det.abs() < 1e-12 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Matrix is singular or near-singular (det ~ 0). Cannot compute inverse.",
+            ));
+        }
         Ok(Self::from_mat(m.partial_piv_lu().inverse()))
     }
 

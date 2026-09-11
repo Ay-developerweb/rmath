@@ -461,7 +461,23 @@ impl Tensor {
 
     pub fn __pow__<'py>(&self, other: &Bound<'py, PyAny>, _modulo: &Bound<'py, PyAny>) -> PyResult<Self> {
         let arr = self.data_ptr.read().unwrap();
-        let result = arr.__pow__(other, _modulo)?;
+        let result_py = arr.__pow__(other, _modulo)?;
+        let result: PyRef<Array> = result_py.extract(other.py())?;
+        let requires_grad = self.requires_grad;
+        Ok(Tensor::from_array(result.clone(), requires_grad))
+    }
+
+    pub fn __rpow__<'py>(&self, other: &Bound<'py, PyAny>, _modulo: &Bound<'py, PyAny>) -> PyResult<Self> {
+        let py = other.py();
+        let self_data = self.data();
+        let other_arr = if let Ok(a) = other.extract::<PyRef<Array>>() {
+            a.clone()
+        } else if let Ok(s) = other.extract::<f64>() {
+            Array::from_flat(vec![s; self_data.len()], self_data.shape().clone())
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err("Unsupported type for **"));
+        };
+        let result = py.allow_threads(|| other_arr.broadcast_op(&self_data, |a, b| a.powf(b), "**"))?;
         let requires_grad = self.requires_grad;
         Ok(Tensor::from_array(result, requires_grad))
     }

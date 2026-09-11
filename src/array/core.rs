@@ -2713,8 +2713,8 @@ impl Array {
     }
 
     pub fn normalize(&self, mean: &Bound<'_, PyAny>, std: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let centered = self.__sub__(mean)?;
-        centered.__truediv__(std)
+        let centered = self.sub(mean)?;
+        centered.div(std)
     }
 
     pub fn is_prime(&self) -> Vec<bool> {
