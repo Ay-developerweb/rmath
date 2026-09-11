@@ -86,26 +86,26 @@ section("1. Construction")
 
 def check_from_list():
     t = Tensor([1.0, 2.0, 3.0], requires_grad=True)
-    assert t.shape == [3]
+    assert t.shape == (3,)
     assert t.requires_grad == True
 
 check("Tensor from list", check_from_list)
 
 def check_zeros():
     t = Tensor.zeros(5, 5, requires_grad=True)
-    assert t.shape == [5, 5]
+    assert t.shape == (5, 5)
 
 check("Tensor.zeros", check_zeros)
 
 def check_ones():
     t = Tensor.ones(3, 4)
-    assert t.shape == [3, 4]
+    assert t.shape == (3, 4)
 
 check("Tensor.ones", check_ones)
 
 def check_randn():
     t = Tensor.randn(10, 10, requires_grad=True)
-    assert t.shape == [10, 10]
+    assert t.shape == (10, 10)
 
 check("Tensor.randn", check_randn)
 
