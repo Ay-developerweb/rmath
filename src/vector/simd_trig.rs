@@ -43,7 +43,7 @@ fn poly_cos_scalar(r: f64) -> f64 {
 }
 
 #[inline(always)]
-fn fast_sin_scalar(x: f64) -> f64 {
+pub(crate) fn fast_sin_scalar(x: f64) -> f64 {
     if !x.is_finite() {
         return x.sin();
     }
@@ -58,7 +58,7 @@ fn fast_sin_scalar(x: f64) -> f64 {
 }
 
 #[inline(always)]
-fn fast_cos_scalar(x: f64) -> f64 {
+pub(crate) fn fast_cos_scalar(x: f64) -> f64 {
     if !x.is_finite() {
         return x.cos();
     }
@@ -266,7 +266,7 @@ const EXP_C9: f64 = 2.75573192239858906526e-06;
 const EXP_C10: f64 = 2.75573192239858906526e-07;
 
 #[inline(always)]
-fn fast_exp_scalar(x: f64) -> f64 {
+pub(crate) fn fast_exp_scalar(x: f64) -> f64 {
     if x.is_nan() { return f64::NAN; }
     if x > 709.782712893384 { return f64::INFINITY; }
     if x < -708.3964185322641 { return 0.0; }
@@ -289,20 +289,19 @@ unsafe fn exp_avx4(x: __m256d) -> __m256d {
     let r1 = _mm256_fnmadd_pd(k_f, _mm256_set1_pd(LN2_HI), x);
     let r = _mm256_fnmadd_pd(k_f, _mm256_set1_pd(LN2_LO), r1);
 
-    // 10th order polynomial: 1 + r*(1 + r*p)
+    // 10th order polynomial: 1 + r + r²*p where p = C2 + C3*r + C4*r² + ...
     let r2 = _mm256_mul_pd(r, r);
-    let mut p = _mm256_fmadd_pd(r2, _mm256_set1_pd(EXP_C10), _mm256_set1_pd(EXP_C9));
-    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C8));
-    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C7));
-    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C6));
-    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C5));
-    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C4));
-    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C3));
-    p = _mm256_fmadd_pd(r2, p, _mm256_set1_pd(EXP_C2));
-    // poly = 1 + r*(1 + r*p) = 1 + r + r*r*p
+    let mut p = _mm256_fmadd_pd(r, _mm256_set1_pd(EXP_C10), _mm256_set1_pd(EXP_C9));
+    p = _mm256_fmadd_pd(r, p, _mm256_set1_pd(EXP_C8));
+    p = _mm256_fmadd_pd(r, p, _mm256_set1_pd(EXP_C7));
+    p = _mm256_fmadd_pd(r, p, _mm256_set1_pd(EXP_C6));
+    p = _mm256_fmadd_pd(r, p, _mm256_set1_pd(EXP_C5));
+    p = _mm256_fmadd_pd(r, p, _mm256_set1_pd(EXP_C4));
+    p = _mm256_fmadd_pd(r, p, _mm256_set1_pd(EXP_C3));
+    p = _mm256_fmadd_pd(r, p, _mm256_set1_pd(EXP_C2));
+    // poly = 1 + r + r²*p
     let r2p = _mm256_mul_pd(r2, p);
-    let one_plus_r = _mm256_add_pd(_mm256_set1_pd(1.0), r);
-    let poly = _mm256_add_pd(_mm256_set1_pd(1.0), _mm256_fmadd_pd(r, _mm256_add_pd(one_plus_r, r2p), _mm256_setzero_pd()));
+    let poly = _mm256_add_pd(_mm256_add_pd(_mm256_set1_pd(1.0), r), r2p);
 
     // Scale by 2^k via bit manipulation
     let k_i32 = _mm256_cvtpd_epi32(k_f);
@@ -552,32 +551,35 @@ pub fn softmax_batch(src: &[f64], dst: &mut [f64]) {
 }
 
 // ============================================================
-// SIMD log: polynomial approximation of ln(x)
+// SIMD log: minimax polynomial approximation of ln(x)
 // ============================================================
 
 const LN2: f64 = std::f64::consts::LN_2;
 
+/// Cody-Waite style log: range reduce to [1,2), use u = f/(2+f) minimax.
+/// ln(1+f) = 2u + 2u³/3 + 2u⁵/5 + 2u⁷/7 + 2u⁹/9, where u = f/(2+f).
+/// This converges ~3x faster than raw Maclaurin because u < 1/3.
 #[inline(always)]
-fn fast_log_scalar(x: f64) -> f64 {
+pub(crate) fn fast_log_scalar(x: f64) -> f64 {
     if x <= 0.0 { return f64::NAN; }
     if x.is_infinite() { return f64::INFINITY; }
     if x.is_nan() { return f64::NAN; }
 
-    // Extract exponent and mantissa
     let bits = x.to_bits();
     let exp_raw = ((bits >> 52) & 0x7FF) as i64;
     let mantissa = f64::from_bits((bits & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000);
     let exp = exp_raw - 1023;
 
-    // Reduce to [1,2): log(x) = exp*ln2 + log(mantissa)
-    // Use Cody-Waite style: log(m) ≈ (m-1) - (m-1)^2/2 + ... for m near 1
-    // Better: use log1p for accuracy
     let f = mantissa - 1.0;
+    let u = f / (2.0 + f);
+    let u2 = u * u;
+    // Horner: 2u * (1 + u²/3 + u⁴/5 + ... + u^18/19)
+    let p = 1.0 + u2 * (1.0/3.0 + u2 * (0.2 + u2 * (1.0/7.0 + u2 * (1.0/9.0
+        + u2 * (1.0/11.0 + u2 * (1.0/13.0 + u2 * (1.0/15.0 + u2 * (1.0/17.0
+        + u2 * (1.0/19.0)))))))));
+    let log_mantissa = 2.0 * u * p;
 
-    // Polynomial: log(1+f) ≈ f - f^2/2 + f^3/3 - f^4/4 + f^5/5 - f^6/6
-    let p = f * (1.0 - f * (0.5 - f * (1.0/3.0 - f * (0.25 - f * (0.2 - f * (1.0/6.0))))));
-
-    (exp as f64) * LN2 + p
+    (exp as f64) * LN2 + log_mantissa
 }
 
 #[target_feature(enable = "avx2,fma")]
@@ -585,16 +587,19 @@ fn fast_log_scalar(x: f64) -> f64 {
 unsafe fn log_avx4(x: __m256d) -> __m256d {
     let bits = _mm256_castpd_si256(x);
 
+    // Extract exponent — must preserve [a,b,c,d] element order to match mantissa
     let exp_raw = _mm256_srli_epi64::<52>(bits);
-    // Extract low 32 bits of each i64 (exponent fits in 11 bits)
     let lo = _mm256_castsi256_si128(exp_raw);
     let hi = _mm256_extracti128_si256::<1>(exp_raw);
-    // Shuffle: pick the low 32 bits of each i64
-    let lo32_lo = _mm_shuffle_epi32::<0x88>(lo);  // dup low 32 of each i64
-    let lo32_hi = _mm_shuffle_epi32::<0x88>(hi);
-    let exp32 = _mm_unpacklo_epi32(lo32_lo, lo32_hi);  // 4x i32
-    let exp_i32 = _mm_sub_epi32(exp32, _mm_set1_epi32(1023));
-    let exp_f64 = _mm256_cvtepi32_pd(exp_i32);
+    // Shuffle 0xD8: [elem0, elem2, elem1, elem3] — puts exp_a/exp_b in low 2 i32
+    let lo_shuf = _mm_shuffle_epi32::<0xD8>(lo);
+    let hi_shuf = _mm_shuffle_epi32::<0xD8>(hi);
+    // _mm_cvtepi32_pd converts low 2 i32 → 2x f64
+    let exp_lo_f64 = _mm_cvtepi32_pd(lo_shuf);
+    let exp_hi_f64 = _mm_cvtepi32_pd(hi_shuf);
+    let exp_lo_256 = _mm256_castpd128_pd256(exp_lo_f64);
+    let exp_f64 = _mm256_insertf128_pd::<1>(exp_lo_256, exp_hi_f64);
+    let exp_f64 = _mm256_sub_pd(exp_f64, _mm256_set1_pd(1023.0));
 
     // Extract mantissa: mask to [0, 0x000FFFFFFFFFFFFF], OR with 0x3FF0000000000000
     let mantissa_mask = _mm256_set1_epi64x(0x000F_FFFF_FFFF_FFFFu64 as i64);
@@ -602,28 +607,27 @@ unsafe fn log_avx4(x: __m256d) -> __m256d {
     let mantissa_bits = _mm256_or_si256(_mm256_and_si256(bits, mantissa_mask), one_bits);
     let mantissa = _mm256_castsi256_pd(mantissa_bits);
 
-    // f = mantissa - 1
+    // f = mantissa - 1, u = f / (2 + f)
     let f = _mm256_sub_pd(mantissa, _mm256_set1_pd(1.0));
+    let u = _mm256_div_pd(f, _mm256_add_pd(f, _mm256_set1_pd(2.0)));
 
-    // Rational minimax: log(1+f) ≈ 2f/(2+f + f^2*p) using FMA
-    // Or polynomial: f - f^2/2 + f^3/3 - f^4/4 + f^5/5
-    let f2 = _mm256_mul_pd(f, f);
-    let t1 = _mm256_mul_pd(f2, _mm256_set1_pd(-0.5));
-    let p1 = _mm256_add_pd(f, t1);
+    // Horner polynomial in u²: 2u * (1 + u²/3 + u⁴/5 + ... + u^18/19)
+    let u2 = _mm256_mul_pd(u, u);
 
-    let f3 = _mm256_mul_pd(f2, f);
-    let t2 = _mm256_mul_pd(f3, _mm256_set1_pd(1.0/3.0));
-    let p2 = _mm256_add_pd(p1, t2);
+    let c19 = _mm256_set1_pd(1.0 / 19.0);
+    let mut p = _mm256_fmadd_pd(u2, c19, _mm256_set1_pd(1.0 / 17.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 15.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 13.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 11.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 9.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 7.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(0.2));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 3.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0));
 
-    let f4 = _mm256_mul_pd(f2, f2);
-    let t3 = _mm256_mul_pd(f4, _mm256_set1_pd(-0.25));
-    let p3 = _mm256_add_pd(p2, t3);
+    let log_mantissa = _mm256_mul_pd(_mm256_mul_pd(u, _mm256_set1_pd(2.0)), p);
 
-    let f5 = _mm256_mul_pd(f4, f);
-    let t4 = _mm256_mul_pd(f5, _mm256_set1_pd(0.2));
-    let p = _mm256_add_pd(p3, t4);
-
-    _mm256_fmadd_pd(exp_f64, _mm256_set1_pd(LN2), p)
+    _mm256_fmadd_pd(exp_f64, _mm256_set1_pd(LN2), log_mantissa)
 }
 
 #[target_feature(enable = "avx2,fma")]

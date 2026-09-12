@@ -3,6 +3,8 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use super::core::Array;
 use rayon::prelude::*;
+use crate::vector::simd_trig::{fast_sin_scalar, fast_cos_scalar, fast_exp_scalar};
+use crate::vector::kernels::fast_tanh;
 
 // ─── Ops for Fusion ──────────────────────────────────────────────────────────
 
@@ -60,12 +62,12 @@ impl LazyArray {
         let mut val = x;
         for op in &self.recipe {
             match op {
-                FusedOp::Sin => val = val.sin(),
-                FusedOp::Cos => val = val.cos(),
-                FusedOp::Exp => val = val.exp(),
+                FusedOp::Sin => val = fast_sin_scalar(val),
+                FusedOp::Cos => val = fast_cos_scalar(val),
+                FusedOp::Exp => val = fast_exp_scalar(val),
                 FusedOp::Tanh => val = val.tanh(),
                 FusedOp::Abs => val = val.abs(),
-                FusedOp::Sigmoid => val = 1.0 / (1.0 + (-val).exp()),
+                FusedOp::Sigmoid => val = 1.0 / (1.0 + fast_exp_scalar(-val)),
                 FusedOp::AddScalar(s) => val += s,
                 FusedOp::MulScalar(s) => val *= s,
                 FusedOp::PowScalar(s) => val = val.powf(*s),
@@ -329,7 +331,7 @@ impl ChunkIterator {
                         FusedOp::Sin => val = val.sin(),
                         FusedOp::Cos => val = val.cos(),
                         FusedOp::Exp => val = val.exp(),
-                        FusedOp::Tanh => val = val.tanh(),
+                FusedOp::Tanh => val = fast_tanh(val),
                         FusedOp::Abs => val = val.abs(),
                         FusedOp::Sigmoid => val = 1.0 / (1.0 + (-val).exp()),
                         FusedOp::AddScalar(s) => val += s,

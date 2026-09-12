@@ -62,3 +62,25 @@ def test_large_vector_sin_exp():
     v = Vector.from_numpy(np_arr)
     v_sin = v.sin()
     assert np.allclose(v_sin.to_numpy(), np.sin(np_arr), atol=1e-11)
+
+def test_array_log_accuracy():
+    """Test Array.log() which uses the SIMD batch kernel (log_batch)."""
+    import rmath as rm
+    # Power-of-2 values (exact), plus worst-case mantissa=1.5 values (3,6,12)
+    x_vals = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 0.5, 0.1, 100.0, 1000.0])
+    a = rm.Array(x_vals.tolist())
+    a_log = a.log()
+    np_log = np.log(x_vals)
+    result = np.array(a_log.to_flat_list())
+    assert np.allclose(result, np_log, rtol=1e-12), f"log accuracy failed: max diff = {np.max(np.abs(result - np_log))}"
+
+def test_array_log_large():
+    """Test Array.log() on large array to exercise SIMD path."""
+    import rmath as rm
+    N = 50_000
+    x_vals = np.linspace(0.001, 1000.0, N)
+    a = rm.Array(x_vals.tolist())
+    a_log = a.log()
+    np_log = np.log(x_vals)
+    result = np.array(a_log.to_flat_list())
+    assert np.allclose(result, np_log, rtol=1e-12), f"log large: max diff = {np.max(np.abs(result - np_log))}"
