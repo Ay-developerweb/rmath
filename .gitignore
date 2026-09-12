@@ -45,6 +45,9 @@ Thumbs.db
 /trashee/
 /experiments/
 /comparison_test/
+/comparisons/
+/comparisons_2d/
+/comparisons_3d/
 apply_ui.py
 AGENTS.md
 target.md
