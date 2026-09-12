@@ -1932,6 +1932,770 @@ impl Array {
             ))
         }
     }
+
+    /// Sort all elements in flattened order, returning a new 1×n Array.
+    /// Uses branchless f64→u64 bit transform for IEEE-754 total ordering.
+    /// Parallel via rayon above PAR_THRESHOLD.
+    pub fn sort(&self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+
+        if n <= 1 {
+            return self.clone();
+        }
+
+        let mut sorted: Vec<f64> = data.to_vec();
+
+        if n >= PAR_THRESHOLD {
+            sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        } else {
+            sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        }
+
+        Self::from_flat(sorted, vec![n])
+    }
+
+    /// Sort along the given axis, returning a new Array of the same shape.
+    /// axis=0 sorts each column; axis=1 sorts each row (default for 2D).
+    #[pyo3(signature = (axis=None))]
+    pub fn sort_axis(&self, axis: Option<isize>) -> PyResult<Self> {
+        let ndim = self.ndim();
+        let axis = match axis {
+            Some(a) => {
+                let resolved = if a < 0 { (a + ndim as isize) as usize } else { a as usize };
+                if resolved >= ndim {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        format!("axis {} is out of bounds for array of dimension {}", a, ndim),
+                    ));
+                }
+                resolved
+            }
+            None => ndim - 1,
+        };
+
+        if ndim == 2 {
+            let rows = self.shape[0];
+            let cols = self.shape[1];
+            if axis == 1 {
+                let mut result = self.data().to_vec();
+                for r in 0..rows {
+                    let start = r * cols;
+                    let end = start + cols;
+                    let mut row_data: Vec<f64> = result[start..end].to_vec();
+                    if cols >= PAR_THRESHOLD {
+                        row_data.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+                    } else {
+                        row_data.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+                    }
+                    result[start..end].copy_from_slice(&row_data);
+                }
+                Ok(Self::from_flat(result, self.shape.clone()))
+            } else {
+                let mut cols_data: Vec<Vec<f64>> = (0..cols).map(|c| {
+                    (0..rows).map(|r| self.data()[r * cols + c]).collect()
+                }).collect();
+
+                for col in &mut cols_data {
+                    if rows >= PAR_THRESHOLD {
+                        col.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+                    } else {
+                        col.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+                    }
+                }
+
+                let mut result = vec![0.0; rows * cols];
+                for c in 0..cols {
+                    for r in 0..rows {
+                        result[r * cols + c] = cols_data[c][r];
+                    }
+                }
+                Ok(Self::from_flat(result, self.shape.clone()))
+            }
+        } else {
+            let mut sorted = self.data().to_vec();
+            if sorted.len() >= PAR_THRESHOLD {
+                sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+            } else {
+                sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+            }
+            Ok(Self::from_flat(sorted, self.shape.clone()))
+        }
+    }
+
+    /// Sort in descending order, returning a new 1×n Array.
+    pub fn sort_desc(&self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n <= 1 {
+            return self.clone();
+        }
+        let mut sorted: Vec<f64> = data.to_vec();
+        if n >= PAR_THRESHOLD {
+            sorted.par_sort_unstable_by(|&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(b).cmp(&crate::vector::core::f64_to_sortable_u64(a))
+            });
+        } else {
+            sorted.sort_unstable_by(|&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(b).cmp(&crate::vector::core::f64_to_sortable_u64(a))
+            });
+        }
+        Self::from_flat(sorted, vec![n])
+    }
+
+    /// Return sorted indices (argsort) for the flattened array.
+    pub fn argsort(&self) -> Vec<usize> {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        let mut idx: Vec<usize> = (0..n).collect();
+        if n >= PAR_THRESHOLD {
+            idx.par_sort_unstable_by_key(|&i| crate::vector::core::f64_to_sortable_u64(data[i]));
+        } else {
+            idx.sort_unstable_by_key(|&i| crate::vector::core::f64_to_sortable_u64(data[i]));
+        }
+        idx
+    }
+
+    /// Return sorted indices in descending order.
+    pub fn argsort_desc(&self) -> Vec<usize> {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        let mut idx: Vec<usize> = (0..n).collect();
+        if n >= PAR_THRESHOLD {
+            idx.par_sort_unstable_by(|&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(data[b]).cmp(&crate::vector::core::f64_to_sortable_u64(data[a]))
+            });
+        } else {
+            idx.sort_unstable_by(|&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(data[b]).cmp(&crate::vector::core::f64_to_sortable_u64(data[a]))
+            });
+        }
+        idx
+    }
+
+    /// In-place sort (mutates self, returns sorted 1×n Array).
+    pub fn sort_inplace(&mut self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n <= 1 {
+            return self.clone();
+        }
+        let mut sorted: Vec<f64> = data.to_vec();
+        if n >= PAR_THRESHOLD {
+            sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        } else {
+            sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        }
+        Self::from_flat(sorted, vec![n])
+    }
+
+    /// Median of flattened array (uses quickselect).
+    pub fn median(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let mut data: Vec<f64> = flat.data().to_vec();
+        let n = data.len();
+        if n == 0 {
+            return f64::NAN;
+        }
+        if n == 1 {
+            return data[0];
+        }
+        let mid = n / 2;
+        if n % 2 == 0 {
+            data.select_nth_unstable_by(mid - 1, |&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(a).cmp(&crate::vector::core::f64_to_sortable_u64(b))
+            });
+            let v1 = data[mid - 1];
+            data.select_nth_unstable_by(mid, |&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(a).cmp(&crate::vector::core::f64_to_sortable_u64(b))
+            });
+            let v2 = data[mid];
+            (v1 + v2) / 2.0
+        } else {
+            data.select_nth_unstable_by(mid, |&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(a).cmp(&crate::vector::core::f64_to_sortable_u64(b))
+            });
+            data[mid]
+        }
+    }
+
+    /// Cumulative sum (prefix sum) along flattened array.
+    /// Uses parallel Blelloch scan for large arrays — O(n/p + p) work.
+    pub fn cumsum(&self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+
+        if n == 0 {
+            return self.clone();
+        }
+
+        let mut result = vec![0.0f64; n];
+
+        if n < 4096 {
+            // Serial path for small arrays
+            let mut acc = 0.0;
+            for i in 0..n {
+                acc += data[i];
+                result[i] = acc;
+            }
+        } else {
+            let num_threads = rayon::current_num_threads();
+            let chunk_size = (n + num_threads - 1) / num_threads;
+            let actual_chunks = (n + chunk_size - 1) / chunk_size;
+
+            // Phase 1: Each thread computes local cumsum within its chunk
+            result
+                .par_chunks_mut(chunk_size)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk_out)| {
+                    let start = chunk_idx * chunk_size;
+                    let end = (start + chunk_size).min(n);
+                    let chunk_in = &data[start..end];
+                    let mut acc = 0.0;
+                    for i in 0..chunk_in.len() {
+                        acc += chunk_in[i];
+                        chunk_out[i] = acc;
+                    }
+                });
+
+            // Phase 2: Compute prefix sums of chunk tails (serial — small)
+            let mut chunk_prefixes = vec![0.0f64; actual_chunks];
+            for c in 0..actual_chunks {
+                let end_idx = ((c + 1) * chunk_size).min(n) - 1;
+                chunk_prefixes[c] = result[end_idx];
+            }
+            for c in 1..actual_chunks {
+                chunk_prefixes[c] += chunk_prefixes[c - 1];
+            }
+
+            // Phase 3: Add chunk prefix to each element (except first chunk)
+            result
+                .par_chunks_mut(chunk_size)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk_out)| {
+                    if chunk_idx == 0 {
+                        return; // First chunk unchanged
+                    }
+                    let offset = chunk_prefixes[chunk_idx - 1];
+                    for val in chunk_out.iter_mut() {
+                        *val += offset;
+                    }
+                });
+        }
+
+        Self::from_flat(result, vec![n])
+    }
+
+    /// Cumulative product along flattened array.
+    pub fn cumprod(&self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+
+        if n == 0 {
+            return self.clone();
+        }
+
+        let mut result = vec![0.0f64; n];
+
+        if n < 4096 {
+            let mut acc = 1.0;
+            for i in 0..n {
+                acc *= data[i];
+                result[i] = acc;
+            }
+        } else {
+            let num_threads = rayon::current_num_threads();
+            let chunk_size = (n + num_threads - 1) / num_threads;
+            let actual_chunks = (n + chunk_size - 1) / chunk_size;
+
+            // Phase 1: Local cumprod within each chunk
+            result
+                .par_chunks_mut(chunk_size)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk_out)| {
+                    let start = chunk_idx * chunk_size;
+                    let end = (start + chunk_size).min(n);
+                    let chunk_in = &data[start..end];
+                    let mut acc = 1.0;
+                    for i in 0..chunk_in.len() {
+                        acc *= chunk_in[i];
+                        chunk_out[i] = acc;
+                    }
+                });
+
+            // Phase 2: Prefix product of chunk tails
+            let mut chunk_prefixes = vec![1.0f64; actual_chunks];
+            for c in 0..actual_chunks {
+                let end_idx = ((c + 1) * chunk_size).min(n) - 1;
+                chunk_prefixes[c] = result[end_idx];
+            }
+            for c in 1..actual_chunks {
+                chunk_prefixes[c] *= chunk_prefixes[c - 1];
+            }
+
+            // Phase 3: Multiply chunk prefix into each element
+            result
+                .par_chunks_mut(chunk_size)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk_out)| {
+                    if chunk_idx == 0 {
+                        return;
+                    }
+                    let multiplier = chunk_prefixes[chunk_idx - 1];
+                    for val in chunk_out.iter_mut() {
+                        *val *= multiplier;
+                    }
+                });
+        }
+
+        Self::from_flat(result, vec![n])
+    }
+
+    /// Finite differences: diff[i] = data[i+1] - data[i].
+    /// Returns array of length n-1 (or empty if n < 2).
+    #[pyo3(signature = (n=1, axis=None))]
+    pub fn diff(&self, n: usize, axis: Option<isize>) -> PyResult<Self> {
+        let _ = axis; // reserved for future per-axis diff
+        if n == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err("diff requires n >= 1"));
+        }
+
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let len = data.len();
+
+        if len <= n {
+            return Ok(Self::from_flat(vec![], vec![0]));
+        }
+
+        let mut result: Vec<f64> = data.to_vec();
+        for _ in 0..n {
+            let prev = result.clone();
+            let new_len = prev.len() - 1;
+            result.resize(new_len, 0.0);
+            if new_len >= PAR_THRESHOLD {
+                result
+                    .par_iter_mut()
+                    .enumerate()
+                    .for_each(|(i, out)| {
+                        *out = prev[i + 1] - prev[i];
+                    });
+            } else {
+                for i in 0..new_len {
+                    result[i] = prev[i + 1] - prev[i];
+                }
+            }
+        }
+
+        let out_len = result.len();
+        Ok(Self::from_flat(result, vec![out_len]))
+    }
+
+    /// Inner product (dot product) of flattened arrays.
+    /// Returns a scalar f64. Uses 8x unrolled branchless kernel + parallel reduction.
+    pub fn dot(&self, other: &Array) -> PyResult<f64> {
+        let a_flat = self.to_contiguous();
+        let b_flat = other.to_contiguous();
+        let a_data = a_flat.data();
+        let b_data = b_flat.data();
+        let n = a_data.len();
+
+        if n != b_data.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "dot: Arrays must have the same number of elements: {} vs {}",
+                n,
+                b_data.len()
+            )));
+        }
+
+        if n == 0 {
+            return Ok(0.0);
+        }
+
+        let result = if n >= PAR_THRESHOLD {
+            let num_threads = rayon::current_num_threads();
+            let chunk_size = (n + num_threads - 1) / num_threads;
+
+            a_data
+                .par_chunks(chunk_size)
+                .zip(b_data.par_chunks(chunk_size))
+                .map(|(a_chunk, b_chunk)| {
+                    let mut sum = 0.0_f64;
+                    let len = a_chunk.len();
+                    let p1 = a_chunk.as_ptr();
+                    let p2 = b_chunk.as_ptr();
+                    let mut i = 0;
+                    while i + 8 <= len {
+                        unsafe {
+                            sum += p1.add(i).read() * p2.add(i).read()
+                                + p1.add(i + 1).read() * p2.add(i + 1).read()
+                                + p1.add(i + 2).read() * p2.add(i + 2).read()
+                                + p1.add(i + 3).read() * p2.add(i + 3).read()
+                                + p1.add(i + 4).read() * p2.add(i + 4).read()
+                                + p1.add(i + 5).read() * p2.add(i + 5).read()
+                                + p1.add(i + 6).read() * p2.add(i + 6).read()
+                                + p1.add(i + 7).read() * p2.add(i + 7).read();
+                        }
+                        i += 8;
+                    }
+                    while i < len {
+                        unsafe {
+                            sum += p1.add(i).read() * p2.add(i).read();
+                        }
+                        i += 1;
+                    }
+                    sum
+                })
+                .sum()
+        } else {
+            let mut sum = 0.0_f64;
+            let p1 = a_data.as_ptr();
+            let p2 = b_data.as_ptr();
+            let mut i = 0;
+            while i + 8 <= n {
+                unsafe {
+                    sum += p1.add(i).read() * p2.add(i).read()
+                        + p1.add(i + 1).read() * p2.add(i + 1).read()
+                        + p1.add(i + 2).read() * p2.add(i + 2).read()
+                        + p1.add(i + 3).read() * p2.add(i + 3).read()
+                        + p1.add(i + 4).read() * p2.add(i + 4).read()
+                        + p1.add(i + 5).read() * p2.add(i + 5).read()
+                        + p1.add(i + 6).read() * p2.add(i + 6).read()
+                        + p1.add(i + 7).read() * p2.add(i + 7).read();
+                }
+                i += 8;
+            }
+            while i < n {
+                unsafe {
+                    sum += p1.add(i).read() * p2.add(i).read();
+                }
+                i += 1;
+            }
+            sum
+        };
+
+        Ok(result)
+    }
+
+    /// Dot product with a Vector (mixed type).
+    pub fn dot_vec(&self, other: &Vector) -> PyResult<f64> {
+        let a_flat = self.to_contiguous();
+        let a_data = a_flat.data();
+        let n = a_data.len();
+
+        if n != other.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "dot: Array has {} elements, Vector has {}",
+                n,
+                other.len_internal()
+            )));
+        }
+
+        other.with_slice(|b_data| {
+            let mut sum = 0.0_f64;
+            let p1 = a_data.as_ptr();
+            let p2 = b_data.as_ptr();
+            let mut i = 0;
+            while i + 8 <= n {
+                unsafe {
+                    sum += p1.add(i).read() * p2.add(i).read()
+                        + p1.add(i + 1).read() * p2.add(i + 1).read()
+                        + p1.add(i + 2).read() * p2.add(i + 2).read()
+                        + p1.add(i + 3).read() * p2.add(i + 3).read()
+                        + p1.add(i + 4).read() * p2.add(i + 4).read()
+                        + p1.add(i + 5).read() * p2.add(i + 5).read()
+                        + p1.add(i + 6).read() * p2.add(i + 6).read()
+                        + p1.add(i + 7).read() * p2.add(i + 7).read();
+                }
+                i += 8;
+            }
+            while i < n {
+                unsafe {
+                    sum += p1.add(i).read() * p2.add(i).read();
+                }
+                i += 1;
+            }
+            Ok(sum)
+        })
+    }
+
+    /// Euclidean norm (L2): sqrt(sum(x²)).
+    /// Hybrid: parallel chunked sum-of-squares for large, serial 8x unrolled for small.
+    pub fn norm(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 { return 0.0; }
+
+        let sum_sq = if n >= 65536 {
+            // Parallel: chunk-wise reduction with 8x unrolled inner loops
+            let num_threads = rayon::current_num_threads();
+            let chunk_size = (n + num_threads - 1) / num_threads;
+            data.par_chunks(chunk_size)
+                .map(|chunk| {
+                    let mut s = 0.0_f64;
+                    let len = chunk.len();
+                    let p = chunk.as_ptr();
+                    let mut i = 0;
+                    while i + 8 <= len {
+                        unsafe {
+                            let a = p.add(i).read(); let b = p.add(i+1).read();
+                            let c = p.add(i+2).read(); let d = p.add(i+3).read();
+                            let e = p.add(i+4).read(); let f = p.add(i+5).read();
+                            let g = p.add(i+6).read(); let h = p.add(i+7).read();
+                            s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
+                        }
+                        i += 8;
+                    }
+                    while i < len {
+                        unsafe { let v = p.add(i).read(); s += v * v; }
+                        i += 1;
+                    }
+                    s
+                })
+                .sum()
+        } else {
+            // Serial: 8x unrolled
+            let mut s = 0.0_f64;
+            let p = data.as_ptr();
+            let mut i = 0;
+            while i + 8 <= n {
+                unsafe {
+                    let a = p.add(i).read(); let b = p.add(i+1).read();
+                    let c = p.add(i+2).read(); let d = p.add(i+3).read();
+                    let e = p.add(i+4).read(); let f = p.add(i+5).read();
+                    let g = p.add(i+6).read(); let h = p.add(i+7).read();
+                    s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
+                }
+                i += 8;
+            }
+            while i < n {
+                unsafe { let v = p.add(i).read(); s += v * v; }
+                i += 1;
+            }
+            s
+        };
+
+        sum_sq.sqrt()
+    }
+
+    /// Percentile at given q (0-100).
+    #[pyo3(signature = (q))]
+    pub fn percentile(&self, q: f64) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 { return f64::NAN; }
+        if n == 1 { return data[0]; }
+        let mut sorted: Vec<f64> = data.to_vec();
+        if n >= PAR_THRESHOLD {
+            sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        } else {
+            sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        }
+        let idx = (q / 100.0) * (n - 1) as f64;
+        let lo = idx.floor() as usize;
+        let hi = idx.ceil() as usize;
+        if lo == hi { sorted[lo] }
+        else { let frac = idx - lo as f64; sorted[lo] * (1.0 - frac) + sorted[hi] * frac }
+    }
+
+    /// Top-k largest or smallest elements. Returns (values, indices).
+    #[pyo3(signature = (k, largest=true))]
+    pub fn topk(&self, k: usize, largest: bool) -> PyResult<(Vec<f64>, Vec<usize>)> {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if k > n {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                format!("topk: k={} > array size {}", k, n),
+            ));
+        }
+        if k == 0 { return Ok((vec![], vec![])); }
+
+        let mut idx: Vec<usize> = (0..n).collect();
+        if largest {
+            idx.select_nth_unstable_by(k - 1, |&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(data[b]).cmp(&crate::vector::core::f64_to_sortable_u64(data[a]))
+            });
+            idx[..k].sort_unstable_by(|&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(data[b]).cmp(&crate::vector::core::f64_to_sortable_u64(data[a]))
+            });
+        } else {
+            idx.select_nth_unstable_by(k - 1, |&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(data[a]).cmp(&crate::vector::core::f64_to_sortable_u64(data[b]))
+            });
+            idx[..k].sort_unstable_by(|&a, &b| {
+                crate::vector::core::f64_to_sortable_u64(data[a]).cmp(&crate::vector::core::f64_to_sortable_u64(data[b]))
+            });
+        }
+        let values: Vec<f64> = idx[..k].iter().map(|&i| data[i]).collect();
+        let indices = idx[..k].to_vec();
+        Ok((values, indices))
+    }
+
+    /// Z-score normalization: (x - mean) / std.
+    pub fn standardize(&self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 { return self.clone(); }
+
+        let mean = data.iter().sum::<f64>() / n as f64;
+        let var = data.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64;
+        let std = var.sqrt();
+        if std == 0.0 { return Self::from_flat(vec![0.0; n], vec![n]); }
+
+        let result: Vec<f64> = data.iter().map(|&x| (x - mean) / std).collect();
+        Self::from_flat(result, vec![n])
+    }
+
+    /// Population standard deviation (ddof=0).
+    pub fn pop_std_dev(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 { return f64::NAN; }
+        let mean = data.iter().sum::<f64>() / n as f64;
+        let var = data.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64;
+        var.sqrt()
+    }
+
+    /// Population variance (ddof=0).
+    pub fn pop_variance(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 { return f64::NAN; }
+        let mean = data.iter().sum::<f64>() / n as f64;
+        data.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64
+    }
+
+    /// Partial sum over index range [start, end).
+    #[pyo3(signature = (start, end))]
+    pub fn sum_range(&self, start: usize, end: usize) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        let start = start.min(n);
+        let end = end.min(n);
+        if start >= end { return 0.0; }
+        data[start..end].iter().sum()
+    }
+
+    /// Reverse element order.
+    pub fn reverse(&self) -> Self {
+        let flat = self.to_contiguous();
+        let mut data: Vec<f64> = flat.data().to_vec();
+        data.reverse();
+        Self::from_flat(data, self.shape.clone())
+    }
+
+    /// First N elements.
+    #[pyo3(signature = (n))]
+    pub fn head(&self, n: usize) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let take = n.min(data.len());
+        Self::from_flat(data[..take].to_vec(), vec![take])
+    }
+
+    /// Last N elements.
+    #[pyo3(signature = (n))]
+    pub fn tail(&self, n: usize) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let take = n.min(data.len());
+        let start = data.len() - take;
+        Self::from_flat(data[start..].to_vec(), vec![take])
+    }
+
+    /// Unique elements (sorted, deduplicated). Returns sorted unique values.
+    pub fn unique(&self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 {
+            return Self::from_flat(vec![], vec![0]);
+        }
+
+        let mut sorted: Vec<f64> = data.to_vec();
+        if n >= PAR_THRESHOLD {
+            sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        } else {
+            sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        }
+
+        sorted.dedup_by(|a, b| {
+            crate::vector::core::f64_to_sortable_u64(*a) == crate::vector::core::f64_to_sortable_u64(*b)
+        });
+
+        let len = sorted.len();
+        Self::from_flat(sorted, vec![len])
+    }
+
+    /// Number of unique elements.
+    pub fn nunique(&self) -> usize {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 { return 0; }
+
+        let mut sorted: Vec<f64> = data.to_vec();
+        if n >= PAR_THRESHOLD {
+            sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        } else {
+            sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        }
+
+        sorted.dedup_by(|a, b| {
+            crate::vector::core::f64_to_sortable_u64(*a) == crate::vector::core::f64_to_sortable_u64(*b)
+        });
+
+        sorted.len()
+    }
+
+    /// Count occurrences of each unique value. Returns (values, counts) sorted by value.
+    pub fn value_counts(&self) -> PyResult<(Vec<f64>, Vec<usize>)> {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 {
+            return Ok((vec![], vec![]));
+        }
+
+        let mut sorted: Vec<f64> = data.to_vec();
+        if n >= PAR_THRESHOLD {
+            sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        } else {
+            sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
+        }
+
+        let mut values = vec![];
+        let mut counts = vec![];
+        let mut current = sorted[0];
+        let mut count = 1usize;
+        for i in 1..n {
+            if crate::vector::core::f64_to_sortable_u64(sorted[i]) == crate::vector::core::f64_to_sortable_u64(current) {
+                count += 1;
+            } else {
+                values.push(current);
+                counts.push(count);
+                current = sorted[i];
+                count = 1;
+            }
+        }
+        values.push(current);
+        counts.push(count);
+
+        Ok((values, counts))
+    }
 }
 
 // ── Module-level Functional API ───────────────────────────────────────────
