@@ -2696,6 +2696,114 @@ impl Array {
 
         Ok((values, counts))
     }
+
+    // ── NaN-aware reductions ──────────────────────────────────────────────
+
+    /// Sum ignoring NaN values.
+    pub fn nansum(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        data.iter().filter(|x| !x.is_nan()).sum()
+    }
+
+    /// Mean ignoring NaN values.
+    pub fn nanmean(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let (sum, count) = data.iter().fold((0.0, 0usize), |(s, c), &x| {
+            if x.is_nan() { (s, c) } else { (s + x, c + 1) }
+        });
+        if count == 0 { f64::NAN } else { sum / count as f64 }
+    }
+
+    /// Min ignoring NaN values.
+    pub fn nanmin(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let mut result = f64::INFINITY;
+        for &x in data {
+            if !x.is_nan() && x < result {
+                result = x;
+            }
+        }
+        if result == f64::INFINITY { f64::NAN } else { result }
+    }
+
+    /// Max ignoring NaN values.
+    pub fn nanmax(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let mut result = f64::NEG_INFINITY;
+        for &x in data {
+            if !x.is_nan() && x > result {
+                result = x;
+            }
+        }
+        if result == f64::NEG_INFINITY { f64::NAN } else { result }
+    }
+
+    /// Index of min ignoring NaN values.
+    pub fn nanargmin(&self) -> PyResult<usize> {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let mut best_val = f64::INFINITY;
+        let mut best_idx = 0;
+        let mut found = false;
+        for (i, &x) in data.iter().enumerate() {
+            if !x.is_nan() && x < best_val {
+                best_val = x;
+                best_idx = i;
+                found = true;
+            }
+        }
+        if !found {
+            return Err(pyo3::exceptions::PyValueError::new_err("nanargmin: all NaN values"));
+        }
+        Ok(best_idx)
+    }
+
+    /// Index of max ignoring NaN values.
+    pub fn nanargmax(&self) -> PyResult<usize> {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let mut best_val = f64::NEG_INFINITY;
+        let mut best_idx = 0;
+        let mut found = false;
+        for (i, &x) in data.iter().enumerate() {
+            if !x.is_nan() && x > best_val {
+                best_val = x;
+                best_idx = i;
+                found = true;
+            }
+        }
+        if !found {
+            return Err(pyo3::exceptions::PyValueError::new_err("nanargmax: all NaN values"));
+        }
+        Ok(best_idx)
+    }
+
+    /// Product ignoring NaN values.
+    pub fn nanprod(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        data.iter().filter(|x| !x.is_nan()).product()
+    }
+
+    /// Variance ignoring NaN values (population, ddof=0).
+    pub fn nanvar(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let valid: Vec<f64> = data.iter().copied().filter(|x| !x.is_nan()).collect();
+        let n = valid.len();
+        if n == 0 { return f64::NAN; }
+        let mean = valid.iter().sum::<f64>() / n as f64;
+        valid.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64
+    }
+
+    /// Standard deviation ignoring NaN values (sample, ddof=1).
+    pub fn nanstd(&self) -> f64 {
+        self.nanvar().sqrt()
+    }
 }
 
 // ── Module-level Functional API ───────────────────────────────────────────
