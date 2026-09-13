@@ -1017,6 +1017,74 @@ impl Tensor {
         Tensor::from_array(result, false)
     }
 
+    /// Elementwise remainder (fmod).
+    pub fn fmod(&self, divisor: f64) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.map_elements(|x| x % divisor);
+        drop(d);
+        Tensor::from_array(result, false)
+    }
+
+    /// Logical AND (elementwise, treats nonzero as true).
+    pub fn logical_and(&self, other: &Tensor) -> Self {
+        let a = self.data_ptr.read().unwrap();
+        let b = other.data_ptr.read().unwrap();
+        let a_flat = a.to_contiguous();
+        let b_flat = b.to_contiguous();
+        let ad = a_flat.data();
+        let bd = b_flat.data();
+        let result: Vec<f64> = ad.iter().zip(bd.iter()).map(|(&x, &y)| if x != 0.0 && y != 0.0 { 1.0 } else { 0.0 }).collect();
+        let arr = Array::from_flat(result, a.shape_ref().to_vec());
+        drop(a); drop(b);
+        Tensor::from_array(arr, false)
+    }
+
+    /// Logical OR (elementwise).
+    pub fn logical_or(&self, other: &Tensor) -> Self {
+        let a = self.data_ptr.read().unwrap();
+        let b = other.data_ptr.read().unwrap();
+        let a_flat = a.to_contiguous();
+        let b_flat = b.to_contiguous();
+        let ad = a_flat.data();
+        let bd = b_flat.data();
+        let result: Vec<f64> = ad.iter().zip(bd.iter()).map(|(&x, &y)| if x != 0.0 || y != 0.0 { 1.0 } else { 0.0 }).collect();
+        let arr = Array::from_flat(result, a.shape_ref().to_vec());
+        drop(a); drop(b);
+        Tensor::from_array(arr, false)
+    }
+
+    /// Logical NOT (elementwise).
+    pub fn logical_not(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.map_elements(|x| if x == 0.0 { 1.0 } else { 0.0 });
+        drop(d);
+        Tensor::from_array(result, false)
+    }
+
+    /// All elements nonzero.
+    pub fn all(&self) -> bool {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.to_contiguous().data().iter().all(|&x| x != 0.0);
+        drop(d);
+        result
+    }
+
+    /// Any element nonzero.
+    pub fn any(&self) -> bool {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.to_contiguous().data().iter().any(|&x| x != 0.0);
+        drop(d);
+        result
+    }
+
+    /// Indices of nonzero elements.
+    pub fn nonzero(&self) -> Vec<usize> {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.nonzero();
+        drop(d);
+        result
+    }
+
     /// Transpose the last two dimensions.
     pub fn transpose(&self) -> Self {
         let t = self.data_ptr.read().unwrap().transpose_internal();
