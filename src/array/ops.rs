@@ -1377,35 +1377,69 @@ impl Array {
 
     pub fn max_axis0(&self) -> PyResult<Vector> {
         let (r, c) = (self.nrows(), self.ncols());
-        let contig = self.to_contiguous();
-        let out: Vec<f64> = if contig.is_f32() {
-            let d = contig.data_f32();
-            let acc: Vec<f64> = (0..c).map(|j| d[j] as f64).collect();
-            let result = (1..r).into_par_iter().fold(|| acc.clone(), |mut acc, i| {
-                let base = i * c;
-                for j in 0..c {
-                    let v = d[base + j] as f64;
-                    if v > acc[j] { acc[j] = v; }
+        if self.is_contiguous() {
+            let d = self.data();
+            if r * c < 500_000 {
+                let mut acc = d[..c].to_vec();
+                let mut j = 0;
+                while j + 8 <= c {
+                    unsafe {
+                        let mut best = [0.0_f64; 8];
+                        std::ptr::copy_nonoverlapping(d.as_ptr().add(j), best.as_mut_ptr(), 8);
+                        for i in 1..r {
+                            let row = d.as_ptr().add(i * c + j);
+                            for k in 0..8 {
+                                let v = *row.add(k);
+                                if v > best[k] { best[k] = v; }
+                            }
+                        }
+                        std::ptr::copy_nonoverlapping(best.as_ptr(), acc.as_mut_ptr().add(j), 8);
+                    }
+                    j += 8;
                 }
-                acc
-            }).reduce(|| vec![f64::NEG_INFINITY; c], |a, b| {
-                (0..c).map(|j| if a[j] > b[j] { a[j] } else { b[j] }).collect()
-            });
-            result
+                for i in 1..r {
+                    let base = i * c;
+                    for jj in j..c {
+                        if d[base + jj] > acc[jj] { acc[jj] = d[base + jj]; }
+                    }
+                }
+                Ok(Vector::new(acc))
+            } else {
+                use rayon::prelude::*;
+                let nthreads = rayon::current_num_threads().max(1);
+                let chunk_size = (c / nthreads).max(1);
+                let mut out = d[..c].to_vec();
+                out.par_chunks_mut(chunk_size)
+                    .enumerate()
+                    .for_each(|(t, out_chunk)| {
+                        let col_start = t * chunk_size;
+                        let col_end = (col_start + out_chunk.len()).min(c);
+                        out_chunk.copy_from_slice(&d[col_start..col_end]);
+                        for i in 1..r {
+                            let row = &d[i * c + col_start..i * c + col_end];
+                            for (o, v) in out_chunk.iter_mut().zip(row.iter()) {
+                                if *v > *o { *o = *v; }
+                            }
+                        }
+                    });
+                Ok(Vector::new(out))
+            }
         } else {
-            let d = contig.data();
-            let acc: Vec<f64> = d[..c].to_vec();
-            (1..r).into_par_iter().fold(|| acc.clone(), |mut acc, i| {
+            let contig = self.to_contiguous();
+            let d = if contig.is_f32() {
+                contig.data_f32().iter().map(|&x| x as f64).collect::<Vec<_>>()
+            } else {
+                contig.data().to_vec()
+            };
+            let mut acc = d[..c].to_vec();
+            for i in 1..r {
                 let base = i * c;
                 for j in 0..c {
                     if d[base + j] > acc[j] { acc[j] = d[base + j]; }
                 }
-                acc
-            }).reduce(|| vec![f64::NEG_INFINITY; c], |a, b| {
-                (0..c).map(|j| if a[j] > b[j] { a[j] } else { b[j] }).collect()
-            })
-        };
-        Ok(Vector::new(out))
+            }
+            Ok(Vector::new(acc))
+        }
     }
 
     pub fn max_axis1(&self) -> PyResult<Vector> {
@@ -1429,34 +1463,69 @@ impl Array {
 
     pub fn min_axis0(&self) -> PyResult<Vector> {
         let (r, c) = (self.nrows(), self.ncols());
-        let contig = self.to_contiguous();
-        let out: Vec<f64> = if contig.is_f32() {
-            let d = contig.data_f32();
-            let acc: Vec<f64> = (0..c).map(|j| d[j] as f64).collect();
-            (1..r).into_par_iter().fold(|| acc.clone(), |mut acc, i| {
-                let base = i * c;
-                for j in 0..c {
-                    let v = d[base + j] as f64;
-                    if v < acc[j] { acc[j] = v; }
+        if self.is_contiguous() {
+            let d = self.data();
+            if r * c < 500_000 {
+                let mut acc = d[..c].to_vec();
+                let mut j = 0;
+                while j + 8 <= c {
+                    unsafe {
+                        let mut best = [0.0_f64; 8];
+                        std::ptr::copy_nonoverlapping(d.as_ptr().add(j), best.as_mut_ptr(), 8);
+                        for i in 1..r {
+                            let row = d.as_ptr().add(i * c + j);
+                            for k in 0..8 {
+                                let v = *row.add(k);
+                                if v < best[k] { best[k] = v; }
+                            }
+                        }
+                        std::ptr::copy_nonoverlapping(best.as_ptr(), acc.as_mut_ptr().add(j), 8);
+                    }
+                    j += 8;
                 }
-                acc
-            }).reduce(|| vec![f64::INFINITY; c], |a, b| {
-                (0..c).map(|j| if a[j] < b[j] { a[j] } else { b[j] }).collect()
-            })
+                for i in 1..r {
+                    let base = i * c;
+                    for jj in j..c {
+                        if d[base + jj] < acc[jj] { acc[jj] = d[base + jj]; }
+                    }
+                }
+                Ok(Vector::new(acc))
+            } else {
+                use rayon::prelude::*;
+                let nthreads = rayon::current_num_threads().max(1);
+                let chunk_size = (c / nthreads).max(1);
+                let mut out = d[..c].to_vec();
+                out.par_chunks_mut(chunk_size)
+                    .enumerate()
+                    .for_each(|(t, out_chunk)| {
+                        let col_start = t * chunk_size;
+                        let col_end = (col_start + out_chunk.len()).min(c);
+                        out_chunk.copy_from_slice(&d[col_start..col_end]);
+                        for i in 1..r {
+                            let row = &d[i * c + col_start..i * c + col_end];
+                            for (o, v) in out_chunk.iter_mut().zip(row.iter()) {
+                                if *v < *o { *o = *v; }
+                            }
+                        }
+                    });
+                Ok(Vector::new(out))
+            }
         } else {
-            let d = contig.data();
-            let acc: Vec<f64> = d[..c].to_vec();
-            (1..r).into_par_iter().fold(|| acc.clone(), |mut acc, i| {
+            let contig = self.to_contiguous();
+            let d = if contig.is_f32() {
+                contig.data_f32().iter().map(|&x| x as f64).collect::<Vec<_>>()
+            } else {
+                contig.data().to_vec()
+            };
+            let mut acc = d[..c].to_vec();
+            for i in 1..r {
                 let base = i * c;
                 for j in 0..c {
                     if d[base + j] < acc[j] { acc[j] = d[base + j]; }
                 }
-                acc
-            }).reduce(|| vec![f64::INFINITY; c], |a, b| {
-                (0..c).map(|j| if a[j] < b[j] { a[j] } else { b[j] }).collect()
-            })
-        };
-        Ok(Vector::new(out))
+            }
+            Ok(Vector::new(acc))
+        }
     }
 
     pub fn min_axis1(&self) -> PyResult<Vector> {

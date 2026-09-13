@@ -90,8 +90,10 @@ impl Array {
     pub fn trace(&self) -> PyResult<f64> {
         self.assert_square("trace")?;
         let n = self.nrows();
-        let d = self.to_vec_f64();
-        Ok((0..n).map(|i| d[i*n+i]).sum())
+        let ncols = self.ncols();
+        Ok(self.with_slice_f64(|d| {
+            (0..n).map(|i| d[i * ncols + i]).sum::<f64>()
+        }))
     }
 
     // ... other methods kept same for compatibility ...
