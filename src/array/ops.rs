@@ -2800,10 +2800,107 @@ impl Array {
         valid.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64
     }
 
-    /// Standard deviation ignoring NaN values (sample, ddof=1).
+    /// Standard deviation ignoring NaN values (population, ddof=0).
     pub fn nanstd(&self) -> f64 {
         self.nanvar().sqrt()
     }
+
+    // ── Common 1D operations ─────────────────────────────────────────────
+
+    /// Peak-to-peak (max - min).
+    pub fn ptp(&self) -> f64 {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        if data.is_empty() { return 0.0; }
+        let mut lo = data[0];
+        let mut hi = data[0];
+        for &x in &data[1..] {
+            if x < lo { lo = x; }
+            if x > hi { hi = x; }
+        }
+        hi - lo
+    }
+
+    /// Indices of non-zero elements. Returns flat indices.
+    pub fn nonzero(&self) -> Vec<usize> {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let n = data.len();
+        if n == 0 { return vec![]; }
+
+        nonzero_scalar(data)
+    }
+
+    /// Binary search in sorted array. Adaptive: per-query binary search for small q,
+    /// sort+merge for large q (cache-friendly sequential scan).
+    pub fn searchsorted(&self, values: &Array) -> Vec<usize> {
+        let flat = self.to_contiguous();
+        let data = flat.data();
+        let v_flat = values.to_contiguous();
+        let queries = v_flat.data();
+        let q = queries.len();
+        let n = data.len();
+
+        if q == 0 { return vec![]; }
+        if n == 0 { return vec![0; q]; }
+
+        // Adaptive: if q * log2(n) < n, binary search wins; otherwise sort+merge
+        let log_n = (64 - n.leading_zeros()) as usize; // ceil(log2(n))
+        if q * log_n < n {
+            // Small q: per-query binary search
+            return queries.iter().map(|&v| {
+                match data.binary_search_by(|x| x.partial_cmp(&v).unwrap_or(std::cmp::Ordering::Equal)) {
+                    Ok(i) | Err(i) => i,
+                }
+            }).collect();
+        }
+
+        // Large q: sort queries + single sequential merge pass
+        let mut order: Vec<usize> = (0..q).collect();
+        order.sort_unstable_by(|&a, &b| {
+            queries[a].partial_cmp(&queries[b]).unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+        let mut results = vec![0usize; q];
+        let mut cursor = 0usize;
+        for &qi in &order {
+            let val = queries[qi];
+            while cursor < n && data[cursor] < val {
+                cursor += 1;
+            }
+            results[qi] = cursor;
+        }
+        results
+    }
+}
+
+// ── nonzero helpers (free functions, not PyO3 methods) ────────────────────
+
+fn nonzero_scalar(data: &[f64]) -> Vec<usize> {
+    let n = data.len();
+    let nwords = n.div_ceil(64);
+    let mut masks = Vec::with_capacity(nwords);
+    let mut total = 0usize;
+    for chunk in data.chunks(64) {
+        let mut m: u64 = 0;
+        for (i, &x) in chunk.iter().enumerate() {
+            m |= ((x != 0.0) as u64) << i;
+        }
+        total += m.count_ones() as usize;
+        masks.push(m);
+    }
+
+    let mut out = Vec::with_capacity(total);
+    for (chunk_idx, &m) in masks.iter().enumerate() {
+        let base = chunk_idx * 64;
+        let mut bits = m;
+        while bits != 0 {
+            let tz = bits.trailing_zeros();
+            out.push(base + tz as usize);
+            bits &= bits - 1;
+        }
+    }
+    out
 }
 
 // ── Module-level Functional API ───────────────────────────────────────────
