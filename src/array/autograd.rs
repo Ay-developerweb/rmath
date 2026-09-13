@@ -767,69 +767,147 @@ impl Tensor {
     // ── Reduction Ops ────────────────────────────────────────────────────
 
     /// Sum all elements, returning a scalar Tensor with autograd support.
-    pub fn sum(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let total: f64 = d.sum_all();
-        drop(d);
-        let res_data = Array::from_flat(vec![total], vec![1]);
-        let requires_grad = self.requires_grad;
-        let mut res = Tensor::from_array(res_data, requires_grad);
-        if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Sum, inputs: vec![self.clone()] }));
+    /// If `dim` is provided, reduces along that axis and returns a Tensor.
+    pub fn sum(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+        match dim {
+            Some(axis) => {
+                let d = self.data_ptr.read().unwrap();
+                let result = d.sum(py, Some(axis), false)?;
+                drop(d);
+                let mut vec_result = result.extract::<Vector>()?;
+                let arr = vec_result.into_array();
+                Ok(Tensor::from_array(arr, false))
+            }
+            None => {
+                let d = self.data_ptr.read().unwrap();
+                let total: f64 = d.sum_all();
+                drop(d);
+                let res_data = Array::from_flat(vec![total], vec![1]);
+                let requires_grad = self.requires_grad;
+                let mut res = Tensor::from_array(res_data, requires_grad);
+                if is_grad_enabled_internal() && res.requires_grad {
+                    res.node = Some(Arc::new(GraphNode { op: OpType::Sum, inputs: vec![self.clone()] }));
+                }
+                Ok(res)
+            }
         }
-        res
     }
 
     /// Mean of all elements, returning a scalar Tensor.
-    pub fn mean(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let n = d.len() as f64;
-        let total: f64 = d.sum_all();
-        drop(d);
-        let res_data = Array::from_flat(vec![total / n], vec![1]);
-        let requires_grad = self.requires_grad;
-        let mut res = Tensor::from_array(res_data, requires_grad);
-        if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Mean, inputs: vec![self.clone()] }));
+    /// If `dim` is provided, reduces along that axis.
+    pub fn mean(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+        match dim {
+            Some(axis) => {
+                let d = self.data_ptr.read().unwrap();
+                let result = d.mean(py, Some(axis), false)?;
+                drop(d);
+                let mut vec_result = result.extract::<Vector>()?;
+                let arr = vec_result.into_array();
+                Ok(Tensor::from_array(arr, false))
+            }
+            None => {
+                let d = self.data_ptr.read().unwrap();
+                let n = d.len() as f64;
+                let total: f64 = d.sum_all();
+                drop(d);
+                let res_data = Array::from_flat(vec![total / n], vec![1]);
+                let requires_grad = self.requires_grad;
+                let mut res = Tensor::from_array(res_data, requires_grad);
+                if is_grad_enabled_internal() && res.requires_grad {
+                    res.node = Some(Arc::new(GraphNode { op: OpType::Mean, inputs: vec![self.clone()] }));
+                }
+                Ok(res)
+            }
         }
-        res
     }
 
     /// Minimum value across all elements.
-    pub fn min(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let val = d.min_no_axis();
-        drop(d);
-        let res_data = Array::from_flat(vec![val], vec![1]);
-        Tensor::from_array(res_data, false)
+    /// If `dim` is provided, reduces along that axis.
+    pub fn min(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+        match dim {
+            Some(axis) => {
+                let d = self.data_ptr.read().unwrap();
+                let result = d.min(py, Some(axis), false)?;
+                drop(d);
+                let mut vec_result = result.extract::<Vector>()?;
+                let arr = vec_result.into_array();
+                Ok(Tensor::from_array(arr, false))
+            }
+            None => {
+                let d = self.data_ptr.read().unwrap();
+                let val = d.min_no_axis();
+                drop(d);
+                let res_data = Array::from_flat(vec![val], vec![1]);
+                Ok(Tensor::from_array(res_data, false))
+            }
+        }
     }
 
     /// Maximum value across all elements.
-    pub fn max(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let val = d.max_no_axis();
-        drop(d);
-        let res_data = Array::from_flat(vec![val], vec![1]);
-        Tensor::from_array(res_data, false)
+    /// If `dim` is provided, reduces along that axis.
+    pub fn max(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+        match dim {
+            Some(axis) => {
+                let d = self.data_ptr.read().unwrap();
+                let result = d.max(py, Some(axis), false)?;
+                drop(d);
+                let mut vec_result = result.extract::<Vector>()?;
+                let arr = vec_result.into_array();
+                Ok(Tensor::from_array(arr, false))
+            }
+            None => {
+                let d = self.data_ptr.read().unwrap();
+                let val = d.max_no_axis();
+                drop(d);
+                let res_data = Array::from_flat(vec![val], vec![1]);
+                Ok(Tensor::from_array(res_data, false))
+            }
+        }
     }
 
 
     /// Standard deviation of all elements.
-    pub fn std_dev(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let val = d.std_no_axis();
-        drop(d);
-        let res_data = Array::from_flat(vec![val], vec![1]);
-        Tensor::from_array(res_data, false)
+    /// If `dim` is provided, reduces along that axis.
+    pub fn std_dev(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+        match dim {
+            Some(axis) => {
+                let d = self.data_ptr.read().unwrap();
+                let result = d.std_dev(py, Some(axis), false)?;
+                drop(d);
+                let mut vec_result = result.extract::<Vector>()?;
+                let arr = vec_result.into_array();
+                Ok(Tensor::from_array(arr, false))
+            }
+            None => {
+                let d = self.data_ptr.read().unwrap();
+                let val = d.std_no_axis();
+                drop(d);
+                let res_data = Array::from_flat(vec![val], vec![1]);
+                Ok(Tensor::from_array(res_data, false))
+            }
+        }
     }
 
     /// Variance of all elements.
-    pub fn variance(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let val = d.var_no_axis();
-        drop(d);
-        let res_data = Array::from_flat(vec![val], vec![1]);
-        Tensor::from_array(res_data, false)
+    /// If `dim` is provided, reduces along that axis.
+    pub fn variance(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+        match dim {
+            Some(axis) => {
+                let d = self.data_ptr.read().unwrap();
+                let result = d.variance(py, Some(axis), false)?;
+                drop(d);
+                let mut vec_result = result.extract::<Vector>()?;
+                let arr = vec_result.into_array();
+                Ok(Tensor::from_array(arr, false))
+            }
+            None => {
+                let d = self.data_ptr.read().unwrap();
+                let val = d.var_no_axis();
+                drop(d);
+                let res_data = Array::from_flat(vec![val], vec![1]);
+                Ok(Tensor::from_array(res_data, false))
+            }
+        }
     }
 
 
