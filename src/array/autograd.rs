@@ -1101,12 +1101,17 @@ impl Tensor {
 
     pub fn __repr__(&self) -> String {
         let arr_repr = self.data_ptr.read().unwrap().__repr__();
-        // Strip "Array(" prefix and ")" suffix to get just the inner content [...]
-        let inner = arr_repr.strip_prefix("Array(").unwrap_or(&arr_repr);
-        // Only strip the LAST character if it's ')'
-        let inner = if inner.ends_with(')') { &inner[..inner.len()-1] } else { inner };
         let grad_suffix = if self.requires_grad { ", requires_grad=true" } else { "" };
-        format!("tensor({}{})", inner, grad_suffix)
+        // Strip "Array(" prefix and ")" suffix
+        let inner = arr_repr.strip_prefix("Array(").unwrap_or(&arr_repr);
+        let inner = if inner.ends_with(')') { &inner[..inner.len()-1] } else { inner };
+        // For scalar (no brackets in inner), show as tensor(0.0)
+        // For arrays (has brackets), show as tensor([...])
+        if inner.starts_with('[') {
+            format!("tensor({}{})", inner, grad_suffix)
+        } else {
+            format!("tensor({}{})", inner, grad_suffix)
+        }
     }
 
     // ── Static Constructors ──────────────────────────────────────────────

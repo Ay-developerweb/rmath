@@ -2868,7 +2868,7 @@ impl Array {
         }
 
         if shape.is_empty() {
-            return format!("Array([{}]{})", fmt_val(*d.first().unwrap_or(&0.0)), dtype_suffix);
+            return format!("Array({}{})", fmt_val(*d.first().unwrap_or(&0.0)), dtype_suffix);
         }
 
         if shape.len() == 1 {
