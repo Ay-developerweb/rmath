@@ -910,6 +910,48 @@ impl Tensor {
         }
     }
 
+    /// Index of maximum value along axis.
+    pub fn argmax(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+        match dim {
+            Some(axis) => {
+                let d = self.data_ptr.read().unwrap();
+                let result = d.argmax(py, Some(axis), false)?;
+                drop(d);
+                let mut vec_result = result.extract::<Vector>()?;
+                let arr = vec_result.into_array();
+                Ok(Tensor::from_array(arr, false))
+            }
+            None => {
+                let d = self.data_ptr.read().unwrap();
+                let val = d.argmax_no_axis();
+                drop(d);
+                let res_data = Array::from_flat(vec![val as f64], vec![1]);
+                Ok(Tensor::from_array(res_data, false))
+            }
+        }
+    }
+
+    /// Index of minimum value along axis.
+    pub fn argmin(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+        match dim {
+            Some(axis) => {
+                let d = self.data_ptr.read().unwrap();
+                let result = d.argmin(py, Some(axis), false)?;
+                drop(d);
+                let mut vec_result = result.extract::<Vector>()?;
+                let arr = vec_result.into_array();
+                Ok(Tensor::from_array(arr, false))
+            }
+            None => {
+                let d = self.data_ptr.read().unwrap();
+                let val = d.argmin_no_axis();
+                drop(d);
+                let res_data = Array::from_flat(vec![val as f64], vec![1]);
+                Ok(Tensor::from_array(res_data, false))
+            }
+        }
+    }
+
 
     // ── Shape Ops ────────────────────────────────────────────────────────
 
@@ -917,6 +959,62 @@ impl Tensor {
     pub fn reshape(&self, new_shape: Vec<isize>) -> PyResult<Self> {
         let reshaped = self.data_ptr.read().unwrap().reshape(new_shape)?;
         Ok(Tensor::from_array(reshaped, self.requires_grad))
+    }
+
+    /// Top-k elements. Returns (values_vector, indices).
+    pub fn topk(&self, k: usize, largest: bool) -> PyResult<(Vector, Vec<usize>)> {
+        let d = self.data_ptr.read().unwrap();
+        let (vals, idxs) = d.topk(k, largest)?;
+        drop(d);
+        Ok((Vector::new(vals), idxs))
+    }
+
+    /// Unique elements (sorted).
+    pub fn unique(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.unique();
+        drop(d);
+        Tensor::from_array(result, false)
+    }
+
+    /// Clamp values to minimum.
+    pub fn clamp_min(&self, min: f64) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.clamp(min, f64::INFINITY);
+        drop(d);
+        Tensor::from_array(result, false)
+    }
+
+    /// Clamp values to maximum.
+    pub fn clamp_max(&self, max: f64) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.clamp(f64::NEG_INFINITY, max);
+        drop(d);
+        Tensor::from_array(result, false)
+    }
+
+    /// Sign of each element (-1, 0, 1).
+    pub fn sign(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let signed = d.map_elements(|x| x.signum());
+        drop(d);
+        Tensor::from_array(signed, false)
+    }
+
+    /// Negate all elements.
+    pub fn neg(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let negated = d.map_elements(|x| -x);
+        drop(d);
+        Tensor::from_array(negated, false)
+    }
+
+    /// Reciprocal square root (1/sqrt(x)).
+    pub fn rsqrt(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let result = d.map_elements(|x| 1.0 / x.sqrt());
+        drop(d);
+        Tensor::from_array(result, false)
     }
 
     /// Transpose the last two dimensions.
