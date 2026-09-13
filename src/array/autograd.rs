@@ -1025,6 +1025,11 @@ impl Tensor {
         Tensor::from_array(result, false)
     }
 
+    /// Elementwise remainder (alias for fmod).
+    pub fn remainder(&self, divisor: f64) -> Self {
+        self.fmod(divisor)
+    }
+
     /// Logical AND (elementwise, treats nonzero as true).
     pub fn logical_and(&self, other: &Tensor) -> Self {
         let a = self.data_ptr.read().unwrap();
