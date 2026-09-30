@@ -924,13 +924,16 @@ class Array:
     def flatten(self) -> "Array":
         """Flatten to a 1D Array (row-major order).
 
+        Zero-copy view when the array is contiguous (shares storage with the
+        original); copies when non-contiguous. Mutations do not propagate
+        between the view and the original (copy-on-write).
+
         Returns:
-            A new 1D Array containing all elements.
+            A 1D Array containing all elements.
 
         Example:
             >>> Array([[1, 2, 3], [4, 5, 6]]).flatten()
-            Array([
-                   [ 1.0000,  2.0000,  3.0000,  4.0000,  5.0000,  6.0000]])
+            Array([ 1.0000,  2.0000,  3.0000,  4.0000,  5.0000,  6.0000])
         """
         ...
     def squeeze(self) -> "Array":

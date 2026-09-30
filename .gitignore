@@ -51,6 +51,7 @@ Thumbs.db
 apply_ui.py
 AGENTS.md
 target.md
+HARNESS_LOG.md
 
 # Python build artifacts
 *.egg-info/

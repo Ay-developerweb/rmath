@@ -248,7 +248,7 @@ ok &= check("zeros_nd([2,3,4]) size",   a44.size, 24)
 record("N-D zeros_nd correctness", ok, 0, 0)
 
 ok  = check("reshape shape",   RM_LARGE.reshape([COLS_LARGE, ROWS_LARGE]).shape, [COLS_LARGE, ROWS_LARGE])
-ok &= check("flatten shape",   RM_LARGE.flatten().shape, [1, N_LARGE])
+ok &= check("flatten shape",   RM_LARGE.flatten().shape, [N_LARGE])
 ok &= check("squeeze",         Array.zeros_nd([1, 3, 1]).squeeze().shape, [3])
 ok &= check("expand_dims ax0", Array.zeros(3, 3).expand_dims(0).shape, [1, 3, 3])
 ok &= check("expand_dims ax1", Array.zeros(3, 3).expand_dims(1).shape, [3, 1, 3])

@@ -1,6 +1,6 @@
 use super::core::{Array, PAR_THRESHOLD};
 use crate::vector::kernels::{
-    map_kernel, map_kernel_f32, zip_kernel, zip_kernel_f32, KERNEL_SERIAL_MAX,
+    map_kernel, map_kernel_f32, zip_kernel, zip_kernel_f32,
 };
 use crate::vector::vector_int::VectorInt;
 use crate::vector::{Vector, Vector32};
@@ -635,7 +635,7 @@ impl Array {
     /// Matrix multiplication (dot product).
     ///
     /// Supports 2D matrix multiplication and vector-matrix multiplication.
-    /// Operates outside the Python GIL using the `faer` and `matrixmultiply` backends.
+    /// Operates outside the Python GIL using the `faer` backend.
     ///
     /// Examples:
     ///     >>> import rmath.array as ra
@@ -798,7 +798,16 @@ impl Array {
         self.map_elements(|x| x.cosh())
     }
     pub fn tanh(&self) -> Self {
-        self.map_elements(|x| x.tanh())
+        if !self.is_f32() && self.is_contiguous() {
+            let n = self.len();
+            let mut out = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            let src = self.data();
+            crate::vector::simd_trig::tanh_batch(src, &mut out);
+            Self::from_flat(out, self.shape.clone())
+        } else {
+            self.map_elements(crate::vector::kernels::fast_tanh)
+        }
     }
     pub fn ceil(&self) -> Self {
         self.op_unary(fast_ceil_f64, fast_ceil_f32)
@@ -845,9 +854,10 @@ impl Array {
 
     /// Calculate the sum of all elements in the array.
     ///
-    /// Uses Kahan compensated summation to maintain precision even with millions
-    /// of elements.
-    /// Calculate the sum of all elements in the array.
+    /// Uses blocked pairwise summation (an 8-way tree over contiguous
+    /// 128-element blocks), so rounding error grows like O(log n) additions
+    /// instead of O(n) -- the same summation scheme NumPy uses. f32 inputs
+    /// accumulate in f64.
     pub fn sum_all(&self) -> f64 {
         let contig = self.to_contiguous();
         if contig.is_f32() {
@@ -857,9 +867,10 @@ impl Array {
             }
             if s.len() >= 524_288 {
                 let chunk_size = s.len() / rayon::current_num_threads().max(1);
-                s.par_chunks(chunk_size)
-                    .map(|chunk| fast_sum_f32(chunk))
-                    .sum()
+                let chunk_sums: Vec<f64> = s.par_chunks(chunk_size)
+                    .map(fast_sum_f32)
+                    .collect();
+                fast_sum_f64(&chunk_sums)
             } else {
                 fast_sum_f32(s)
             }
@@ -870,9 +881,10 @@ impl Array {
             }
             if s.len() >= 524_288 {
                 let chunk_size = s.len() / rayon::current_num_threads().max(1);
-                s.par_chunks(chunk_size)
-                    .map(|chunk| fast_sum_f64(chunk))
-                    .sum()
+                let chunk_sums: Vec<f64> = s.par_chunks(chunk_size)
+                    .map(fast_sum_f64)
+                    .collect();
+                fast_sum_f64(&chunk_sums)
             } else {
                 fast_sum_f64(s)
             }
@@ -954,7 +966,10 @@ impl Array {
                 let chunk_size = d.len() / rayon::current_num_threads().max(1);
                 d.par_chunks(chunk_size)
                     .map(|chunk| fast_min_f32(chunk))
-                    .reduce(|| f64::INFINITY, f64::min)
+                    .reduce(
+                        || f64::INFINITY,
+                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) },
+                    )
             } else {
                 fast_min_f32(d)
             }
@@ -967,7 +982,10 @@ impl Array {
                 let chunk_size = d.len() / rayon::current_num_threads().max(1);
                 d.par_chunks(chunk_size)
                     .map(|chunk| fast_min_f64(chunk))
-                    .reduce(|| f64::INFINITY, f64::min)
+                    .reduce(
+                        || f64::INFINITY,
+                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) },
+                    )
             } else {
                 fast_min_f64(d)
             }
@@ -986,7 +1004,10 @@ impl Array {
                 let chunk_size = d.len() / rayon::current_num_threads().max(1);
                 d.par_chunks(chunk_size)
                     .map(|chunk| fast_max_f32(chunk))
-                    .reduce(|| f64::NEG_INFINITY, f64::max)
+                    .reduce(
+                        || f64::NEG_INFINITY,
+                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) },
+                    )
             } else {
                 fast_max_f32(d)
             }
@@ -999,7 +1020,10 @@ impl Array {
                 let chunk_size = d.len() / rayon::current_num_threads().max(1);
                 d.par_chunks(chunk_size)
                     .map(|chunk| fast_max_f64(chunk))
-                    .reduce(|| f64::NEG_INFINITY, f64::max)
+                    .reduce(
+                        || f64::NEG_INFINITY,
+                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) },
+                    )
             } else {
                 fast_max_f64(d)
             }
@@ -1048,7 +1072,8 @@ impl Array {
 
     /// Compute the sum of array elements over a given axis.
     ///
-    /// If `axis` is None, sums all elements using Kahan compensated summation.
+    /// If `axis` is None, sums all elements using blocked pairwise summation
+    /// (f32 inputs accumulate in f64).
     /// If `axis` is 0, computes the sum of each column (returns a Vector).
     /// If `axis` is 1, computes the sum of each row (returns a Vector).
     ///
@@ -1377,7 +1402,8 @@ impl Array {
 
     pub fn max_axis0(&self) -> PyResult<Vector> {
         let (r, c) = (self.nrows(), self.ncols());
-        if self.is_contiguous() {
+        // f32 storage cannot be viewed via data(); the else-branch converts it.
+        if self.is_contiguous() && !self.is_f32() {
             let d = self.data();
             if r * c < 500_000 {
                 let mut acc = d[..c].to_vec();
@@ -1386,12 +1412,20 @@ impl Array {
                     unsafe {
                         let mut best = [0.0_f64; 8];
                         std::ptr::copy_nonoverlapping(d.as_ptr().add(j), best.as_mut_ptr(), 8);
+                        let mut nan = [false; 8];
                         for i in 1..r {
                             let row = d.as_ptr().add(i * c + j);
                             for k in 0..8 {
                                 let v = *row.add(k);
-                                if v > best[k] { best[k] = v; }
+                                if v.is_nan() {
+                                    nan[k] = true;
+                                } else if v > best[k] {
+                                    best[k] = v;
+                                }
                             }
+                        }
+                        for k in 0..8 {
+                            if nan[k] { best[k] = f64::NAN; }
                         }
                         std::ptr::copy_nonoverlapping(best.as_ptr(), acc.as_mut_ptr().add(j), 8);
                     }
@@ -1400,7 +1434,12 @@ impl Array {
                 for i in 1..r {
                     let base = i * c;
                     for jj in j..c {
-                        if d[base + jj] > acc[jj] { acc[jj] = d[base + jj]; }
+                        let v = d[base + jj];
+                        if v.is_nan() {
+                            acc[jj] = f64::NAN;
+                        } else if v > acc[jj] {
+                            acc[jj] = v;
+                        }
                     }
                 }
                 Ok(Vector::new(acc))
@@ -1415,11 +1454,19 @@ impl Array {
                         let col_start = t * chunk_size;
                         let col_end = (col_start + out_chunk.len()).min(c);
                         out_chunk.copy_from_slice(&d[col_start..col_end]);
+                        let mut nan = vec![false; out_chunk.len()];
                         for i in 1..r {
                             let row = &d[i * c + col_start..i * c + col_end];
-                            for (o, v) in out_chunk.iter_mut().zip(row.iter()) {
-                                if *v > *o { *o = *v; }
+                            for (k, (o, v)) in out_chunk.iter_mut().zip(row.iter()).enumerate() {
+                                if v.is_nan() {
+                                    nan[k] = true;
+                                } else if *v > *o {
+                                    *o = *v;
+                                }
                             }
+                        }
+                        for (k, o) in out_chunk.iter_mut().enumerate() {
+                            if nan[k] { *o = f64::NAN; }
                         }
                     });
                 Ok(Vector::new(out))
@@ -1435,7 +1482,12 @@ impl Array {
             for i in 1..r {
                 let base = i * c;
                 for j in 0..c {
-                    if d[base + j] > acc[j] { acc[j] = d[base + j]; }
+                    let v = d[base + j];
+                    if v.is_nan() {
+                        acc[j] = f64::NAN;
+                    } else if v > acc[j] {
+                        acc[j] = v;
+                    }
                 }
             }
             Ok(Vector::new(acc))
@@ -1463,7 +1515,8 @@ impl Array {
 
     pub fn min_axis0(&self) -> PyResult<Vector> {
         let (r, c) = (self.nrows(), self.ncols());
-        if self.is_contiguous() {
+        // f32 storage cannot be viewed via data(); the else-branch converts it.
+        if self.is_contiguous() && !self.is_f32() {
             let d = self.data();
             if r * c < 500_000 {
                 let mut acc = d[..c].to_vec();
@@ -1472,12 +1525,20 @@ impl Array {
                     unsafe {
                         let mut best = [0.0_f64; 8];
                         std::ptr::copy_nonoverlapping(d.as_ptr().add(j), best.as_mut_ptr(), 8);
+                        let mut nan = [false; 8];
                         for i in 1..r {
                             let row = d.as_ptr().add(i * c + j);
                             for k in 0..8 {
                                 let v = *row.add(k);
-                                if v < best[k] { best[k] = v; }
+                                if v.is_nan() {
+                                    nan[k] = true;
+                                } else if v < best[k] {
+                                    best[k] = v;
+                                }
                             }
+                        }
+                        for k in 0..8 {
+                            if nan[k] { best[k] = f64::NAN; }
                         }
                         std::ptr::copy_nonoverlapping(best.as_ptr(), acc.as_mut_ptr().add(j), 8);
                     }
@@ -1486,7 +1547,12 @@ impl Array {
                 for i in 1..r {
                     let base = i * c;
                     for jj in j..c {
-                        if d[base + jj] < acc[jj] { acc[jj] = d[base + jj]; }
+                        let v = d[base + jj];
+                        if v.is_nan() {
+                            acc[jj] = f64::NAN;
+                        } else if v < acc[jj] {
+                            acc[jj] = v;
+                        }
                     }
                 }
                 Ok(Vector::new(acc))
@@ -1501,11 +1567,19 @@ impl Array {
                         let col_start = t * chunk_size;
                         let col_end = (col_start + out_chunk.len()).min(c);
                         out_chunk.copy_from_slice(&d[col_start..col_end]);
+                        let mut nan = vec![false; out_chunk.len()];
                         for i in 1..r {
                             let row = &d[i * c + col_start..i * c + col_end];
-                            for (o, v) in out_chunk.iter_mut().zip(row.iter()) {
-                                if *v < *o { *o = *v; }
+                            for (k, (o, v)) in out_chunk.iter_mut().zip(row.iter()).enumerate() {
+                                if v.is_nan() {
+                                    nan[k] = true;
+                                } else if *v < *o {
+                                    *o = *v;
+                                }
                             }
+                        }
+                        for (k, o) in out_chunk.iter_mut().enumerate() {
+                            if nan[k] { *o = f64::NAN; }
                         }
                     });
                 Ok(Vector::new(out))
@@ -1521,7 +1595,12 @@ impl Array {
             for i in 1..r {
                 let base = i * c;
                 for j in 0..c {
-                    if d[base + j] < acc[j] { acc[j] = d[base + j]; }
+                    let v = d[base + j];
+                    if v.is_nan() {
+                        acc[j] = f64::NAN;
+                    } else if v < acc[j] {
+                        acc[j] = v;
+                    }
                 }
             }
             Ok(Vector::new(acc))
@@ -3045,8 +3124,8 @@ pub fn normal(loc: f64, scale: f64, shape: Vec<usize>) -> Array {
 
 macro_rules! binary_elem_op {
     ($out:expr, $a:expr, $b:expr, $n:expr, $t:ty, $op:tt) => {{
-        if $n >= KERNEL_SERIAL_MAX {
-            let chunk_size = ($n / rayon::current_num_threads()).max(32_768);
+        if $n >= crate::vector::kernels::PAR_THRESHOLD {
+            let chunk_size = ($n / (rayon::current_num_threads() * 4)).max(4096);
             $out.par_chunks_mut(chunk_size)
                 .zip($a.par_chunks(chunk_size))
                 .zip($b.par_chunks(chunk_size))
@@ -3157,8 +3236,9 @@ impl Array {
                 let d1 = &s_data;
                 let d2 = &o_data;
 
-                let mut out = vec![0.0_f32; total];
-                if total >= PAR_THRESHOLD {
+                let mut out: Vec<f32> = Vec::with_capacity(total);
+                unsafe { out.set_len(total); }
+                if total >= crate::vector::kernels::PAR_THRESHOLD {
                     out.par_chunks_exact_mut(cout)
                         .enumerate()
                         .for_each(|(i, out_row)| {
@@ -3322,8 +3402,9 @@ impl Array {
             let d2 = &o_data;
             let total = rout * cout;
 
-            let mut out = vec![0.0_f64; total];
-            if total >= PAR_THRESHOLD {
+            let mut out: Vec<f64> = Vec::with_capacity(total);
+            unsafe { out.set_len(total); }
+            if total >= crate::vector::kernels::PAR_THRESHOLD {
                 out.par_chunks_exact_mut(cout)
                     .enumerate()
                     .for_each(|(i, out_row)| {
@@ -3646,13 +3727,21 @@ impl Array {
             } else {
                 other.clone()
             };
-            return s2d.matmul_array(&o2d);
+            let res = s2d.matmul_array(&o2d)?;
+            // Squeeze back to original rank: (1D @ 2D) -> (m,), (2D @ 1D) -> (m,)
+            if nd1 == 1 && nd2 >= 2 && res.ndim() == 2 && res.shape[0] == 1 {
+                return res.reshape(vec![res.shape[1] as isize]);
+            }
+            if nd2 == 1 && nd1 >= 2 && res.ndim() == 2 && res.shape[1] == 1 {
+                return res.reshape(vec![res.shape[0] as isize]);
+            }
+            return Ok(res);
         }
 
         let is_both_f32 = self.is_f32() && other.is_f32();
 
         if is_both_f32 {
-            // 2D Fast Path using matrixmultiply sgemm (single precision)
+            // 2D Fast Path using faer gemm (single precision)
             if nd1 == 2 && nd2 == 2 {
                 let m = self.nrows();
                 let k = self.ncols();
@@ -3675,18 +3764,16 @@ impl Array {
                 let o_slice = o_contig.data_f32();
 
                 unsafe {
-                    matrixmultiply::sgemm(
+                    crate::array::gemm::gemm_f32(
                         m,
                         k,
                         n,
-                        1.0,
                         s_slice.as_ptr(),
                         rsa,
                         csa,
                         o_slice.as_ptr(),
                         rsb,
                         csb,
-                        0.0,
                         out.as_mut_ptr(),
                         n as isize,
                         1,
@@ -3762,18 +3849,16 @@ impl Array {
                 }
 
                 unsafe {
-                    matrixmultiply::sgemm(
+                    crate::array::gemm::gemm_f32(
                         m,
                         k,
                         n,
-                        1.0,
                         s_slice.as_ptr().offset(offset1),
                         rsa,
                         csa,
                         o_slice.as_ptr().offset(offset2),
                         rsb,
                         csb,
-                        0.0,
                         out_data.as_mut_ptr().add(i * slice_size),
                         n as isize,
                         1,
@@ -3784,7 +3869,7 @@ impl Array {
             return Ok(Self::from_flat_f32(out_data, res_shape));
         }
 
-        // 2D Fast Path using matrixmultiply dgemm (double precision)
+        // 2D Fast Path using faer gemm (double precision)
         if nd1 == 2 && nd2 == 2 {
             let m = self.nrows();
             let k = self.ncols();
@@ -3821,18 +3906,16 @@ impl Array {
             };
 
             unsafe {
-                matrixmultiply::dgemm(
+                crate::array::gemm::gemm_f64(
                     m,
                     k,
                     n,
-                    1.0,
                     s_slice.as_ptr(),
                     rsa,
                     csa,
                     o_slice.as_ptr(),
                     rsb,
                     csb,
-                    0.0,
                     out.as_mut_ptr(),
                     n as isize,
                     1,
@@ -3908,18 +3991,16 @@ impl Array {
             }
 
             unsafe {
-                matrixmultiply::dgemm(
+                crate::array::gemm::gemm_f64(
                     m,
                     k,
                     n,
-                    1.0,
                     s_slice.as_ptr().offset(offset1),
                     rsa,
                     csa,
                     o_slice.as_ptr().offset(offset2),
                     rsb,
                     csb,
-                    0.0,
                     out_data.as_mut_ptr().add(i * slice_size),
                     n as isize,
                     1,
@@ -4018,8 +4099,70 @@ impl Array {
 
 // ── Fast SIMD-friendly Unrolled Reduction Helpers ──────────────────────────
 
-#[inline(always)]
+/// Block size of the pairwise summation tree's leaves. Inside a block the
+/// 8-way unrolled loop chains at most `SUM_BLOCK / 8` additions per
+/// accumulator, which bounds that block's rounding error; leaf blocks are
+/// merged through a small binary-counter stack (a handful of additions per
+/// block), and leaves are combined by an 8-way tree, so the total error
+/// grows like O(log8(n)) additions instead of O(n) -- the same summation
+/// scheme NumPy uses. Leaves are processed iteratively in one function so
+/// large slices do not pay one call per block.
+const SUM_BLOCK: usize = 128;
+const SUM_LEAF: usize = 16_384;
+
 fn fast_sum_f64(s: &[f64]) -> f64 {
+    if s.len() <= SUM_LEAF {
+        return sum_leaf_f64(s);
+    }
+    let part = (s.len() + 7) / 8;
+    let a = fast_sum_f64(&s[0..part]);
+    let b = fast_sum_f64(&s[part..2 * part]);
+    let c = fast_sum_f64(&s[2 * part..3 * part]);
+    let d = fast_sum_f64(&s[3 * part..4 * part]);
+    let e = fast_sum_f64(&s[4 * part..5 * part]);
+    let f = fast_sum_f64(&s[5 * part..6 * part]);
+    let g = fast_sum_f64(&s[6 * part..7 * part]);
+    let h = fast_sum_f64(&s[7 * part..]);
+    ((a + b) + (c + d)) + ((e + f) + (g + h))
+}
+
+/// Iterative pairwise leaf: sum `SUM_BLOCK`-element blocks (chain <= 16 per
+/// accumulator) and merge their partials through a binary counter so each
+/// block sum is added to the result at most log2(#blocks) times.
+#[inline(always)]
+fn sum_leaf_f64(s: &[f64]) -> f64 {
+    let mut levels: [f64; 64] = [0.0; 64];
+    let mut used: u64 = 0;
+    let mut blocks = s.chunks(SUM_BLOCK);
+    for block in &mut blocks {
+        let mut x = sum_block_f64(block);
+        let mut k = 0usize;
+        while used & (1u64 << k) != 0 {
+            x = levels[k] + x;
+            levels[k] = 0.0;
+            used &= !(1u64 << k);
+            k += 1;
+        }
+        levels[k] = x;
+        used |= 1u64 << k;
+    }
+    if used == 0 {
+        return 0.0;
+    }
+    // Merge occupied slots low-to-high (each partial added once; empty slots
+    // are skipped, so no zero-fill noise).
+    let mut total = 0.0;
+    let mut u = used;
+    while u != 0 {
+        let k = u.trailing_zeros() as usize;
+        total += levels[k];
+        u &= u - 1;
+    }
+    total
+}
+
+#[inline(always)]
+fn sum_block_f64(s: &[f64]) -> f64 {
     let mut chunks = s.chunks_exact(8);
     let mut s0 = 0.0f64;
     let mut s1 = 0.0f64;
@@ -4046,32 +4189,78 @@ fn fast_sum_f64(s: &[f64]) -> f64 {
     total
 }
 
-#[inline(always)]
 fn fast_sum_f32(s: &[f32]) -> f64 {
+    if s.len() <= SUM_LEAF {
+        return sum_leaf_f32(s);
+    }
+    let part = (s.len() + 7) / 8;
+    let a = fast_sum_f32(&s[0..part]);
+    let b = fast_sum_f32(&s[part..2 * part]);
+    let c = fast_sum_f32(&s[2 * part..3 * part]);
+    let d = fast_sum_f32(&s[3 * part..4 * part]);
+    let e = fast_sum_f32(&s[4 * part..5 * part]);
+    let f = fast_sum_f32(&s[5 * part..6 * part]);
+    let g = fast_sum_f32(&s[6 * part..7 * part]);
+    let h = fast_sum_f32(&s[7 * part..]);
+    ((a + b) + (c + d)) + ((e + f) + (g + h))
+}
+
+#[inline(always)]
+fn sum_leaf_f32(s: &[f32]) -> f64 {
+    let mut levels: [f64; 64] = [0.0; 64];
+    let mut used: u64 = 0;
+    let mut blocks = s.chunks(SUM_BLOCK);
+    for block in &mut blocks {
+        let mut x = sum_block_f32(block);
+        let mut k = 0usize;
+        while used & (1u64 << k) != 0 {
+            x = levels[k] + x;
+            levels[k] = 0.0;
+            used &= !(1u64 << k);
+            k += 1;
+        }
+        levels[k] = x;
+        used |= 1u64 << k;
+    }
+    if used == 0 {
+        return 0.0;
+    }
+    let mut total = 0.0;
+    let mut u = used;
+    while u != 0 {
+        let k = u.trailing_zeros() as usize;
+        total += levels[k];
+        u &= u - 1;
+    }
+    total
+}
+
+#[inline(always)]
+fn sum_block_f32(s: &[f32]) -> f64 {
     let mut chunks = s.chunks_exact(8);
-    let mut s0 = 0.0f32;
-    let mut s1 = 0.0f32;
-    let mut s2 = 0.0f32;
-    let mut s3 = 0.0f32;
-    let mut s4 = 0.0f32;
-    let mut s5 = 0.0f32;
-    let mut s6 = 0.0f32;
-    let mut s7 = 0.0f32;
+    let mut s0 = 0.0f64;
+    let mut s1 = 0.0f64;
+    let mut s2 = 0.0f64;
+    let mut s3 = 0.0f64;
+    let mut s4 = 0.0f64;
+    let mut s5 = 0.0f64;
+    let mut s6 = 0.0f64;
+    let mut s7 = 0.0f64;
     for c in &mut chunks {
-        s0 += c[0];
-        s1 += c[1];
-        s2 += c[2];
-        s3 += c[3];
-        s4 += c[4];
-        s5 += c[5];
-        s6 += c[6];
-        s7 += c[7];
+        s0 += c[0] as f64;
+        s1 += c[1] as f64;
+        s2 += c[2] as f64;
+        s3 += c[3] as f64;
+        s4 += c[4] as f64;
+        s5 += c[5] as f64;
+        s6 += c[6] as f64;
+        s7 += c[7] as f64;
     }
     let mut total = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7));
     for &rem in chunks.remainder() {
-        total += rem;
+        total += rem as f64;
     }
-    total as f64
+    total
 }
 
 #[inline(always)]
@@ -4086,6 +4275,7 @@ fn fast_min_f64(s: &[f64]) -> f64 {
     let mut m5 = f64::INFINITY;
     let mut m6 = f64::INFINITY;
     let mut m7 = f64::INFINITY;
+    let mut has_nan = false;
     for c in &mut chunks {
         if c[0] < m0 { m0 = c[0]; }
         if c[1] < m1 { m1 = c[1]; }
@@ -4095,6 +4285,11 @@ fn fast_min_f64(s: &[f64]) -> f64 {
         if c[5] < m5 { m5 = c[5]; }
         if c[6] < m6 { m6 = c[6]; }
         if c[7] < m7 { m7 = c[7]; }
+        // Exactly 8 elements (chunks_exact): const trip count lets LLVM
+        // vectorize the NaN test to compare+movemask instead of a
+        // serialized per-lane scalar chain.
+        let arr: &[f64; 8] = c.try_into().unwrap();
+        has_nan |= arr.iter().any(|&v| v.is_nan());
     }
     let mut min_val = if m0 < m1 { m0 } else { m1 };
     let min_23 = if m2 < m3 { m2 } else { m3 };
@@ -4105,8 +4300,9 @@ fn fast_min_f64(s: &[f64]) -> f64 {
     min_val = if min_val < min_47 { min_val } else { min_47 };
     for &rem in chunks.remainder() {
         if rem < min_val { min_val = rem; }
+        has_nan |= rem.is_nan();
     }
-    min_val
+    if has_nan { f64::NAN } else { min_val }
 }
 
 #[inline(always)]
@@ -4121,6 +4317,7 @@ fn fast_min_f32(s: &[f32]) -> f64 {
     let mut m5 = f32::INFINITY;
     let mut m6 = f32::INFINITY;
     let mut m7 = f32::INFINITY;
+    let mut has_nan = false;
     for c in &mut chunks {
         if c[0] < m0 { m0 = c[0]; }
         if c[1] < m1 { m1 = c[1]; }
@@ -4130,6 +4327,8 @@ fn fast_min_f32(s: &[f32]) -> f64 {
         if c[5] < m5 { m5 = c[5]; }
         if c[6] < m6 { m6 = c[6]; }
         if c[7] < m7 { m7 = c[7]; }
+        let arr: &[f32; 8] = c.try_into().unwrap();
+        has_nan |= arr.iter().any(|&v| v.is_nan());
     }
     let mut min_val = if m0 < m1 { m0 } else { m1 };
     let min_23 = if m2 < m3 { m2 } else { m3 };
@@ -4140,8 +4339,9 @@ fn fast_min_f32(s: &[f32]) -> f64 {
     min_val = if min_val < min_47 { min_val } else { min_47 };
     for &rem in chunks.remainder() {
         if rem < min_val { min_val = rem; }
+        has_nan |= rem.is_nan();
     }
-    min_val as f64
+    if has_nan { f64::NAN } else { min_val as f64 }
 }
 
 #[inline(always)]
@@ -4156,6 +4356,7 @@ fn fast_max_f64(s: &[f64]) -> f64 {
     let mut m5 = f64::NEG_INFINITY;
     let mut m6 = f64::NEG_INFINITY;
     let mut m7 = f64::NEG_INFINITY;
+    let mut has_nan = false;
     for c in &mut chunks {
         if c[0] > m0 { m0 = c[0]; }
         if c[1] > m1 { m1 = c[1]; }
@@ -4165,6 +4366,8 @@ fn fast_max_f64(s: &[f64]) -> f64 {
         if c[5] > m5 { m5 = c[5]; }
         if c[6] > m6 { m6 = c[6]; }
         if c[7] > m7 { m7 = c[7]; }
+        let arr: &[f64; 8] = c.try_into().unwrap();
+        has_nan |= arr.iter().any(|&v| v.is_nan());
     }
     let mut max_val = if m0 > m1 { m0 } else { m1 };
     let max_23 = if m2 > m3 { m2 } else { m3 };
@@ -4175,8 +4378,9 @@ fn fast_max_f64(s: &[f64]) -> f64 {
     max_val = if max_val > max_47 { max_val } else { max_47 };
     for &rem in chunks.remainder() {
         if rem > max_val { max_val = rem; }
+        has_nan |= rem.is_nan();
     }
-    max_val
+    if has_nan { f64::NAN } else { max_val }
 }
 
 #[inline(always)]
@@ -4191,6 +4395,7 @@ fn fast_max_f32(s: &[f32]) -> f64 {
     let mut m5 = f32::NEG_INFINITY;
     let mut m6 = f32::NEG_INFINITY;
     let mut m7 = f32::NEG_INFINITY;
+    let mut has_nan = false;
     for c in &mut chunks {
         if c[0] > m0 { m0 = c[0]; }
         if c[1] > m1 { m1 = c[1]; }
@@ -4200,6 +4405,8 @@ fn fast_max_f32(s: &[f32]) -> f64 {
         if c[5] > m5 { m5 = c[5]; }
         if c[6] > m6 { m6 = c[6]; }
         if c[7] > m7 { m7 = c[7]; }
+        let arr: &[f32; 8] = c.try_into().unwrap();
+        has_nan |= arr.iter().any(|&v| v.is_nan());
     }
     let mut max_val = if m0 > m1 { m0 } else { m1 };
     let max_23 = if m2 > m3 { m2 } else { m3 };
@@ -4210,8 +4417,9 @@ fn fast_max_f32(s: &[f32]) -> f64 {
     max_val = if max_val > max_47 { max_val } else { max_47 };
     for &rem in chunks.remainder() {
         if rem > max_val { max_val = rem; }
+        has_nan |= rem.is_nan();
     }
-    max_val as f64
+    if has_nan { f64::NAN } else { max_val as f64 }
 }
 
 #[inline(always)]
@@ -4219,6 +4427,9 @@ fn fast_argmin_f64(s: &[f64]) -> usize {
     if s.is_empty() { return 0; }
     let mut min_idx = 0;
     let mut min_val = s[0];
+    // NumPy semantics: argmin over data containing NaN returns the FIRST
+    // NaN's index. Ascending scan order => first match is the answer.
+    let mut first_nan = usize::MAX;
     let chunks = s.chunks_exact(4);
     let rem = chunks.remainder();
     let mut base = 0;
@@ -4227,12 +4438,19 @@ fn fast_argmin_f64(s: &[f64]) -> usize {
         if c[1] < min_val { min_val = c[1]; min_idx = base + 1; }
         if c[2] < min_val { min_val = c[2]; min_idx = base + 2; }
         if c[3] < min_val { min_val = c[3]; min_idx = base + 3; }
+        if first_nan == usize::MAX {
+            if c[0].is_nan() { first_nan = base; }
+            else if c[1].is_nan() { first_nan = base + 1; }
+            else if c[2].is_nan() { first_nan = base + 2; }
+            else if c[3].is_nan() { first_nan = base + 3; }
+        }
         base += 4;
     }
     for (i, &v) in rem.iter().enumerate() {
+        if first_nan == usize::MAX && v.is_nan() { first_nan = base + i; }
         if v < min_val { min_val = v; min_idx = base + i; }
     }
-    min_idx
+    if first_nan != usize::MAX { first_nan } else { min_idx }
 }
 
 fn parallel_argmin_f64(s: &[f64]) -> usize {
@@ -4251,7 +4469,14 @@ fn parallel_argmin_f64(s: &[f64]) -> usize {
         .reduce(
             || (0, f64::INFINITY),
             |(idx_a, val_a), (idx_b, val_b)| {
-                if val_b < val_a || (val_b == val_a && idx_b < idx_a) {
+                let a_nan = val_a.is_nan();
+                let b_nan = val_b.is_nan();
+                if a_nan || b_nan {
+                    // NumPy: if any NaN exists the answer is the FIRST NaN.
+                    if a_nan && b_nan {
+                        if idx_b < idx_a { (idx_b, val_b) } else { (idx_a, val_a) }
+                    } else if a_nan { (idx_a, val_a) } else { (idx_b, val_b) }
+                } else if val_b < val_a || (val_b == val_a && idx_b < idx_a) {
                     (idx_b, val_b)
                 } else {
                     (idx_a, val_a)
@@ -4266,6 +4491,7 @@ fn fast_argmin_f32(s: &[f32]) -> usize {
     if s.is_empty() { return 0; }
     let mut min_idx = 0;
     let mut min_val = s[0];
+    let mut first_nan = usize::MAX;
     let chunks = s.chunks_exact(4);
     let rem = chunks.remainder();
     let mut base = 0;
@@ -4274,12 +4500,19 @@ fn fast_argmin_f32(s: &[f32]) -> usize {
         if c[1] < min_val { min_val = c[1]; min_idx = base + 1; }
         if c[2] < min_val { min_val = c[2]; min_idx = base + 2; }
         if c[3] < min_val { min_val = c[3]; min_idx = base + 3; }
+        if first_nan == usize::MAX {
+            if c[0].is_nan() { first_nan = base; }
+            else if c[1].is_nan() { first_nan = base + 1; }
+            else if c[2].is_nan() { first_nan = base + 2; }
+            else if c[3].is_nan() { first_nan = base + 3; }
+        }
         base += 4;
     }
     for (i, &v) in rem.iter().enumerate() {
+        if first_nan == usize::MAX && v.is_nan() { first_nan = base + i; }
         if v < min_val { min_val = v; min_idx = base + i; }
     }
-    min_idx
+    if first_nan != usize::MAX { first_nan } else { min_idx }
 }
 
 fn parallel_argmin_f32(s: &[f32]) -> usize {
@@ -4296,7 +4529,13 @@ fn parallel_argmin_f32(s: &[f32]) -> usize {
         .reduce(
             || (0, f32::INFINITY),
             |(idx_a, val_a), (idx_b, val_b)| {
-                if val_b < val_a || (val_b == val_a && idx_b < idx_a) {
+                let a_nan = val_a.is_nan();
+                let b_nan = val_b.is_nan();
+                if a_nan || b_nan {
+                    if a_nan && b_nan {
+                        if idx_b < idx_a { (idx_b, val_b) } else { (idx_a, val_a) }
+                    } else if a_nan { (idx_a, val_a) } else { (idx_b, val_b) }
+                } else if val_b < val_a || (val_b == val_a && idx_b < idx_a) {
                     (idx_b, val_b)
                 } else {
                     (idx_a, val_a)
@@ -4311,6 +4550,9 @@ fn fast_argmax_f64(s: &[f64]) -> usize {
     if s.is_empty() { return 0; }
     let mut max_idx = 0;
     let mut max_val = s[0];
+    // NumPy semantics: argmax over data containing NaN returns the FIRST
+    // NaN's index.
+    let mut first_nan = usize::MAX;
     let chunks = s.chunks_exact(4);
     let rem = chunks.remainder();
     let mut base = 0;
@@ -4319,12 +4561,19 @@ fn fast_argmax_f64(s: &[f64]) -> usize {
         if c[1] > max_val { max_val = c[1]; max_idx = base + 1; }
         if c[2] > max_val { max_val = c[2]; max_idx = base + 2; }
         if c[3] > max_val { max_val = c[3]; max_idx = base + 3; }
+        if first_nan == usize::MAX {
+            if c[0].is_nan() { first_nan = base; }
+            else if c[1].is_nan() { first_nan = base + 1; }
+            else if c[2].is_nan() { first_nan = base + 2; }
+            else if c[3].is_nan() { first_nan = base + 3; }
+        }
         base += 4;
     }
     for (i, &v) in rem.iter().enumerate() {
+        if first_nan == usize::MAX && v.is_nan() { first_nan = base + i; }
         if v > max_val { max_val = v; max_idx = base + i; }
     }
-    max_idx
+    if first_nan != usize::MAX { first_nan } else { max_idx }
 }
 
 fn parallel_argmax_f64(s: &[f64]) -> usize {
@@ -4341,7 +4590,13 @@ fn parallel_argmax_f64(s: &[f64]) -> usize {
         .reduce(
             || (0, f64::NEG_INFINITY),
             |(idx_a, val_a), (idx_b, val_b)| {
-                if val_b > val_a || (val_b == val_a && idx_b < idx_a) {
+                let a_nan = val_a.is_nan();
+                let b_nan = val_b.is_nan();
+                if a_nan || b_nan {
+                    if a_nan && b_nan {
+                        if idx_b < idx_a { (idx_b, val_b) } else { (idx_a, val_a) }
+                    } else if a_nan { (idx_a, val_a) } else { (idx_b, val_b) }
+                } else if val_b > val_a || (val_b == val_a && idx_b < idx_a) {
                     (idx_b, val_b)
                 } else {
                     (idx_a, val_a)
@@ -4356,6 +4611,7 @@ fn fast_argmax_f32(s: &[f32]) -> usize {
     if s.is_empty() { return 0; }
     let mut max_idx = 0;
     let mut max_val = s[0];
+    let mut first_nan = usize::MAX;
     let chunks = s.chunks_exact(4);
     let rem = chunks.remainder();
     let mut base = 0;
@@ -4364,12 +4620,19 @@ fn fast_argmax_f32(s: &[f32]) -> usize {
         if c[1] > max_val { max_val = c[1]; max_idx = base + 1; }
         if c[2] > max_val { max_val = c[2]; max_idx = base + 2; }
         if c[3] > max_val { max_val = c[3]; max_idx = base + 3; }
+        if first_nan == usize::MAX {
+            if c[0].is_nan() { first_nan = base; }
+            else if c[1].is_nan() { first_nan = base + 1; }
+            else if c[2].is_nan() { first_nan = base + 2; }
+            else if c[3].is_nan() { first_nan = base + 3; }
+        }
         base += 4;
     }
     for (i, &v) in rem.iter().enumerate() {
+        if first_nan == usize::MAX && v.is_nan() { first_nan = base + i; }
         if v > max_val { max_val = v; max_idx = base + i; }
     }
-    max_idx
+    if first_nan != usize::MAX { first_nan } else { max_idx }
 }
 
 fn parallel_argmax_f32(s: &[f32]) -> usize {
@@ -4386,7 +4649,13 @@ fn parallel_argmax_f32(s: &[f32]) -> usize {
         .reduce(
             || (0, f32::NEG_INFINITY),
             |(idx_a, val_a), (idx_b, val_b)| {
-                if val_b > val_a || (val_b == val_a && idx_b < idx_a) {
+                let a_nan = val_a.is_nan();
+                let b_nan = val_b.is_nan();
+                if a_nan || b_nan {
+                    if a_nan && b_nan {
+                        if idx_b < idx_a { (idx_b, val_b) } else { (idx_a, val_a) }
+                    } else if a_nan { (idx_a, val_a) } else { (idx_b, val_b) }
+                } else if val_b > val_a || (val_b == val_a && idx_b < idx_a) {
                     (idx_b, val_b)
                 } else {
                     (idx_a, val_a)

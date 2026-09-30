@@ -4,6 +4,7 @@
 pub mod core;
 pub mod ops;
 pub mod linalg;
+pub mod gemm;
 pub mod ml;
 pub mod lazy;
 pub mod io;

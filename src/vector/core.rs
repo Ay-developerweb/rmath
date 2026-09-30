@@ -1181,20 +1181,22 @@ impl Vector {
         if self.is_empty() {
             return f64::NAN;
         }
+        // NumPy semantics: NaN anywhere => result NaN.
+        let nan_min = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) };
         match &self.storage {
             VectorStorage::Projected { mapping, count } => {
                 let n = *count;
                 if n >= PAR_THRESHOLD {
-                    (0..n).into_par_iter().map(|i| mapping(i)).reduce(|| f64::INFINITY, f64::min)
+                    (0..n).into_par_iter().map(|i| mapping(i)).reduce(|| f64::INFINITY, nan_min)
                 } else {
-                    (0..n).map(|i| mapping(i)).fold(f64::INFINITY, f64::min)
+                    (0..n).map(|i| mapping(i)).fold(f64::INFINITY, nan_min)
                 }
             }
             _ => self.with_slice(|s| {
                 if s.len() >= PAR_THRESHOLD {
-                    s.par_iter().cloned().reduce(|| f64::INFINITY, f64::min)
+                    s.par_iter().cloned().reduce(|| f64::INFINITY, nan_min)
                 } else {
-                    s.iter().cloned().fold(f64::INFINITY, f64::min)
+                    s.iter().cloned().fold(f64::INFINITY, nan_min)
                 }
             }),
         }
@@ -1204,20 +1206,21 @@ impl Vector {
         if self.is_empty() {
             return f64::NAN;
         }
+        let nan_max = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) };
         match &self.storage {
             VectorStorage::Projected { mapping, count } => {
                 let n = *count;
                 if n >= PAR_THRESHOLD {
-                    (0..n).into_par_iter().map(|i| mapping(i)).reduce(|| f64::NEG_INFINITY, f64::max)
+                    (0..n).into_par_iter().map(|i| mapping(i)).reduce(|| f64::NEG_INFINITY, nan_max)
                 } else {
-                    (0..n).map(|i| mapping(i)).fold(f64::NEG_INFINITY, f64::max)
+                    (0..n).map(|i| mapping(i)).fold(f64::NEG_INFINITY, nan_max)
                 }
             }
             _ => self.with_slice(|s| {
                 if s.len() >= PAR_THRESHOLD {
-                    s.par_iter().cloned().reduce(|| f64::NEG_INFINITY, f64::max)
+                    s.par_iter().cloned().reduce(|| f64::NEG_INFINITY, nan_max)
                 } else {
-                    s.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+                    s.iter().cloned().fold(f64::NEG_INFINITY, nan_max)
                 }
             }),
         }
@@ -1227,6 +1230,7 @@ impl Vector {
         if self.is_empty() {
             return -1;
         }
+        // NumPy semantics: if any NaN is present, return the FIRST NaN's index.
         match &self.storage {
             VectorStorage::Projected { mapping, count } => {
                 let n = *count;
@@ -1237,24 +1241,43 @@ impl Vector {
                         .reduce(
                             || (usize::MAX, f64::INFINITY),
                             |(i1, v1), (i2, v2)| {
-                                if v2 < v1 { (i2, v2) } else { (i1, v1) }
+                                let n1 = v1.is_nan();
+                                let n2 = v2.is_nan();
+                                if n1 || n2 {
+                                    if n1 && n2 {
+                                        if i2 < i1 { (i2, v2) } else { (i1, v1) }
+                                    } else if n1 { (i1, v1) } else { (i2, v2) }
+                                } else if v2 < v1 { (i2, v2) } else { (i1, v1) }
                             },
                         )
                         .0 as isize
                 } else {
                     let mut min_val = f64::INFINITY;
                     let mut min_idx = 0;
+                    let mut first_nan: Option<usize> = None;
                     for i in 0..n {
                         let v = mapping(i);
-                        if v < min_val {
+                        if v.is_nan() {
+                            if first_nan.is_none() {
+                                first_nan = Some(i);
+                            }
+                        } else if v < min_val {
                             min_val = v;
                             min_idx = i;
                         }
                     }
-                    min_idx as isize
+                    match first_nan {
+                        Some(i) => i as isize,
+                        None => min_idx as isize,
+                    }
                 }
             }
             _ => self.with_slice(|s| {
+                for (i, &v) in s.iter().enumerate() {
+                    if v.is_nan() {
+                        return i as isize;
+                    }
+                }
                 s.iter()
                     .enumerate()
                     .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
@@ -1278,24 +1301,43 @@ impl Vector {
                         .reduce(
                             || (usize::MAX, f64::NEG_INFINITY),
                             |(i1, v1), (i2, v2)| {
-                                if v2 > v1 { (i2, v2) } else { (i1, v1) }
+                                let n1 = v1.is_nan();
+                                let n2 = v2.is_nan();
+                                if n1 || n2 {
+                                    if n1 && n2 {
+                                        if i2 < i1 { (i2, v2) } else { (i1, v1) }
+                                    } else if n1 { (i1, v1) } else { (i2, v2) }
+                                } else if v2 > v1 { (i2, v2) } else { (i1, v1) }
                             },
                         )
                         .0 as isize
                 } else {
                     let mut max_val = f64::NEG_INFINITY;
                     let mut max_idx = 0;
+                    let mut first_nan: Option<usize> = None;
                     for i in 0..n {
                         let v = mapping(i);
-                        if v > max_val {
+                        if v.is_nan() {
+                            if first_nan.is_none() {
+                                first_nan = Some(i);
+                            }
+                        } else if v > max_val {
                             max_val = v;
                             max_idx = i;
                         }
                     }
-                    max_idx as isize
+                    match first_nan {
+                        Some(i) => i as isize,
+                        None => max_idx as isize,
+                    }
                 }
             }
             _ => self.with_slice(|s| {
+                for (i, &v) in s.iter().enumerate() {
+                    if v.is_nan() {
+                        return i as isize;
+                    }
+                }
                 s.iter()
                     .enumerate()
                     .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
@@ -1465,16 +1507,18 @@ impl Vector {
     }
 
     pub fn norm_inf(&self) -> f64 {
+        // max|x|: NaN anywhere => NaN (matches np.max(np.abs(x))).
+        let nan_max = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) };
         match &self.storage {
             VectorStorage::Projected { mapping, count } => {
                 let n = *count;
                 if n >= PAR_THRESHOLD {
-                    (0..n).into_par_iter().map(|i| mapping(i).abs()).reduce(|| 0.0, f64::max)
+                    (0..n).into_par_iter().map(|i| mapping(i).abs()).reduce(|| 0.0, nan_max)
                 } else {
-                    (0..n).map(|i| mapping(i).abs()).fold(0.0, f64::max)
+                    (0..n).map(|i| mapping(i).abs()).fold(0.0, nan_max)
                 }
             }
-            _ => self.with_slice(|s| s.iter().map(|x| x.abs()).fold(0.0_f64, f64::max)),
+            _ => self.with_slice(|s| s.iter().map(|x| x.abs()).fold(0.0_f64, nan_max)),
         }
     }
 

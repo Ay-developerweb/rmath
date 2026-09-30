@@ -7,7 +7,7 @@
 
 use rayon::prelude::*;
 
-const PAR_THRESHOLD: usize = 32_768;
+pub const PAR_THRESHOLD: usize = 32_768;
 
 // Elementwise Array kernels stay single-threaded up
 // to this size — the workload is memory-bound there and Rayon task
@@ -94,7 +94,8 @@ pub fn fast_sin(x: f64) -> f64 {
     }
     let q_f = (x * TWO_OVER_PI).round();
     let q = q_f as i64;
-    let r = (x - q_f * PI_2_HI) - q_f * PI_2_LO;
+    let r1 = q_f.mul_add(-PI_2_HI, x);
+    let r = q_f.mul_add(-PI_2_LO, r1);
 
     // Branchless: compute both, blend
     let ps = poly_sin(r);
@@ -112,13 +113,16 @@ pub fn fast_cos(x: f64) -> f64 {
     }
     let q_f = (x * TWO_OVER_PI).round();
     let q = q_f as i64;
-    let r = (x - q_f * PI_2_HI) - q_f * PI_2_LO;
+    let r1 = q_f.mul_add(-PI_2_HI, x);
+    let r = q_f.mul_add(-PI_2_LO, r1);
 
     let ps = poly_sin(r);
     let pc = poly_cos(r);
     let quad = ((q % 4) + 4) % 4;
     let selected = if (quad & 1) == 0 { pc } else { ps };
-    if (quad & 2) != 0 { -selected } else { selected }
+    // Negate iff quad in {1,2}: xor of the two bit tests
+    let negate = ((quad & 1) != 0) != ((quad & 2) != 0);
+    if negate { -selected } else { selected }
 }
 
 /// Fast double-precision exponential using Cody-Waite range reduction and 11-term FMA polynomial.
@@ -130,13 +134,13 @@ pub fn fast_exp(x: f64) -> f64 {
     if x > 709.782712893384 {
         return f64::INFINITY;
     }
-    if x < -708.3964185322641 {
+    if x < -745.1332191019417 {
         return 0.0;
     }
 
     let k_f = (x * LOG2E).round();
     let k = k_f as i64;
-    let r = (x - k_f * LN2_HI) - k_f * LN2_LO;
+    let r = k_f.mul_add(-LN2_LO, k_f.mul_add(-LN2_HI, x));
 
     // 10th order polynomial for e^r (|r| <= 0.35)
     const C2: f64 = 0.5;
@@ -173,7 +177,20 @@ pub fn fast_exp(x: f64) -> f64 {
     );
     let poly = 1.0 + r * (1.0 + r * p);
 
-    let scale = f64::from_bits(((k + 1023) as u64) << 52);
+    let biased = k + 1023;
+    if biased == 2047 {
+        // 2^1024 overflows f64: compute poly * 2^1023 * 2 instead
+        let scale = f64::from_bits(2046u64 << 52);
+        return scale * poly * 2.0;
+    }
+    let scale = if biased >= 1 {
+        f64::from_bits((biased as u64) << 52)
+    } else if biased >= -51 {
+        // Subnormal scale: value = 2^(biased-1023), mantissa = 2^(biased+51)
+        f64::from_bits(1u64 << ((biased + 51) as u32))
+    } else {
+        0.0
+    };
     scale * poly
 }
 
@@ -377,7 +394,9 @@ pub fn fast_cos_f32(x: f32) -> f32 {
     let ps = poly_sin_f32(r);
     let pc = poly_cos_f32(r);
     let selected = if (quad & 1) == 0 { pc } else { ps };
-    if (quad & 2) != 0 { -selected } else { selected }
+    // Negate iff quad in {1,2}: xor of the two bit tests
+    let negate = ((quad & 1) != 0) != ((quad & 2) != 0);
+    if negate { -selected } else { selected }
 }
 
 #[inline(always)]

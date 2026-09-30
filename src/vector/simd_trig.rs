@@ -22,7 +22,8 @@ const C5: f64 = -2.75573192149997879798e-07;
 const C6: f64 = 2.08767569878680989791e-09;
 const C7: f64 = -1.14707455977297247139e-11;
 
-const SIMD_THRESHOLD: usize = 32768;
+const SIMD_THRESHOLD: usize = 32;
+const PAR_SIMD_THRESHOLD: usize = 65_536;
 
 // Scalar fallback
 #[inline(always)]
@@ -49,7 +50,8 @@ pub(crate) fn fast_sin_scalar(x: f64) -> f64 {
     }
     let q_f = (x * TWO_OVER_PI).round();
     let q = q_f as i64;
-    let r = (x - q_f * PI_2_HI) - q_f * PI_2_LO;
+    let r1 = q_f.mul_add(-PI_2_HI, x);
+    let r = q_f.mul_add(-PI_2_LO, r1);
     let ps = poly_sin_scalar(r);
     let pc = poly_cos_scalar(r);
     let quad = ((q % 4) + 4) % 4;
@@ -64,7 +66,8 @@ pub(crate) fn fast_cos_scalar(x: f64) -> f64 {
     }
     let q_f = (x * TWO_OVER_PI).round();
     let q = q_f as i64;
-    let r = (x - q_f * PI_2_HI) - q_f * PI_2_LO;
+    let r1 = q_f.mul_add(-PI_2_HI, x);
+    let r = q_f.mul_add(-PI_2_LO, r1);
     let ps = poly_sin_scalar(r);
     let pc = poly_cos_scalar(r);
     let quad = ((q % 4) + 4) % 4;
@@ -155,8 +158,9 @@ unsafe fn cos_quadrant_masks(q_i32: __m128i) -> (__m256d, __m256d) {
     let bit0 = _mm_and_si128(quad, _mm_set1_epi32(1));
     let swap_mask_32 = _mm_cmpgt_epi32(bit0, zero);
     let bit1 = _mm_and_si128(quad, _mm_set1_epi32(2));
-    let xor_32 = _mm_xor_si128(bit0, bit1);
-    let sign_mask_32 = _mm_cmpgt_epi32(xor_32, zero);
+    let bit1nz_32 = _mm_cmpgt_epi32(bit1, zero);
+    // Negate iff quad in {1,2}: boolean xor of the two bit tests
+    let sign_mask_32 = _mm_xor_si128(swap_mask_32, bit1nz_32);
     let swap_mask_64 = _mm256_cvtepi32_epi64(swap_mask_32);
     let sign_mask_64 = _mm256_cvtepi32_epi64(sign_mask_32);
     (
@@ -220,7 +224,15 @@ pub fn sin_batch(src: &[f64], dst: &mut [f64]) {
         return;
     }
     if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-        unsafe { sin_avx2_batch(src, dst) };
+        if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
+            dst.par_chunks_mut(chunk_size)
+                .zip(src.par_chunks(chunk_size))
+                .for_each(|(d_chunk, s_chunk)| unsafe { sin_avx2_batch(s_chunk, d_chunk) });
+        } else {
+            unsafe { sin_avx2_batch(src, dst) };
+        }
     } else {
         for i in 0..n {
             dst[i] = fast_sin_scalar(src[i]);
@@ -239,7 +251,15 @@ pub fn cos_batch(src: &[f64], dst: &mut [f64]) {
         return;
     }
     if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-        unsafe { cos_avx2_batch(src, dst) };
+        if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
+            dst.par_chunks_mut(chunk_size)
+                .zip(src.par_chunks(chunk_size))
+                .for_each(|(d_chunk, s_chunk)| unsafe { cos_avx2_batch(s_chunk, d_chunk) });
+        } else {
+            unsafe { cos_avx2_batch(src, dst) };
+        }
     } else {
         for i in 0..n {
             dst[i] = fast_cos_scalar(src[i]);
@@ -269,13 +289,26 @@ const EXP_C10: f64 = 2.75573192239858906526e-07;
 pub(crate) fn fast_exp_scalar(x: f64) -> f64 {
     if x.is_nan() { return f64::NAN; }
     if x > 709.782712893384 { return f64::INFINITY; }
-    if x < -708.3964185322641 { return 0.0; }
+    if x < -745.1332191019417 { return 0.0; }
     let k_f = (x * LOG2E).round();
     let k = k_f as i64;
-    let r = (x - k_f * LN2_HI) - k_f * LN2_LO;
+    let r = k_f.mul_add(-LN2_LO, k_f.mul_add(-LN2_HI, x));
     let p = r.mul_add(r.mul_add(r.mul_add(r.mul_add(r.mul_add(r.mul_add(r.mul_add(r.mul_add(EXP_C10, EXP_C9), EXP_C8), EXP_C7), EXP_C6), EXP_C5), EXP_C4), EXP_C3), EXP_C2);
     let poly = 1.0 + r * (1.0 + r * p);
-    let scale = f64::from_bits(((k + 1023) as u64) << 52);
+    let biased = k + 1023;
+    if biased == 2047 {
+        // 2^1024 overflows f64: compute poly * 2^1023 * 2 instead
+        let scale = f64::from_bits(2046u64 << 52);
+        return scale * poly * 2.0;
+    }
+    let scale = if biased >= 1 {
+        f64::from_bits((biased as u64) << 52)
+    } else if biased >= -51 {
+        // Subnormal scale: value = 2^(biased-1023), mantissa = 2^(biased+51)
+        f64::from_bits(1u64 << ((biased + 51) as u32))
+    } else {
+        0.0
+    };
     scale * poly
 }
 
@@ -303,25 +336,51 @@ unsafe fn exp_avx4(x: __m256d) -> __m256d {
     let r2p = _mm256_mul_pd(r2, p);
     let poly = _mm256_add_pd(_mm256_add_pd(_mm256_set1_pd(1.0), r), r2p);
 
-    // Scale by 2^k via bit manipulation
+    // Scale by 2^k via bit manipulation (normal or subnormal encoding)
     let k_i32 = _mm256_cvtpd_epi32(k_f);
-    let biased = _mm_add_epi32(k_i32, _mm_set1_epi32(1023));
-    let biased_i64 = _mm256_cvtepi32_epi64(biased);
-    let exp_bits = _mm256_slli_epi64(biased_i64, 52);
-    let two_k = _mm256_castsi256_pd(exp_bits);
-
-    _mm256_mul_pd(poly, two_k)
+    let biased32 = _mm_add_epi32(k_i32, _mm_set1_epi32(1023));
+    let biased = _mm256_cvtepi32_epi64(biased32);
+    let normal_bits = _mm256_slli_epi64::<52>(biased);
+    let shift = _mm256_add_epi64(biased, _mm256_set1_epi64x(51));
+    let sub_bits = _mm256_sllv_epi64(_mm256_set1_epi64x(1), shift);
+    let use_normal = _mm256_cmpgt_epi64(biased, _mm256_setzero_si256());
+    // k = 1024: 2^1024 overflows f64, use 2^1023 and double afterwards
+    let is_max_k = _mm256_cmpeq_epi64(biased, _mm256_set1_epi64x(2047));
+    let maxk_bits = _mm256_slli_epi64::<52>(_mm256_sub_epi64(biased, _mm256_set1_epi64x(1)));
+    let normal_bits = _mm256_blendv_pd(
+        _mm256_castsi256_pd(normal_bits),
+        _mm256_castsi256_pd(maxk_bits),
+        _mm256_castsi256_pd(is_max_k),
+    );
+    let two_k = _mm256_blendv_pd(
+        _mm256_castsi256_pd(sub_bits),
+        normal_bits,
+        _mm256_castsi256_pd(use_normal),
+    );
+    let y = _mm256_mul_pd(poly, two_k);
+    _mm256_blendv_pd(y, _mm256_add_pd(y, y), _mm256_castsi256_pd(is_max_k))
 }
 
 #[target_feature(enable = "avx2,fma")]
 unsafe fn exp_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let n = src.len();
+    let hi = _mm256_set1_pd(709.782712893384);
+    let lo = _mm256_set1_pd(-745.1332191019417);
+    let zero = _mm256_setzero_pd();
+    let inf = _mm256_set1_pd(f64::INFINITY);
+    let nan_pat = _mm256_set1_pd(f64::NAN);
     let mut i = 0;
     while i + 4 <= n {
         let x = _mm256_loadu_pd(src.as_ptr().add(i));
-        // Clamp for overflow/underflow
-        let clamped = _mm256_max_pd(_mm256_min_pd(x, _mm256_set1_pd(709.78)), _mm256_set1_pd(-708.39));
+        // Keep the reduction in safe range; special cases fixed up below
+        let clamped = _mm256_max_pd(_mm256_min_pd(hi, x), lo);
         let y = exp_avx4(clamped);
+        let ov = _mm256_cmp_pd(x, hi, _CMP_GT_OQ);
+        let uf = _mm256_cmp_pd(x, lo, _CMP_LT_OQ);
+        let nb = _mm256_cmp_pd(x, x, _CMP_UNORD_Q);
+        let y = _mm256_blendv_pd(y, inf, ov);
+        let y = _mm256_blendv_pd(y, zero, uf);
+        let y = _mm256_blendv_pd(y, nan_pat, nb);
         _mm256_storeu_pd(dst.as_mut_ptr().add(i), y);
         i += 4;
     }
@@ -341,7 +400,15 @@ pub fn exp_batch(src: &[f64], dst: &mut [f64]) {
         return;
     }
     if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-        unsafe { exp_avx2_batch(src, dst) };
+        if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
+            dst.par_chunks_mut(chunk_size)
+                .zip(src.par_chunks(chunk_size))
+                .for_each(|(d_chunk, s_chunk)| unsafe { exp_avx2_batch(s_chunk, d_chunk) });
+        } else {
+            unsafe { exp_avx2_batch(src, dst) };
+        }
     } else {
         for i in 0..n {
             dst[i] = fast_exp_scalar(src[i]);
@@ -561,11 +628,20 @@ const LN2: f64 = std::f64::consts::LN_2;
 /// This converges ~3x faster than raw Maclaurin because u < 1/3.
 #[inline(always)]
 pub(crate) fn fast_log_scalar(x: f64) -> f64 {
-    if x <= 0.0 { return f64::NAN; }
-    if x.is_infinite() { return f64::INFINITY; }
     if x.is_nan() { return f64::NAN; }
+    if x == 0.0 { return f64::NEG_INFINITY; }
+    if x < 0.0 { return f64::NAN; }
+    if x == f64::INFINITY { return f64::INFINITY; }
 
-    let bits = x.to_bits();
+    let mut x = x;
+    let mut bits = x.to_bits();
+    let mut sub = false;
+    if ((bits >> 52) & 0x7FF) == 0 {
+        // Subnormal: scale by 2^64 (exact), correct below
+        x *= 18446744073709551616.0;
+        sub = true;
+        bits = x.to_bits();
+    }
     let exp_raw = ((bits >> 52) & 0x7FF) as i64;
     let mantissa = f64::from_bits((bits & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000);
     let exp = exp_raw - 1023;
@@ -573,19 +649,45 @@ pub(crate) fn fast_log_scalar(x: f64) -> f64 {
     let f = mantissa - 1.0;
     let u = f / (2.0 + f);
     let u2 = u * u;
-    // Horner: 2u * (1 + u²/3 + u⁴/5 + ... + u^18/19)
+    // Horner: 2u * (1 + u²/3 + u⁴/5 + ... + u^32/33), truncation ~3e-19 at u=1/3
     let p = 1.0 + u2 * (1.0/3.0 + u2 * (0.2 + u2 * (1.0/7.0 + u2 * (1.0/9.0
         + u2 * (1.0/11.0 + u2 * (1.0/13.0 + u2 * (1.0/15.0 + u2 * (1.0/17.0
-        + u2 * (1.0/19.0)))))))));
+        + u2 * (1.0/19.0 + u2 * (1.0/21.0 + u2 * (1.0/23.0 + u2 * (1.0/25.0
+        + u2 * (1.0/27.0 + u2 * (1.0/29.0 + u2 * (1.0/31.0
+        + u2 * (1.0/33.0))))))))))))))));
     let log_mantissa = 2.0 * u * p;
 
-    (exp as f64) * LN2 + log_mantissa
+    let mut y = (exp as f64) * LN2 + log_mantissa;
+    if sub {
+        y -= 64.0 * LN2;
+    }
+    y
 }
 
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn log_avx4(x: __m256d) -> __m256d {
     let bits = _mm256_castpd_si256(x);
+
+    // Special-case masks from the input
+    let mag_mask = _mm256_set1_epi64x(0x7FFF_FFFF_FFFF_FFFFu64 as i64);
+    let sign_bit = _mm256_set1_epi64x(i64::MIN);
+    let mag = _mm256_and_si256(bits, mag_mask);
+    let sgn = _mm256_and_si256(bits, sign_bit);
+    let inf_bits = _mm256_set1_epi64x(0x7FF0_0000_0000_0000u64 as i64);
+    let is_zero = _mm256_cmpeq_epi64(mag, _mm256_setzero_si256());
+    let is_inf = _mm256_cmpeq_epi64(mag, inf_bits);
+    let is_nan = _mm256_cmpgt_epi64(mag, inf_bits);
+    let is_neg = _mm256_andnot_si256(is_zero, sgn);
+    let exp_raw_bits = _mm256_srli_epi64::<52>(mag);
+    let is_sub = _mm256_andnot_si256(is_zero, _mm256_cmpeq_epi64(exp_raw_bits, _mm256_setzero_si256()));
+    let bad = _mm256_or_si256(_mm256_or_si256(is_zero, is_neg), _mm256_or_si256(is_nan, is_inf));
+
+    // Normalize subnormals by 2^64 (exact); park bad lanes at 1.0 for the poly
+    let x64 = _mm256_mul_pd(x, _mm256_set1_pd(18446744073709551616.0));
+    let xa = _mm256_blendv_pd(x, x64, _mm256_castsi256_pd(is_sub));
+    let xs = _mm256_blendv_pd(xa, _mm256_set1_pd(1.0), _mm256_castsi256_pd(bad));
+    let bits = _mm256_castpd_si256(xs);
 
     // Extract exponent — must preserve [a,b,c,d] element order to match mantissa
     let exp_raw = _mm256_srli_epi64::<52>(bits);
@@ -611,11 +713,18 @@ unsafe fn log_avx4(x: __m256d) -> __m256d {
     let f = _mm256_sub_pd(mantissa, _mm256_set1_pd(1.0));
     let u = _mm256_div_pd(f, _mm256_add_pd(f, _mm256_set1_pd(2.0)));
 
-    // Horner polynomial in u²: 2u * (1 + u²/3 + u⁴/5 + ... + u^18/19)
+    // Horner polynomial in u²: 2u * (1 + u²/3 + u⁴/5 + ... + u³²/33)
     let u2 = _mm256_mul_pd(u, u);
 
-    let c19 = _mm256_set1_pd(1.0 / 19.0);
-    let mut p = _mm256_fmadd_pd(u2, c19, _mm256_set1_pd(1.0 / 17.0));
+    // Horner in u² descending from 1/33: 1 + u²/3 + u⁴/5 + ... + u³²/33)
+    let mut p = _mm256_fmadd_pd(u2, _mm256_set1_pd(1.0 / 33.0), _mm256_set1_pd(1.0 / 31.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 29.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 27.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 25.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 23.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 21.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 19.0));
+    p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 17.0));
     p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 15.0));
     p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 13.0));
     p = _mm256_fmadd_pd(u2, p, _mm256_set1_pd(1.0 / 11.0));
@@ -627,7 +736,16 @@ unsafe fn log_avx4(x: __m256d) -> __m256d {
 
     let log_mantissa = _mm256_mul_pd(_mm256_mul_pd(u, _mm256_set1_pd(2.0)), p);
 
-    _mm256_fmadd_pd(exp_f64, _mm256_set1_pd(LN2), log_mantissa)
+    let mut y = _mm256_fmadd_pd(exp_f64, _mm256_set1_pd(LN2), log_mantissa);
+    // Subnormal correction: ln(x) = ln(x * 2^64) - 64*ln2
+    let corr = _mm256_and_pd(_mm256_set1_pd(-64.0 * LN2), _mm256_castsi256_pd(is_sub));
+    y = _mm256_add_pd(y, corr);
+    // Fixups (order matters: -inf last so it lands on NaN)
+    let y = _mm256_blendv_pd(y, _mm256_set1_pd(f64::NEG_INFINITY), _mm256_castsi256_pd(is_zero));
+    let y = _mm256_blendv_pd(y, _mm256_set1_pd(f64::INFINITY), _mm256_castsi256_pd(is_inf));
+    let y = _mm256_blendv_pd(y, _mm256_set1_pd(f64::NAN), _mm256_castsi256_pd(is_neg));
+    let y = _mm256_blendv_pd(y, _mm256_set1_pd(f64::NAN), _mm256_castsi256_pd(is_nan));
+    y
 }
 
 #[target_feature(enable = "avx2,fma")]
@@ -660,6 +778,91 @@ pub fn log_batch(src: &[f64], dst: &mut [f64]) {
     } else {
         for i in 0..n {
             dst[i] = fast_log_scalar(src[i]);
+        }
+    }
+}
+
+// ============================================================
+// SIMD tanh: small-|x| Taylor + exp-rational for the rest
+// ============================================================
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn fast_tanh_avx4(x: __m256d) -> __m256d {
+    // |x| <= 1/8: Taylor x - x^3/3 + 2x^5/15 - 17x^7/315 + 62x^9/2835
+    //             - 1382x^11/155925 (truncation 4.3e-14 relative at 1/8)
+    let abs_mask = _mm256_set1_epi64x(0x7FFF_FFFF_FFFF_FFFFu64 as i64);
+    let ax = _mm256_and_pd(x, _mm256_castsi256_pd(abs_mask));
+    let small = _mm256_cmp_pd(ax, _mm256_set1_pd(0.125), _CMP_LE_OQ);
+
+    let t = _mm256_mul_pd(x, x);
+    let mut q = _mm256_set1_pd(1382.0 / 155925.0);
+    q = _mm256_fnmadd_pd(t, q, _mm256_set1_pd(62.0 / 2835.0));
+    q = _mm256_fnmadd_pd(t, q, _mm256_set1_pd(17.0 / 315.0));
+    q = _mm256_fnmadd_pd(t, q, _mm256_set1_pd(2.0 / 15.0));
+    q = _mm256_fnmadd_pd(t, q, _mm256_set1_pd(1.0 / 3.0));
+    let small_y = _mm256_mul_pd(x, _mm256_fnmadd_pd(t, q, _mm256_set1_pd(1.0)));
+
+    // |x| > 1/8: tanh(x) = 1 - 2/(e^{2x}+1).
+    // exp must be clamped like exp_avx2_batch (raw exp_avx4 has no overflow
+    // guard: k=1025 -> biased 2048 -> sign bit -> -0.0); clamping to the
+    // finite exp range is enough: 1 - 2/(exp(709.78)+1) rounds to 1.0 and
+    // 1 - 2/(exp(-745.13)+1) rounds to -1.0 exactly in f64.
+    let twox = _mm256_add_pd(x, x);
+    let hi = _mm256_set1_pd(709.782712893384);
+    let lo = _mm256_set1_pd(-745.1332191019417);
+    let clamped = _mm256_max_pd(_mm256_min_pd(hi, twox), lo);
+    let e = exp_avx4(clamped);
+    let big_y = _mm256_fnmadd_pd(
+        _mm256_div_pd(_mm256_set1_pd(2.0), _mm256_add_pd(e, _mm256_set1_pd(1.0))),
+        _mm256_set1_pd(1.0),
+        _mm256_set1_pd(1.0),
+    );
+
+    let y = _mm256_blendv_pd(big_y, small_y, small);
+    // NaN input: clamp above would land on the -1.0 branch; force NaN
+    let nan_mask = _mm256_cmp_pd(x, x, _CMP_UNORD_Q);
+    _mm256_blendv_pd(y, _mm256_set1_pd(f64::NAN), nan_mask)
+}
+
+#[target_feature(enable = "avx2,fma")]
+unsafe fn tanh_avx2_batch(src: &[f64], dst: &mut [f64]) {
+    let n = src.len();
+    let mut i = 0;
+    while i + 4 <= n {
+        let x = _mm256_loadu_pd(src.as_ptr().add(i));
+        let y = fast_tanh_avx4(x);
+        _mm256_storeu_pd(dst.as_mut_ptr().add(i), y);
+        i += 4;
+    }
+    while i < n {
+        *dst.get_unchecked_mut(i) = src.get_unchecked(i).tanh();
+        i += 1;
+    }
+}
+
+/// Public entry point for tanh batch
+pub fn tanh_batch(src: &[f64], dst: &mut [f64]) {
+    assert_eq!(src.len(), dst.len());
+    let n = src.len();
+    if n < SIMD_THRESHOLD {
+        for i in 0..n {
+            dst[i] = src[i].tanh();
+        }
+        return;
+    }
+    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+        if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
+            dst.par_chunks_mut(chunk_size)
+                .zip(src.par_chunks(chunk_size))
+                .for_each(|(d_chunk, s_chunk)| unsafe { tanh_avx2_batch(s_chunk, d_chunk) });
+        } else {
+            unsafe { tanh_avx2_batch(src, dst) };
+        }
+    } else {
+        for i in 0..n {
+            dst[i] = src[i].tanh();
         }
     }
 }

@@ -1192,8 +1192,22 @@ impl Vector32 {
     }
 
     pub fn min(&self) -> f32 {
+        // NumPy semantics: NaN anywhere => result NaN.
         self.with_slice(|s| {
-            s.iter().copied().fold(f32::NAN, |a, b| if a.is_nan() { b } else if b.is_nan() { a } else { a.min(b) })
+            let mut acc = f32::NAN;
+            let mut found = false;
+            for &b in s {
+                if b.is_nan() {
+                    return f32::NAN;
+                }
+                if !found {
+                    acc = b;
+                    found = true;
+                } else {
+                    acc = acc.min(b);
+                }
+            }
+            if found { acc } else { f32::NAN }
         })
     }
 
@@ -1201,7 +1215,20 @@ impl Vector32 {
 
     pub fn max(&self) -> f32 {
         self.with_slice(|s| {
-            s.iter().copied().fold(f32::NAN, |a, b| if a.is_nan() { b } else if b.is_nan() { a } else { a.max(b) })
+            let mut acc = f32::NAN;
+            let mut found = false;
+            for &b in s {
+                if b.is_nan() {
+                    return f32::NAN;
+                }
+                if !found {
+                    acc = b;
+                    found = true;
+                } else {
+                    acc = acc.max(b);
+                }
+            }
+            if found { acc } else { f32::NAN }
         })
     }
 
@@ -1212,13 +1239,18 @@ impl Vector32 {
             if s.is_empty() { return -1; }
             let mut min_idx = 0;
             let mut min_val = s[0];
-            for (i, &val) in s.iter().enumerate().skip(1) {
-                if val < min_val {
+            let mut first_nan = usize::MAX;
+            for (i, &val) in s.iter().enumerate() {
+                if val.is_nan() {
+                    if first_nan == usize::MAX {
+                        first_nan = i;
+                    }
+                } else if val < min_val {
                     min_val = val;
                     min_idx = i;
                 }
             }
-            min_idx as isize
+            if first_nan != usize::MAX { first_nan as isize } else { min_idx as isize }
         })
     }
 
@@ -1227,13 +1259,18 @@ impl Vector32 {
             if s.is_empty() { return -1; }
             let mut max_idx = 0;
             let mut max_val = s[0];
-            for (i, &val) in s.iter().enumerate().skip(1) {
-                if val > max_val {
+            let mut first_nan = usize::MAX;
+            for (i, &val) in s.iter().enumerate() {
+                if val.is_nan() {
+                    if first_nan == usize::MAX {
+                        first_nan = i;
+                    }
+                } else if val > max_val {
                     max_val = val;
                     max_idx = i;
                 }
             }
-            max_idx as isize
+            if first_nan != usize::MAX { first_nan as isize } else { max_idx as isize }
         })
     }
 

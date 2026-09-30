@@ -58,6 +58,8 @@ pub enum OpType {
     HuberLoss(f64),
     BinaryCrossEntropyLoss,
     CrossEntropyLoss(Vec<usize>),
+    Transpose,
+    Reshape,
     None, // For leaf nodes
 }
 
@@ -955,10 +957,20 @@ impl Tensor {
 
     // ── Shape Ops ────────────────────────────────────────────────────────
 
-    /// Reshape the tensor (no autograd graph node needed — shape-only change).
+    /// Reshape the tensor (zero-copy view for contiguous input).
     pub fn reshape(&self, new_shape: Vec<isize>) -> PyResult<Self> {
         let reshaped = self.data_ptr.read().unwrap().reshape(new_shape)?;
-        Ok(Tensor::from_array(reshaped, self.requires_grad))
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(reshaped, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::Reshape, inputs: vec![self.clone()] }));
+        }
+        Ok(res)
+    }
+
+    /// Flatten to 1D (zero-copy view for contiguous input). Returns a Tensor.
+    pub fn flatten(&self) -> PyResult<Self> {
+        self.reshape(vec![-1])
     }
 
     /// Top-k elements. Returns (values_vector, indices).
@@ -1090,10 +1102,15 @@ impl Tensor {
         result
     }
 
-    /// Transpose the last two dimensions.
+    /// Transpose the last two dimensions (zero-copy view).
     pub fn transpose(&self) -> Self {
         let t = self.data_ptr.read().unwrap().transpose_internal();
-        Tensor::from_array(t.to_contiguous(), self.requires_grad)
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(t, requires_grad);
+        if is_grad_enabled_internal() && res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op: OpType::Transpose, inputs: vec![self.clone()] }));
+        }
+        res
     }
 
     /// Alias for transpose (PyTorch-style).
@@ -1262,17 +1279,57 @@ impl Tensor {
             OpType::MatMul => {
                 let a = &node.inputs[0];
                 let b = &node.inputs[1];
+                let a_nd = a.data_ptr.read().unwrap().ndim();
+                let b_nd = b.data_ptr.read().unwrap().ndim();
                 if a.requires_grad {
-                    let b_data = b.data_ptr.read().unwrap();
-                    if let Ok(ig) = grad.matmul_array(&b_data.transpose_internal()) {
-                        drop(b_data);
+                    let res: PyResult<Array> = (|| {
+                        if a_nd == 1 && b_nd == 1 {
+                            let bd = b.data_ptr.read().unwrap();
+                            let g = grad.to_vec_f64()[0];
+                            let scale = if bd.is_f32() {
+                                Array::full_internal_f32(&bd.shape, g as f32)
+                            } else {
+                                Array::full_internal(&bd.shape, g)
+                            };
+                            bd.mul_array_elementwise(&scale)
+                        } else if b_nd == 1 && a_nd == 2 {
+                            // grad_a = outer(grad, b): (m,1) @ (1,n)
+                            let bd = b.data_ptr.read().unwrap();
+                            let gc = grad.reshape(vec![grad.len() as isize, 1])?;
+                            let br = bd.reshape(vec![1, bd.shape[0] as isize])?;
+                            gc.matmul_array(&br)
+                        } else {
+                            let bd = b.data_ptr.read().unwrap();
+                            grad.matmul_array(&bd.transpose_internal())
+                        }
+                    })();
+                    if let Ok(ig) = res {
                         a.accumulate_grad(&ig);
                     }
                 }
                 if b.requires_grad {
-                    let a_data = a.data_ptr.read().unwrap();
-                    if let Ok(ig) = a_data.transpose_internal().matmul_array(&grad) {
-                        drop(a_data);
+                    let res: PyResult<Array> = (|| {
+                        if a_nd == 1 && b_nd == 1 {
+                            let ad = a.data_ptr.read().unwrap();
+                            let g = grad.to_vec_f64()[0];
+                            let scale = if ad.is_f32() {
+                                Array::full_internal_f32(&ad.shape, g as f32)
+                            } else {
+                                Array::full_internal(&ad.shape, g)
+                            };
+                            ad.mul_array_elementwise(&scale)
+                        } else if a_nd == 1 && b_nd == 2 {
+                            // grad_b = outer(a, grad): (n,1) @ (1,m)
+                            let ad = a.data_ptr.read().unwrap();
+                            let ac = ad.reshape(vec![ad.shape[0] as isize, 1])?;
+                            let gr = grad.reshape(vec![1, grad.len() as isize])?;
+                            ac.matmul_array(&gr)
+                        } else {
+                            let ad = a.data_ptr.read().unwrap();
+                            ad.transpose_internal().matmul_array(&grad)
+                        }
+                    })();
+                    if let Ok(ig) = res {
                         b.accumulate_grad(&ig);
                     }
                 }
@@ -1561,6 +1618,25 @@ impl Tensor {
                     let local_grad = Array::from_flat(local_data, pred.data_ptr.read().unwrap().shape.clone());
                     let ig = grad.mul_array_elementwise(&local_grad).unwrap();
                     pred.accumulate_grad(&ig);
+                }
+            }
+            OpType::Transpose => {
+                // d/dX sum(f(X.T)) = grad.T — materialize contiguous so
+                // later in-place grad accumulation (stride-blind) is safe.
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let ig = grad.transpose_internal().to_contiguous();
+                    input.accumulate_grad(&ig);
+                }
+            }
+            OpType::Reshape => {
+                // Shape-only backward: grad reshaped back to input shape.
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let in_shape: Vec<isize> =
+                        input.data_ptr.read().unwrap().shape.iter().map(|&d| d as isize).collect();
+                    let ig = grad.reshape(in_shape).unwrap().to_contiguous();
+                    input.accumulate_grad(&ig);
                 }
             }
             _ => {}

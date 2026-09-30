@@ -698,8 +698,8 @@ impl Array {
             let n = sd.len();
             let mut out: Vec<f32> = Vec::with_capacity(n);
             unsafe { out.set_len(n); }
-            if n >= crate::vector::kernels::KERNEL_SERIAL_MAX {
-                let chunk_size = (n / rayon::current_num_threads()).max(32_768);
+            if n >= crate::vector::kernels::PAR_THRESHOLD {
+                let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                 out.par_chunks_mut(chunk_size)
                     .zip(sd.par_chunks(chunk_size))
                     .for_each(|(o_c, s_c)| {
@@ -763,8 +763,8 @@ impl Array {
             let n = sd.len();
             let mut out: Vec<f64> = Vec::with_capacity(n);
             unsafe { out.set_len(n); }
-            if n >= crate::vector::kernels::KERNEL_SERIAL_MAX {
-                let chunk_size = (n / rayon::current_num_threads()).max(32_768);
+            if n >= crate::vector::kernels::PAR_THRESHOLD {
+                let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                 out.par_chunks_mut(chunk_size)
                     .zip(sd.par_chunks(chunk_size))
                     .for_each(|(o_c, s_c)| {
@@ -1528,16 +1528,18 @@ impl Array {
         }
     }
 
-    /// Return a 1D copy of the array.
+    /// Return a flattened 1D view of the array (row-major order).
     ///
-    /// If the array is already contiguous, this is a zero-copy operation.
+    /// Zero-copy when the array is contiguous: the result shares storage with
+    /// the original. Non-contiguous input is copied first.
+    /// Mutations on either side do not propagate (copy-on-write).
     pub fn flatten(&self) -> Self {
         let n = self.len();
         if self.is_contiguous() {
             Self {
                 storage: self.storage.clone(),
-                shape: vec![1, n],
-                strides: vec![n as isize, 1],
+                shape: vec![n],
+                strides: vec![1],
                 offset: self.offset,
                 dtype: self.dtype.clone(),
             }

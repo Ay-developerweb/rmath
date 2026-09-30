@@ -7,7 +7,7 @@ use crate::vector::Vector;
 /// Registers the Linear Algebra module (rmath.linalg).
 ///
 /// This module provides high-performance matrix decompositions and solvers
-/// backed by the `faer` and `matrixmultiply` Rust libraries.
+/// backed by the `faer` Rust library.
 ///
 /// Features:
 /// - Matrix Inversion (LU Decomposition)
@@ -148,12 +148,10 @@ impl Array {
             let cs = 1;
             
             unsafe {
-                matrixmultiply::sgemm(
+                crate::array::gemm::gemm_f32(
                     c, r, c,
-                    1.0,
                     d.as_ptr(), cs, rs,
                     d.as_ptr(), rs, cs,
-                    0.0,
                     out.as_mut_ptr(), c as isize, 1,
                 );
             }
@@ -166,12 +164,10 @@ impl Array {
             let cs = 1;
             
             unsafe {
-                matrixmultiply::dgemm(
+                crate::array::gemm::gemm_f64(
                     c, r, c,
-                    1.0,
                     d.as_ptr(), cs, rs,
                     d.as_ptr(), rs, cs,
-                    0.0,
                     out.as_mut_ptr(), c as isize, 1,
                 );
             }
