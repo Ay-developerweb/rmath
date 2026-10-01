@@ -1,6 +1,7 @@
 use pyo3::prelude::*;
-use faer::Mat;
+use faer::{Accum, Mat, MatMut, MatRef, Par};
 use faer::linalg::solvers::{DenseSolveCore, Solve};
+use rayon::prelude::*;
 use super::core::Array;
 use crate::vector::Vector;
 
@@ -31,6 +32,7 @@ pub fn register_linalg(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_function(wrap_pyfunction!(inv, m)?)?;
     m.add_function(wrap_pyfunction!(det, m)?)?;
+    m.add_function(wrap_pyfunction!(slogdet, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_function(wrap_pyfunction!(rank, m)?)?;
     m.add_function(wrap_pyfunction!(transpose, m)?)?;
@@ -83,6 +85,19 @@ impl Array {
     /// Compute the determinant of a square matrix.
     pub fn det(&self, py: Python<'_>) -> PyResult<f64> { py.allow_threads(|| self.det_internal()) }
 
+    /// Compute the sign and natural log of the absolute value of the
+    /// determinant. Returns (sign, logabsdet) where sign is -1.0,
+    /// 0.0, or 1.0. Exact-zero determinant gives (0.0, -inf).
+    ///
+    /// Example:
+    ///     >>> a = ra.Array([[1, 2], [3, 4]])
+    ///     >>> a.slogdet()
+    ///     (-1.0, 1.3862943611198906)
+    #[pyo3(name = "slogdet")]
+    pub fn slogdet_py(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
+        py.allow_threads(|| self.slogdet_internal())
+    }
+
     /// Estimate the rank of the matrix using SVD.
     pub fn rank(&self, py: Python<'_>) -> usize { py.allow_threads(|| self.rank_internal()) }
 
@@ -96,16 +111,15 @@ impl Array {
         }))
     }
 
-    // ... other methods kept same for compatibility ...
+    /// Frobenius norm: sqrt(sum of squares of all elements) -- the
+    /// same value as `norm` (L2 of the flattened array). Runs the
+    /// shared fused kernel through `with_slice_f64`, so f32 input is
+    /// converted once. (The old iterator scan with a rayon gate at
+    /// 8192 elements cost ~10x NumPy at 100x100 -- dispatch and
+    /// allocation dominated the 10k-element work.)
     pub fn norm_frobenius(&self) -> f64 {
-        use rayon::prelude::*;
-        self.with_slice_f64(|d| {
-            if d.len() >= 8192 {
-                d.par_iter().map(|&x| x * x).sum::<f64>().sqrt()
-            } else {
-                d.iter().map(|&x| x * x).sum::<f64>().sqrt()
-            }
-        })
+        use super::ops::sum_sq_f64;
+        self.with_slice_f64(|d| sum_sq_f64(d).sqrt())
     }
 
     /// Compute the QR decomposition of the matrix.
@@ -116,11 +130,26 @@ impl Array {
     /// Perform Singular Value Decomposition (SVD).
     ///
     /// Factors the matrix A into U, S, and V^T such that A = U * diag(S) * V^T.
-    /// U and V^T are orthogonal matrices, and S contains the singular values.
+    /// U and V^T are orthogonal matrices, and S contains the singular values
+    /// sorted in nonincreasing order.
+    ///
+    /// Args:
+    ///     full_matrices: If true, return full-size U (m x m) and V_T (n x n);
+    ///         otherwise thin factors with k = min(m, n) columns/rows.
+    ///     compute_uv: If false, return only the Vector of singular values.
     ///
     /// Returns:
-    ///     A tuple (U, S, V_T) where U, V_T are Arrays and S is a Vector.
-    pub fn svd(&self, py: Python<'_>) -> (Self, Vector, Self) { py.allow_threads(|| self.svd_internal()) }
+    ///     A tuple (U, S, V_T) where U, V_T are Arrays and S is a Vector,
+    ///     or just S when compute_uv is false.
+    #[pyo3(signature = (full_matrices = false, compute_uv = true))]
+    pub fn svd(&self, py: Python<'_>, full_matrices: bool, compute_uv: bool) -> PyResult<PyObject> {
+        if !compute_uv {
+            let s = py.allow_threads(|| self.svd_values_internal());
+            return Ok(s.into_pyobject(py)?.into_any().unbind());
+        }
+        let (u, s, vt) = py.allow_threads(|| self.svd_opts_internal(full_matrices));
+        Ok((u, s, vt).into_pyobject(py)?.into_any().unbind())
+    }
 
     /// Compute the eigenvalues and eigenvectors of a symmetric matrix.
     ///
@@ -201,6 +230,12 @@ pub fn inv(py: Python<'_>, a: &Array) -> PyResult<Array> { py.allow_threads(|| a
 pub fn det(py: Python<'_>, a: &Array) -> PyResult<f64> { py.allow_threads(|| a.det_internal()) }
 
 #[pyfunction]
+#[pyo3(name = "slogdet")]
+pub fn slogdet(py: Python<'_>, a: &Array) -> PyResult<(f64, f64)> {
+    py.allow_threads(|| a.slogdet_internal())
+}
+
+#[pyfunction]
 #[pyo3(name = "solve")]
 pub fn solve(py: Python<'_>, a: &Array, b: &Array) -> PyResult<Array> { py.allow_threads(|| a.solve_internal(b)) }
 
@@ -216,9 +251,21 @@ pub fn transpose(a: &Array) -> Array { a.transpose_internal() }
 #[pyo3(name = "qr")]
 pub fn qr(py: Python<'_>, a: &Array) -> PyResult<(Array, Array)> { py.allow_threads(|| a.qr_internal()) }
 
-#[pyfunction]
+#[pyfunction(signature = (a, full_matrices = false, compute_uv = true))]
 #[pyo3(name = "svd")]
-pub fn svd(py: Python<'_>, a: &Array) -> (Array, Vector, Array) { py.allow_threads(|| a.svd_internal()) }
+pub fn svd(
+    py: Python<'_>,
+    a: &Array,
+    full_matrices: bool,
+    compute_uv: bool,
+) -> PyResult<PyObject> {
+    if !compute_uv {
+        let s = py.allow_threads(|| a.svd_values_internal());
+        return Ok(s.into_pyobject(py)?.into_any().unbind());
+    }
+    let (u, s, vt) = py.allow_threads(|| a.svd_opts_internal(full_matrices));
+    Ok((u, s, vt).into_pyobject(py)?.into_any().unbind())
+}
 
 #[pyfunction]
 #[pyo3(name = "eigh")]
@@ -235,14 +282,112 @@ pub fn pseudo_inv(py: Python<'_>, a: &Array) -> PyResult<Array> { py.allow_threa
 impl Array {
     pub fn inv_internal(&self) -> PyResult<Self> {
         self.assert_square("inv")?;
-        let m = self.to_mat();
-        let det = m.determinant();
-        if det.abs() < 1e-12 {
+        let n = self.nrows();
+        let lda = n;
+        let mut a = self.to_vec_f64();
+        if a.iter().any(|v| !v.is_finite()) {
             return Err(pyo3::exceptions::PyValueError::new_err(
-                "Matrix is singular or near-singular (det ~ 0). Cannot compute inverse.",
-            ));
+                "Matrix contains NaN or infinite values."));
         }
-        Ok(Self::from_mat(m.partial_piv_lu().inverse()))
+        let pivots = blocked_lu(&mut a, n, lda).ok_or_else(singular_err)?;
+        for i in 0..n {
+            let d = a[i * lda + i];
+            if !d.is_finite() || d.abs() < 1e-12 {
+                return Err(singular_err());
+            }
+        }
+        let mut g: Vec<usize> = (0..n).collect();
+        for i in 0..n {
+            g.swap(i, pivots[i]);
+        }
+        let mut x = vec![0.0f64; n * n];
+        for i in 0..n {
+            x[i * n + g[i]] = 1.0;
+        }
+        let nblocks = (n + LU_BLOCK - 1) / LU_BLOCK;
+        for bi in 0..nblocks {
+            let ib = bi * LU_BLOCK;
+            let kb = LU_BLOCK.min(n - ib);
+            if n * kb * kb >= LU_PAR_MIN {
+                // columns are independent (row dependencies stay within a column)
+                let xp = ParF64(x.as_mut_ptr());
+                let ap = ParF64(a.as_mut_ptr());
+                (0..n).into_par_iter().for_each(|c| unsafe {
+                    for r in ib..ib + kb {
+                        let arow = ap.add(r * lda);
+                        let mut s = *xp.add(r * n + c);
+                        for kk in ib..r {
+                            s -= *arow.add(kk) * *xp.add(kk * n + c);
+                        }
+                        *xp.add(r * n + c) = s;
+                    }
+                });
+            } else {
+                for r in ib..ib + kb {
+                    let base = r * lda;
+                    for c in 0..n {
+                        let mut s = x[r * n + c];
+                        for k in ib..r {
+                            s -= a[base + k] * x[k * n + c];
+                        }
+                        x[r * n + c] = s;
+                    }
+                }
+            }
+            for bj in (bi + 1)..nblocks {
+                let jb = bj * LU_BLOCK;
+                let nbj = LU_BLOCK.min(n - jb);
+                unsafe {
+                    sub_product(
+                        x.as_mut_ptr().add(jb * n), nbj, n, n,
+                        a.as_ptr().add(jb * lda + ib), kb, lda,
+                        x.as_ptr().add(ib * n), n, n,
+                    );
+                }
+            }
+        }
+        for bi in (0..nblocks).rev() {
+            let ib = bi * LU_BLOCK;
+            let kb = LU_BLOCK.min(n - ib);
+            if n * kb * kb >= LU_PAR_MIN {
+                let xp = ParF64(x.as_mut_ptr());
+                let ap = ParF64(a.as_mut_ptr());
+                (0..n).into_par_iter().for_each(|c| unsafe {
+                    for r in (ib..ib + kb).rev() {
+                        let arow = ap.add(r * lda);
+                        let mut s = *xp.add(r * n + c);
+                        for kk in r + 1..ib + kb {
+                            s -= *arow.add(kk) * *xp.add(kk * n + c);
+                        }
+                        *xp.add(r * n + c) = s / *arow.add(r);
+                    }
+                });
+            } else {
+                for r in (ib..ib + kb).rev() {
+                    let base = r * lda;
+                    let piv = a[base + r];
+                    for c in 0..n {
+                        let mut s = x[r * n + c];
+                        for k in r + 1..ib + kb {
+                            s -= a[base + k] * x[k * n + c];
+                        }
+                        x[r * n + c] = s / piv;
+                    }
+                }
+            }
+            for bj in 0..bi {
+                let jb = bj * LU_BLOCK;
+                let nbj = LU_BLOCK.min(n - jb);
+                unsafe {
+                    sub_product(
+                        x.as_mut_ptr().add(jb * n), nbj, n, n,
+                        a.as_ptr().add(jb * lda + ib), kb, lda,
+                        x.as_ptr().add(ib * n), n, n,
+                    );
+                }
+            }
+        }
+        Ok(Self::from_flat(x, vec![n, n]))
     }
 
     pub fn solve_internal(&self, b: &Array) -> PyResult<Self> {
@@ -258,8 +403,53 @@ impl Array {
 
     pub fn det_internal(&self) -> PyResult<f64> {
         self.assert_square("det")?;
-        let m = self.to_mat();
-        Ok(m.determinant())
+        let n = self.nrows();
+        let mut a = self.to_vec_f64();
+        match blocked_lu(&mut a, n, n) {
+            None => Ok(0.0),
+            Some(pivots) => {
+                let mut d = 1.0f64;
+                let mut swaps = 0usize;
+                for i in 0..n {
+                    if pivots[i] != i {
+                        swaps += 1;
+                    }
+                    d *= a[i * n + i];
+                }
+                Ok(if swaps % 2 == 1 { -d } else { d })
+            }
+        }
+    }
+
+    pub fn slogdet_internal(&self) -> PyResult<(f64, f64)> {
+        self.assert_square("slogdet")?;
+        let n = self.nrows();
+        let mut a = self.to_vec_f64();
+        if a.iter().any(|v| !v.is_finite()) {
+            return Ok((f64::NAN, f64::NAN));
+        }
+        match blocked_lu(&mut a, n, n) {
+            None => Ok((0.0, f64::NEG_INFINITY)),
+            Some(pivots) => {
+                let mut sign = 1.0f64;
+                let mut logabs = 0.0f64;
+                let mut swaps = 0usize;
+                for i in 0..n {
+                    if pivots[i] != i {
+                        swaps += 1;
+                    }
+                    let u = a[i * n + i];
+                    if u < 0.0 {
+                        sign = -sign;
+                    }
+                    logabs += u.abs().ln();
+                }
+                if swaps % 2 == 1 {
+                    sign = -sign;
+                }
+                Ok((sign, logabs))
+            }
+        }
     }
 
     pub fn rank_internal(&self) -> usize {
@@ -279,14 +469,30 @@ impl Array {
     }
 
     pub fn svd_internal(&self) -> (Self, Vector, Self) {
+        self.svd_opts_internal(false)
+    }
+
+    pub fn svd_opts_internal(&self, full_matrices: bool) -> (Self, Vector, Self) {
         let m = self.to_mat();
-        let svd = m.thin_svd().unwrap();
+        let svd = if full_matrices {
+            m.svd().unwrap()
+        } else {
+            m.thin_svd().unwrap()
+        };
         let u = Self::from_mat(svd.U().to_owned());
         let s_col = svd.S().column_vector();
         let k = s_col.nrows();
         let s_vec: Vec<f64> = (0..k).map(|i| s_col[i]).collect();
         let vt = Self::from_mat(svd.V().to_owned().transpose().to_owned());
         (u, Vector::new(s_vec), vt)
+    }
+
+    pub fn svd_values_internal(&self) -> Vector {
+        let m = self.to_mat();
+        let svd = m.thin_svd().unwrap();
+        let s_col = svd.S().column_vector();
+        let s_vec: Vec<f64> = (0..s_col.nrows()).map(|i| s_col[i]).collect();
+        Vector::new(s_vec)
     }
 
     pub fn eigh_internal(&self) -> PyResult<(Vector, Self)> {
@@ -350,4 +556,115 @@ impl Array {
                 format!("{} requires square matrix, got {:?}", op, self.shape)))
         } else { Ok(()) }
     }
+}
+
+const LU_BLOCK: usize = 64;
+const LU_PAR_MIN: usize = 16_384;
+
+/// Raw buffer handle for disjoint-column parallel closures.
+#[derive(Clone, Copy)]
+struct ParF64(*mut f64);
+unsafe impl Send for ParF64 {}
+unsafe impl Sync for ParF64 {}
+impl ParF64 {
+    #[inline]
+    unsafe fn add(self, offset: usize) -> *mut f64 {
+        self.0.add(offset)
+    }
+}
+
+fn singular_err() -> PyErr {
+    pyo3::exceptions::PyValueError::new_err(
+        "Matrix is singular or near-singular (det ~ 0). Cannot compute inverse.")
+}
+
+/// dst = dst - lhs @ rhs  (row-major buffers, dst is m x n at dst with row
+/// stride dst_rs; lhs is m x k; rhs is k x rhs_n).
+///
+/// # Safety
+/// All pointers must be valid for their dims/strides and the regions must
+/// not alias each other.
+unsafe fn sub_product(
+    dst: *mut f64, m: usize, n: usize, dst_rs: usize,
+    lhs: *const f64, k: usize, lhs_rs: usize,
+    rhs: *const f64, rhs_n: usize, rhs_rs: usize,
+) {
+    let d = MatMut::from_raw_parts_mut(dst, m, n, dst_rs as isize, 1);
+    let l = MatRef::from_raw_parts(lhs, m, k, lhs_rs as isize, 1);
+    let r = MatRef::from_raw_parts(rhs, k, rhs_n, rhs_rs as isize, 1);
+    let par = if m * k * rhs_n < 262_144 { Par::Seq } else { Par::rayon(0) };
+    faer::linalg::matmul::matmul(d, Accum::Add, l, r, -1.0f64, par);
+}
+
+/// Right-looking blocked LU with partial pivoting (getrf-style), row-major.
+/// Factors `a` in place (L below the diagonal with implicit unit diagonal,
+/// U on/above) and returns the row interchanges: row `i` was swapped with
+/// row `pivots[i]` at step `i`.
+/// Returns `None` on an exact zero pivot (singular matrix).
+fn blocked_lu(a: &mut [f64], n: usize, lda: usize) -> Option<Vec<usize>> {
+    let mut pivots = vec![0usize; n];
+    let mut k = 0usize;
+    while k < n {
+        let kb = LU_BLOCK.min(n - k);
+        let kend = k + kb;
+        for i in k..kend {
+            let mut p = i;
+            let mut mx = a[i * lda + i].abs();
+            for r in i + 1..n {
+                let v = a[r * lda + i].abs();
+                if v > mx {
+                    mx = v;
+                    p = r;
+                }
+            }
+            if mx == 0.0 {
+                return None;
+            }
+            pivots[i] = p;
+            if p != i {
+                for j in 0..n {
+                    a.swap(i * lda + j, p * lda + j);
+                }
+            }
+            let piv = a[i * lda + i];
+            for r in i + 1..n {
+                a[r * lda + i] /= piv;
+            }
+            let m = n - i - 1;
+            let w = kend - i - 1;
+            if m > 0 && w > 0 {
+                let par = if m * w >= 65_536 { Par::rayon(0) } else { Par::Seq };
+                unsafe {
+                    let l = MatRef::from_raw_parts(a.as_ptr().add((i + 1) * lda + i), m, 1, lda as isize, 1);
+                    let u = MatRef::from_raw_parts(a.as_ptr().add(i * lda + i + 1), 1, w, lda as isize, 1);
+                    let d = MatMut::from_raw_parts_mut(
+                        a.as_mut_ptr().add((i + 1) * lda + i + 1),
+                        m, w, lda as isize, 1,
+                    );
+                    faer::linalg::matmul::matmul(d, Accum::Add, l, u, -1.0f64, par);
+                }
+            }
+        }
+        let t = kend;
+        if t < n {
+            let par = if kb * kb * (n - t) >= 262_144 { Par::rayon(0) } else { Par::Seq };
+            unsafe {
+                let tri = MatRef::from_raw_parts(a.as_ptr().add(k * lda + k), kb, kb, lda as isize, 1);
+                let rhs = MatMut::from_raw_parts_mut(
+                    a.as_mut_ptr().add(k * lda + t),
+                    kb, n - t, lda as isize, 1,
+                );
+                faer::linalg::triangular_solve::solve_unit_lower_triangular_in_place(tri, rhs, par);
+            }
+            unsafe {
+                sub_product(
+                    a.as_mut_ptr().add(t * lda + t), n - t, n - t, lda,
+                    a.as_ptr().add(t * lda + k), kb, lda,
+                    a.as_ptr().add(k * lda + t), n - t, lda,
+                );
+            }
+        }
+        k = t;
+    }
+    Some(pivots)
 }

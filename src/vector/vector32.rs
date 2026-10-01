@@ -1192,7 +1192,7 @@ impl Vector32 {
     }
 
     pub fn min(&self) -> f32 {
-        // NumPy semantics: NaN anywhere => result NaN.
+        // NaN anywhere => result NaN.
         self.with_slice(|s| {
             let mut acc = f32::NAN;
             let mut found = false;

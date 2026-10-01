@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 use super::core::Array;
+use super::ops::resolve_axis;
 use crate::vector::Vector;
 use std::sync::{Arc, Mutex, RwLock};
 use std::cell::Cell;
@@ -770,13 +771,17 @@ impl Tensor {
 
     /// Sum all elements, returning a scalar Tensor with autograd support.
     /// If `dim` is provided, reduces along that axis and returns a Tensor.
-    pub fn sum(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    pub fn sum(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
-                let result = d.sum(py, Some(axis), false)?;
+                let resolved = resolve_axis(Some(axis), d.ndim())?;
+                let mut vec_result = match resolved {
+                    Some(0) => d.sum_axis0()?,
+                    Some(1) => d.sum_axis1()?,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+                };
                 drop(d);
-                let mut vec_result = result.extract::<Vector>()?;
                 let arr = vec_result.into_array();
                 Ok(Tensor::from_array(arr, false))
             }
@@ -797,13 +802,17 @@ impl Tensor {
 
     /// Mean of all elements, returning a scalar Tensor.
     /// If `dim` is provided, reduces along that axis.
-    pub fn mean(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    pub fn mean(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
-                let result = d.mean(py, Some(axis), false)?;
+                let resolved = resolve_axis(Some(axis), d.ndim())?;
+                let mut vec_result = match resolved {
+                    Some(0) => d.mean_axis0()?,
+                    Some(1) => d.mean_axis1()?,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+                };
                 drop(d);
-                let mut vec_result = result.extract::<Vector>()?;
                 let arr = vec_result.into_array();
                 Ok(Tensor::from_array(arr, false))
             }
@@ -825,13 +834,17 @@ impl Tensor {
 
     /// Minimum value across all elements.
     /// If `dim` is provided, reduces along that axis.
-    pub fn min(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    pub fn min(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
-                let result = d.min(py, Some(axis), false)?;
+                let resolved = resolve_axis(Some(axis), d.ndim())?;
+                let mut vec_result = match resolved {
+                    Some(0) => d.min_axis0()?,
+                    Some(1) => d.min_axis1()?,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+                };
                 drop(d);
-                let mut vec_result = result.extract::<Vector>()?;
                 let arr = vec_result.into_array();
                 Ok(Tensor::from_array(arr, false))
             }
@@ -847,13 +860,17 @@ impl Tensor {
 
     /// Maximum value across all elements.
     /// If `dim` is provided, reduces along that axis.
-    pub fn max(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    pub fn max(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
-                let result = d.max(py, Some(axis), false)?;
+                let resolved = resolve_axis(Some(axis), d.ndim())?;
+                let mut vec_result = match resolved {
+                    Some(0) => d.max_axis0()?,
+                    Some(1) => d.max_axis1()?,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+                };
                 drop(d);
-                let mut vec_result = result.extract::<Vector>()?;
                 let arr = vec_result.into_array();
                 Ok(Tensor::from_array(arr, false))
             }
@@ -870,13 +887,17 @@ impl Tensor {
 
     /// Standard deviation of all elements.
     /// If `dim` is provided, reduces along that axis.
-    pub fn std_dev(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    pub fn std_dev(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
-                let result = d.std_dev(py, Some(axis), false)?;
+                let resolved = resolve_axis(Some(axis), d.ndim())?;
+                let mut vec_result = match resolved {
+                    Some(0) => d.std_axis0()?,
+                    Some(1) => d.std_axis1()?,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+                };
                 drop(d);
-                let mut vec_result = result.extract::<Vector>()?;
                 let arr = vec_result.into_array();
                 Ok(Tensor::from_array(arr, false))
             }
@@ -892,13 +913,17 @@ impl Tensor {
 
     /// Variance of all elements.
     /// If `dim` is provided, reduces along that axis.
-    pub fn variance(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    pub fn variance(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
-                let result = d.variance(py, Some(axis), false)?;
+                let resolved = resolve_axis(Some(axis), d.ndim())?;
+                let mut vec_result = match resolved {
+                    Some(0) => d.var_axis0()?,
+                    Some(1) => d.var_axis1()?,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+                };
                 drop(d);
-                let mut vec_result = result.extract::<Vector>()?;
                 let arr = vec_result.into_array();
                 Ok(Tensor::from_array(arr, false))
             }
@@ -913,14 +938,21 @@ impl Tensor {
     }
 
     /// Index of maximum value along axis.
-    pub fn argmax(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    pub fn argmax(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
-                let result = d.argmax(py, Some(axis), false)?;
+                if d.len() == 0 {
+                    return Err(pyo3::exceptions::PyValueError::new_err("argmax: cannot operate on empty array"));
+                }
+                let resolved = resolve_axis(Some(axis), d.ndim())?;
+                let vec_result = match resolved {
+                    Some(0) => d.argmax_axis0()?,
+                    Some(1) => d.argmax_axis1()?,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+                };
                 drop(d);
-                let mut vec_result = result.extract::<Vector>()?;
-                let arr = vec_result.into_array();
+                let arr = vec_result.to_f64().into_array();
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -934,14 +966,21 @@ impl Tensor {
     }
 
     /// Index of minimum value along axis.
-    pub fn argmin(&self, py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    pub fn argmin(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
-                let result = d.argmin(py, Some(axis), false)?;
+                if d.len() == 0 {
+                    return Err(pyo3::exceptions::PyValueError::new_err("argmin: cannot operate on empty array"));
+                }
+                let resolved = resolve_axis(Some(axis), d.ndim())?;
+                let vec_result = match resolved {
+                    Some(0) => d.argmin_axis0()?,
+                    Some(1) => d.argmin_axis1()?,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
+                };
                 drop(d);
-                let mut vec_result = result.extract::<Vector>()?;
-                let arr = vec_result.into_array();
+                let arr = vec_result.to_f64().into_array();
                 Ok(Tensor::from_array(arr, false))
             }
             None => {

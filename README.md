@@ -648,7 +648,8 @@ Benchmarked on Windows (CPython 3.13, AMD64). 5 million row financial dataset.
 | Algorithm                   | Module          | Guarantee                                      |
 | --------------------------- | --------------- | ---------------------------------------------- |
 | Kahan compensated summation | Vector + Array  | O(eps) error regardless of N                   |
-| Welford's online variance   | Vector + Array  | Single-pass, no catastrophic cancellation      |
+| Welford's online variance   | Vector          | Single-pass, no catastrophic cancellation      |
+| Two-pass pairwise variance  | Array           | Tree-summation mean + deviations, O(log8(n)) error growth |
 | Parallel Kahan              | Array (N >= 8K) | Chunked Kahan + merge, same accuracy as serial |
 
 ---

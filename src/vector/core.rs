@@ -1181,7 +1181,7 @@ impl Vector {
         if self.is_empty() {
             return f64::NAN;
         }
-        // NumPy semantics: NaN anywhere => result NaN.
+        // NaN anywhere => result NaN.
         let nan_min = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) };
         match &self.storage {
             VectorStorage::Projected { mapping, count } => {
@@ -1230,7 +1230,7 @@ impl Vector {
         if self.is_empty() {
             return -1;
         }
-        // NumPy semantics: if any NaN is present, return the FIRST NaN's index.
+        // If any NaN is present, return the FIRST NaN's index.
         match &self.storage {
             VectorStorage::Projected { mapping, count } => {
                 let n = *count;

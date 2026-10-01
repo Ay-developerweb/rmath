@@ -20,7 +20,7 @@ fn check_tensor_not_implemented<'py>(
 }
 
 /// Resolve negative axis to positive. Returns None if axis is None.
-fn resolve_axis(axis: Option<isize>, ndim: usize) -> PyResult<Option<usize>> {
+pub(super) fn resolve_axis(axis: Option<isize>, ndim: usize) -> PyResult<Option<usize>> {
     match axis {
         None => Ok(None),
         Some(a) => {
@@ -58,7 +58,7 @@ fn fast_slice_sum(slice: &[f64]) -> f64 {
 
 // Fast branchless floor/ceil/trunc/round via integer cast.
 // LLVM vectorizes these with AVX2 vroundpd, eliminating the libm call
-// that makes f64::floor() ~6× slower than NumPy on large arrays.
+// that makes f64::floor() dominate the runtime on large arrays.
 #[inline(always)]
 fn fast_floor_f64(x: f64) -> f64 {
     let i = x as i64;
@@ -856,8 +856,7 @@ impl Array {
     ///
     /// Uses blocked pairwise summation (an 8-way tree over contiguous
     /// 128-element blocks), so rounding error grows like O(log n) additions
-    /// instead of O(n) -- the same summation scheme NumPy uses. f32 inputs
-    /// accumulate in f64.
+    /// instead of O(n). f32 inputs accumulate in f64.
     pub fn sum_all(&self) -> f64 {
         let contig = self.to_contiguous();
         if contig.is_f32() {
@@ -919,39 +918,61 @@ impl Array {
 
     /// Calculate the sample variance of all elements in the array.
     ///
-    /// Uses Welford's single-pass algorithm for numerical stability.
+    /// Two-pass: pairwise-summation mean, then a pairwise sum of squared
+    /// deviations (ddof=1).
     pub fn var_no_axis(&self) -> f64 {
-        let n = self.len();
-        if n < 2 {
-            return f64::NAN;
-        }
-        let contig = self.to_contiguous();
-        let mut mean = 0.0_f64;
-        let mut m2 = 0.0_f64;
-        if contig.is_f32() {
-            let sd = contig.data_f32();
-            for (i, &x) in sd.iter().enumerate() {
-                let x = x as f64;
-                let delta = x - mean;
-                mean += delta / (i + 1) as f64;
-                let delta2 = x - mean;
-                m2 += delta * delta2;
-            }
-        } else {
-            let sd = contig.data();
-            for (i, &x) in sd.iter().enumerate() {
-                let delta = x - mean;
-                mean += delta / (i + 1) as f64;
-                let delta2 = x - mean;
-                m2 += delta * delta2;
-            }
-        }
-        m2 / (n - 1) as f64
+        self.var_two_pass(1)
     }
 
     /// Calculate the sample standard deviation of all elements in the array.
     pub fn std_no_axis(&self) -> f64 {
         self.var_no_axis().sqrt()
+    }
+
+    /// Two-pass variance with pairwise (tree) summation in both passes.
+    ///
+    /// Pass 1 computes the mean through `sum_all()` (pairwise, parallel,
+    /// deterministic). Pass 2 sums `(x - mean)^2` with the same pairwise
+    /// scheme, so the error grows like O(log8(n)) additions instead of the
+    /// O(n) dependency chain of a naive scalar sum. Pass 2 runs in
+    /// parallel above 524_288 elements (matching `sum_all`), collecting
+    /// chunk sums in input order so the result is deterministic. No
+    /// temporary buffer is allocated: each chunk's deviations are folded
+    /// into one accumulator as they are read.
+    fn var_two_pass(&self, ddof: usize) -> f64 {
+        let n = self.len();
+        let div = n as i64 - ddof as i64;
+        if n == 0 || div <= 0 {
+            return f64::NAN;
+        }
+        let mean = self.sum_all() / n as f64;
+        let contig = self.to_contiguous();
+        let ss = if contig.is_f32() {
+            let d = contig.data_f32();
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                let parts: Vec<f64> = d
+                    .par_chunks(chunk_size)
+                    .map(|c| fast_sq_dev_f32(c, mean))
+                    .collect();
+                fast_sum_f64(&parts)
+            } else {
+                fast_sq_dev_f32(d, mean)
+            }
+        } else {
+            let d = contig.data();
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                let parts: Vec<f64> = d
+                    .par_chunks(chunk_size)
+                    .map(|c| fast_sq_dev_f64(c, mean))
+                    .collect();
+                fast_sum_f64(&parts)
+            } else {
+                fast_sq_dev_f64(d, mean)
+            }
+        };
+        ss / div as f64
     }
 
     /// Find the minimum element in the array.
@@ -1070,16 +1091,43 @@ impl Array {
         }
     }
 
+    /// Sum of each column (axis=0 reduction). Returns a Vector of
+    /// length ncols. Used by `sum` and by Tensor dim reductions.
+    pub fn sum_axis0(&self) -> PyResult<Vector> {
+        let (r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        Ok(Vector::new(compute_sum_axis0(&contig, r, c)))
+    }
+
+    /// Sum of each row (axis=1 reduction). Returns a Vector of length
+    /// nrows. Used by `sum` and by Tensor dim reductions.
+    pub fn sum_axis1(&self) -> PyResult<Vector> {
+        let (r, c) = (self.nrows(), self.ncols());
+        let sums: Vec<f64> = self.with_slice_f64(|d| {
+            // Gate matches compute_sum_axis0: below 16k elements (or
+            // too few rows to split) serial beats rayon dispatch --
+            // at 100x100 the dispatch cost ~2.4us isolated, ~14us
+            // under driver thread contention.
+            if r * c >= 16384 && r >= 32 {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| fast_slice_sum(row))
+                    .collect()
+            } else {
+                d.chunks_exact(c)
+                    .map(|row| fast_slice_sum(row))
+                    .collect()
+            }
+        });
+        Ok(Vector::new(sums))
+    }
+
     /// Compute the sum of array elements over a given axis.
     ///
     /// If `axis` is None, sums all elements using blocked pairwise summation
     /// (f32 inputs accumulate in f64).
     /// If `axis` is 0, computes the sum of each column (returns a Vector).
     /// If `axis` is 1, computes the sum of each row (returns a Vector).
-    ///
-    /// Examples:
-
-    /// Calculate sum along specified axis.
     ///
     /// Args:
     ///     axis: None (sum all), 0 (along columns, collapsing rows),
@@ -1103,33 +1151,19 @@ impl Array {
                 }
             }
             Some(0) => {
-                let (r, c) = (self.nrows(), self.ncols());
-                let contig = self.to_contiguous();
-                let sums = compute_sum_axis0(&contig, r, c);
+                let v = self.sum_axis0()?;
                 if keepdims {
-                    Ok(Array::from_flat(sums, vec![1, c]).into_pyobject(py)?.into_any().into())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(Vector::new(sums).into_pyobject(py)?.into_any().into())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             Some(1) => {
-                let (r, c) = (self.nrows(), self.ncols());
-                let sums: Vec<f64> = self.with_slice_f64(|d| {
-                    if r * c >= 8192 {
-                        d.par_chunks(c)
-                            .with_min_len(32)
-                            .map(|row| fast_slice_sum(row))
-                            .collect()
-                    } else {
-                        d.chunks_exact(c)
-                            .map(|row| fast_slice_sum(row))
-                            .collect()
-                    }
-                });
+                let v = self.sum_axis1()?;
                 if keepdims {
-                    Ok(Array::from_flat(sums, vec![r, 1]).into_pyobject(py)?.into_any().into())
+                    Ok(Array::from_flat(v.copy_to_vec(), vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(Vector::new(sums).into_pyobject(py)?.into_any().into())
+                    Ok(v.into_pyobject(py)?.into_any().into())
                 }
             }
             _ => Err(pyo3::exceptions::PyValueError::new_err(
@@ -1159,7 +1193,8 @@ impl Array {
         }
         let inv_c = 1.0 / c as f64;
         let sums: Vec<f64> = self.with_slice_f64(|d| {
-            if r * c >= 8192 {
+            // Gate matches compute_sum_axis0 (see sum_axis1).
+            if r * c >= 16384 && r >= 32 {
                 d.par_chunks(c)
                     .with_min_len(32)
                     .map(|row| fast_slice_sum(row) * inv_c)
@@ -1628,92 +1663,130 @@ impl Array {
 
     // ── axis variants for argmax / argmin ─────────────────────────────────
 
-    pub fn argmax_axis0(&self) -> PyResult<Vector> {
+    pub fn argmax_axis0(&self) -> PyResult<VectorInt> {
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
-        let out: Vec<f64> = if contig.is_f32() {
+        // Strided column scan, no per-column temp Vec. Rayon gate
+        // matches compute_sum_axis0 (serial below 16k elements --
+        // the old always-parallel path cost ~12us of dispatch and
+        // allocation at 100x100).
+        let parallel = r * c >= 16384 && r >= 32;
+        let out: Vec<i64> = if contig.is_f32() {
             let d = contig.data_f32();
-            (0..c)
-                .into_par_iter()
-                .map(|j| {
-                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j] as f64).collect();
-                    parallel_argmax_f64(&col) as f64
-                })
-                .collect()
+            if parallel {
+                (0..c).into_par_iter()
+                    .map(|j| argmax_col_f32(d, c, j, r) as i64)
+                    .collect()
+            } else {
+                (0..c).map(|j| argmax_col_f32(d, c, j, r) as i64).collect()
+            }
         } else {
             let d = contig.data();
-            (0..c)
-                .into_par_iter()
-                .map(|j| {
-                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j]).collect();
-                    parallel_argmax_f64(&col) as f64
-                })
-                .collect()
+            if parallel {
+                (0..c).into_par_iter()
+                    .map(|j| argmax_col_f64(d, c, j, r) as i64)
+                    .collect()
+            } else {
+                (0..c).map(|j| argmax_col_f64(d, c, j, r) as i64).collect()
+            }
         };
-        Ok(Vector::new(out))
+        Ok(VectorInt::new(out))
     }
 
-    pub fn argmax_axis1(&self) -> PyResult<Vector> {
-        let (_r, c) = (self.nrows(), self.ncols());
-        let contig = self.to_contiguous();
-        let out: Vec<f64> = if contig.is_f32() {
-            let d = contig.data_f32();
-            d.par_chunks(c)
-                .with_min_len(32)
-                .map(|row| parallel_argmax_f32(row) as f64)
-                .collect()
-        } else {
-            let d = contig.data();
-            d.par_chunks(c)
-                .with_min_len(32)
-                .map(|row| parallel_argmax_f64(row) as f64)
-                .collect()
-        };
-        Ok(Vector::new(out))
-    }
-
-    pub fn argmin_axis0(&self) -> PyResult<Vector> {
+    pub fn argmax_axis1(&self) -> PyResult<VectorInt> {
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
-        let out: Vec<f64> = if contig.is_f32() {
+        // Rows are contiguous slices -- no gather needed. Same rayon
+        // gate as axis0/sum/mean (was always-parallel before).
+        let parallel = r * c >= 16384 && r >= 32;
+        let out: Vec<i64> = if contig.is_f32() {
             let d = contig.data_f32();
-            (0..c)
-                .into_par_iter()
-                .map(|j| {
-                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j] as f64).collect();
-                    parallel_argmin_f64(&col) as f64
-                })
-                .collect()
+            if parallel {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| parallel_argmax_f32(row) as i64)
+                    .collect()
+            } else {
+                d.chunks_exact(c)
+                    .map(|row| fast_argmax_f32(row) as i64)
+                    .collect()
+            }
         } else {
             let d = contig.data();
-            (0..c)
-                .into_par_iter()
-                .map(|j| {
-                    let col: Vec<f64> = (0..r).map(|i| d[i * c + j]).collect();
-                    parallel_argmin_f64(&col) as f64
-                })
-                .collect()
+            if parallel {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| parallel_argmax_f64(row) as i64)
+                    .collect()
+            } else {
+                d.chunks_exact(c)
+                    .map(|row| fast_argmax_f64(row) as i64)
+                    .collect()
+            }
         };
-        Ok(Vector::new(out))
+        Ok(VectorInt::new(out))
     }
 
-    pub fn argmin_axis1(&self) -> PyResult<Vector> {
-        let (_r, c) = (self.nrows(), self.ncols());
+    pub fn argmin_axis0(&self) -> PyResult<VectorInt> {
+        let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
-        let out: Vec<f64> = if contig.is_f32() {
+        // Strided column scan, no per-column temp Vec; rayon gate
+        // matches compute_sum_axis0 (same as argmax_axis0).
+        let parallel = r * c >= 16384 && r >= 32;
+        let out: Vec<i64> = if contig.is_f32() {
             let d = contig.data_f32();
-            d.par_chunks(c)
-                .with_min_len(32)
-                .map(|row| parallel_argmin_f32(row) as f64)
-                .collect()
+            if parallel {
+                (0..c).into_par_iter()
+                    .map(|j| argmin_col_f32(d, c, j, r) as i64)
+                    .collect()
+            } else {
+                (0..c).map(|j| argmin_col_f32(d, c, j, r) as i64).collect()
+            }
         } else {
             let d = contig.data();
-            d.par_chunks(c)
-                .with_min_len(32)
-                .map(|row| parallel_argmin_f64(row) as f64)
-                .collect()
+            if parallel {
+                (0..c).into_par_iter()
+                    .map(|j| argmin_col_f64(d, c, j, r) as i64)
+                    .collect()
+            } else {
+                (0..c).map(|j| argmin_col_f64(d, c, j, r) as i64).collect()
+            }
         };
-        Ok(Vector::new(out))
+        Ok(VectorInt::new(out))
+    }
+
+    pub fn argmin_axis1(&self) -> PyResult<VectorInt> {
+        let (r, c) = (self.nrows(), self.ncols());
+        let contig = self.to_contiguous();
+        // Rows are contiguous; same rayon gate as axis0 (was
+        // always-parallel before, same as argmax_axis1).
+        let parallel = r * c >= 16384 && r >= 32;
+        let out: Vec<i64> = if contig.is_f32() {
+            let d = contig.data_f32();
+            if parallel {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| parallel_argmin_f32(row) as i64)
+                    .collect()
+            } else {
+                d.chunks_exact(c)
+                    .map(|row| fast_argmin_f32(row) as i64)
+                    .collect()
+            }
+        } else {
+            let d = contig.data();
+            if parallel {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| parallel_argmin_f64(row) as i64)
+                    .collect()
+            } else {
+                d.chunks_exact(c)
+                    .map(|row| fast_argmin_f64(row) as i64)
+                    .collect()
+            }
+        };
+        Ok(VectorInt::new(out))
     }
 
     // ── axis= keyword wrappers ────────────────────────────────────────────
@@ -1901,8 +1974,8 @@ impl Array {
             Some(0) => {
                 let v = self.argmax_axis0()?;
                 if keepdims {
-                    let ints: Vec<f64> = v.copy_to_vec().iter().map(|&x| x as f64).collect();
-                    Ok(Array::from_flat(ints, vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
+                    let vals: Vec<f64> = v.to_list_internal().into_iter().map(|x| x as f64).collect();
+                    Ok(Array::from_flat(vals, vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
                     Ok(v.into_pyobject(py)?.into_any().into())
                 }
@@ -1910,8 +1983,8 @@ impl Array {
             Some(1) => {
                 let v = self.argmax_axis1()?;
                 if keepdims {
-                    let ints: Vec<f64> = v.copy_to_vec().iter().map(|&x| x as f64).collect();
-                    Ok(Array::from_flat(ints, vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
+                    let vals: Vec<f64> = v.to_list_internal().into_iter().map(|x| x as f64).collect();
+                    Ok(Array::from_flat(vals, vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
                     Ok(v.into_pyobject(py)?.into_any().into())
                 }
@@ -1938,8 +2011,8 @@ impl Array {
             Some(0) => {
                 let v = self.argmin_axis0()?;
                 if keepdims {
-                    let ints: Vec<f64> = v.copy_to_vec().iter().map(|&x| x as f64).collect();
-                    Ok(Array::from_flat(ints, vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
+                    let vals: Vec<f64> = v.to_list_internal().into_iter().map(|x| x as f64).collect();
+                    Ok(Array::from_flat(vals, vec![1, self.ncols()]).into_pyobject(py)?.into_any().into())
                 } else {
                     Ok(v.into_pyobject(py)?.into_any().into())
                 }
@@ -1947,8 +2020,8 @@ impl Array {
             Some(1) => {
                 let v = self.argmin_axis1()?;
                 if keepdims {
-                    let ints: Vec<f64> = v.copy_to_vec().iter().map(|&x| x as f64).collect();
-                    Ok(Array::from_flat(ints, vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
+                    let vals: Vec<f64> = v.to_list_internal().into_iter().map(|x| x as f64).collect();
+                    Ok(Array::from_flat(vals, vec![self.nrows(), 1]).into_pyobject(py)?.into_any().into())
                 } else {
                     Ok(v.into_pyobject(py)?.into_any().into())
                 }
@@ -2577,60 +2650,7 @@ impl Array {
     /// Hybrid: parallel chunked sum-of-squares for large, serial 8x unrolled for small.
     pub fn norm(&self) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
-        let n = data.len();
-        if n == 0 { return 0.0; }
-
-        let sum_sq = if n >= 65536 {
-            // Parallel: chunk-wise reduction with 8x unrolled inner loops
-            let num_threads = rayon::current_num_threads();
-            let chunk_size = (n + num_threads - 1) / num_threads;
-            data.par_chunks(chunk_size)
-                .map(|chunk| {
-                    let mut s = 0.0_f64;
-                    let len = chunk.len();
-                    let p = chunk.as_ptr();
-                    let mut i = 0;
-                    while i + 8 <= len {
-                        unsafe {
-                            let a = p.add(i).read(); let b = p.add(i+1).read();
-                            let c = p.add(i+2).read(); let d = p.add(i+3).read();
-                            let e = p.add(i+4).read(); let f = p.add(i+5).read();
-                            let g = p.add(i+6).read(); let h = p.add(i+7).read();
-                            s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
-                        }
-                        i += 8;
-                    }
-                    while i < len {
-                        unsafe { let v = p.add(i).read(); s += v * v; }
-                        i += 1;
-                    }
-                    s
-                })
-                .sum()
-        } else {
-            // Serial: 8x unrolled
-            let mut s = 0.0_f64;
-            let p = data.as_ptr();
-            let mut i = 0;
-            while i + 8 <= n {
-                unsafe {
-                    let a = p.add(i).read(); let b = p.add(i+1).read();
-                    let c = p.add(i+2).read(); let d = p.add(i+3).read();
-                    let e = p.add(i+4).read(); let f = p.add(i+5).read();
-                    let g = p.add(i+6).read(); let h = p.add(i+7).read();
-                    s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
-                }
-                i += 8;
-            }
-            while i < n {
-                unsafe { let v = p.add(i).read(); s += v * v; }
-                i += 1;
-            }
-            s
-        };
-
-        sum_sq.sqrt()
+        sum_sq_f64(flat.data()).sqrt()
     }
 
     /// Percentile at given q (0-100).
@@ -2706,23 +2726,12 @@ impl Array {
 
     /// Population standard deviation (ddof=0).
     pub fn pop_std_dev(&self) -> f64 {
-        let flat = self.to_contiguous();
-        let data = flat.data();
-        let n = data.len();
-        if n == 0 { return f64::NAN; }
-        let mean = data.iter().sum::<f64>() / n as f64;
-        let var = data.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64;
-        var.sqrt()
+        self.pop_variance().sqrt()
     }
 
     /// Population variance (ddof=0).
     pub fn pop_variance(&self) -> f64 {
-        let flat = self.to_contiguous();
-        let data = flat.data();
-        let n = data.len();
-        if n == 0 { return f64::NAN; }
-        let mean = data.iter().sum::<f64>() / n as f64;
-        data.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64
+        self.var_two_pass(0)
     }
 
     /// Partial sum over index range [start, end).
@@ -4104,8 +4113,8 @@ impl Array {
 /// accumulator, which bounds that block's rounding error; leaf blocks are
 /// merged through a small binary-counter stack (a handful of additions per
 /// block), and leaves are combined by an 8-way tree, so the total error
-/// grows like O(log8(n)) additions instead of O(n) -- the same summation
-/// scheme NumPy uses. Leaves are processed iteratively in one function so
+/// grows like O(log8(n)) additions instead of O(n). Leaves are processed
+/// iteratively in one function so
 /// large slices do not pay one call per block.
 const SUM_BLOCK: usize = 128;
 const SUM_LEAF: usize = 16_384;
@@ -4259,6 +4268,177 @@ fn sum_block_f32(s: &[f32]) -> f64 {
     let mut total = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7));
     for &rem in chunks.remainder() {
         total += rem as f64;
+    }
+    total
+}
+
+// ── squared-deviation pass for two-pass variance ───────────────────────
+// Mirrors the sum scheme (8-way split above SUM_LEAF, iterative leaf with
+// a binary-counter merge) but accumulates (x - mean)^2 instead of x, so
+// the error of the deviations sum also grows like O(log8(n)) additions.
+
+fn fast_sq_dev_f64(s: &[f64], mean: f64) -> f64 {
+    if s.len() <= SUM_LEAF {
+        return sq_dev_leaf_f64(s, mean);
+    }
+    let part = (s.len() + 7) / 8;
+    let a = fast_sq_dev_f64(&s[0..part], mean);
+    let b = fast_sq_dev_f64(&s[part..2 * part], mean);
+    let c = fast_sq_dev_f64(&s[2 * part..3 * part], mean);
+    let d = fast_sq_dev_f64(&s[3 * part..4 * part], mean);
+    let e = fast_sq_dev_f64(&s[4 * part..5 * part], mean);
+    let f = fast_sq_dev_f64(&s[5 * part..6 * part], mean);
+    let g = fast_sq_dev_f64(&s[6 * part..7 * part], mean);
+    let h = fast_sq_dev_f64(&s[7 * part..], mean);
+    ((a + b) + (c + d)) + ((e + f) + (g + h))
+}
+
+fn fast_sq_dev_f32(s: &[f32], mean: f64) -> f64 {
+    if s.len() <= SUM_LEAF {
+        return sq_dev_leaf_f32(s, mean);
+    }
+    let part = (s.len() + 7) / 8;
+    let a = fast_sq_dev_f32(&s[0..part], mean);
+    let b = fast_sq_dev_f32(&s[part..2 * part], mean);
+    let c = fast_sq_dev_f32(&s[2 * part..3 * part], mean);
+    let d = fast_sq_dev_f32(&s[3 * part..4 * part], mean);
+    let e = fast_sq_dev_f32(&s[4 * part..5 * part], mean);
+    let f = fast_sq_dev_f32(&s[5 * part..6 * part], mean);
+    let g = fast_sq_dev_f32(&s[6 * part..7 * part], mean);
+    let h = fast_sq_dev_f32(&s[7 * part..], mean);
+    ((a + b) + (c + d)) + ((e + f) + (g + h))
+}
+
+#[inline(always)]
+fn sq_dev_leaf_f64(s: &[f64], mean: f64) -> f64 {
+    let mut levels: [f64; 64] = [0.0; 64];
+    let mut used: u64 = 0;
+    let mut blocks = s.chunks(SUM_BLOCK);
+    for block in &mut blocks {
+        let mut x = sq_dev_block_f64(block, mean);
+        let mut k = 0usize;
+        while used & (1u64 << k) != 0 {
+            x = levels[k] + x;
+            levels[k] = 0.0;
+            used &= !(1u64 << k);
+            k += 1;
+        }
+        levels[k] = x;
+        used |= 1u64 << k;
+    }
+    if used == 0 {
+        return 0.0;
+    }
+    let mut total = 0.0;
+    let mut u = used;
+    while u != 0 {
+        let k = u.trailing_zeros() as usize;
+        total += levels[k];
+        u &= u - 1;
+    }
+    total
+}
+
+#[inline(always)]
+fn sq_dev_leaf_f32(s: &[f32], mean: f64) -> f64 {
+    let mut levels: [f64; 64] = [0.0; 64];
+    let mut used: u64 = 0;
+    let mut blocks = s.chunks(SUM_BLOCK);
+    for block in &mut blocks {
+        let mut x = sq_dev_block_f32(block, mean);
+        let mut k = 0usize;
+        while used & (1u64 << k) != 0 {
+            x = levels[k] + x;
+            levels[k] = 0.0;
+            used &= !(1u64 << k);
+            k += 1;
+        }
+        levels[k] = x;
+        used |= 1u64 << k;
+    }
+    if used == 0 {
+        return 0.0;
+    }
+    let mut total = 0.0;
+    let mut u = used;
+    while u != 0 {
+        let k = u.trailing_zeros() as usize;
+        total += levels[k];
+        u &= u - 1;
+    }
+    total
+}
+
+#[inline(always)]
+fn sq_dev_block_f64(s: &[f64], mean: f64) -> f64 {
+    let mut chunks = s.chunks_exact(8);
+    let mut s0 = 0.0f64;
+    let mut s1 = 0.0f64;
+    let mut s2 = 0.0f64;
+    let mut s3 = 0.0f64;
+    let mut s4 = 0.0f64;
+    let mut s5 = 0.0f64;
+    let mut s6 = 0.0f64;
+    let mut s7 = 0.0f64;
+    for c in &mut chunks {
+        let d0 = c[0] - mean;
+        let d1 = c[1] - mean;
+        let d2 = c[2] - mean;
+        let d3 = c[3] - mean;
+        let d4 = c[4] - mean;
+        let d5 = c[5] - mean;
+        let d6 = c[6] - mean;
+        let d7 = c[7] - mean;
+        s0 += d0 * d0;
+        s1 += d1 * d1;
+        s2 += d2 * d2;
+        s3 += d3 * d3;
+        s4 += d4 * d4;
+        s5 += d5 * d5;
+        s6 += d6 * d6;
+        s7 += d7 * d7;
+    }
+    let mut total = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7));
+    for &rem in chunks.remainder() {
+        let d = rem - mean;
+        total += d * d;
+    }
+    total
+}
+
+#[inline(always)]
+fn sq_dev_block_f32(s: &[f32], mean: f64) -> f64 {
+    let mut chunks = s.chunks_exact(8);
+    let mut s0 = 0.0f64;
+    let mut s1 = 0.0f64;
+    let mut s2 = 0.0f64;
+    let mut s3 = 0.0f64;
+    let mut s4 = 0.0f64;
+    let mut s5 = 0.0f64;
+    let mut s6 = 0.0f64;
+    let mut s7 = 0.0f64;
+    for c in &mut chunks {
+        let d0 = c[0] as f64 - mean;
+        let d1 = c[1] as f64 - mean;
+        let d2 = c[2] as f64 - mean;
+        let d3 = c[3] as f64 - mean;
+        let d4 = c[4] as f64 - mean;
+        let d5 = c[5] as f64 - mean;
+        let d6 = c[6] as f64 - mean;
+        let d7 = c[7] as f64 - mean;
+        s0 += d0 * d0;
+        s1 += d1 * d1;
+        s2 += d2 * d2;
+        s3 += d3 * d3;
+        s4 += d4 * d4;
+        s5 += d5 * d5;
+        s6 += d6 * d6;
+        s7 += d7 * d7;
+    }
+    let mut total = ((s0 + s1) + (s2 + s3)) + ((s4 + s5) + (s6 + s7));
+    for &rem in chunks.remainder() {
+        let d = rem as f64 - mean;
+        total += d * d;
     }
     total
 }
@@ -4422,12 +4602,67 @@ fn fast_max_f32(s: &[f32]) -> f64 {
     if has_nan { f64::NAN } else { max_val as f64 }
 }
 
+/// Strided argmin down column `j` (row stride `c`) -- first-occurrence
+/// ties and first-NaN rule, same semantics as `fast_argmin_f64` but
+/// without materializing the column into a temp Vec.
+#[inline(always)]
+fn argmin_col_f64(d: &[f64], c: usize, j: usize, r: usize) -> usize {
+    if r == 0 {
+        return 0;
+    }
+    let mut best_i = 0;
+    let mut best_val = d[j];
+    let mut first_nan = usize::MAX;
+    if best_val.is_nan() {
+        first_nan = 0;
+    }
+    for i in 1..r {
+        let v = d[i * c + j];
+        if v.is_nan() {
+            if first_nan == usize::MAX {
+                first_nan = i;
+            }
+        } else if v < best_val {
+            best_val = v;
+            best_i = i;
+        }
+    }
+    if first_nan != usize::MAX { first_nan } else { best_i }
+}
+
+/// f32 storage variant: cast to f64 for comparison (exact,
+/// order-preserving -- ties identical to `fast_argmin_f32`).
+#[inline(always)]
+fn argmin_col_f32(d: &[f32], c: usize, j: usize, r: usize) -> usize {
+    if r == 0 {
+        return 0;
+    }
+    let mut best_i = 0;
+    let mut best_val = d[j] as f64;
+    let mut first_nan = usize::MAX;
+    if best_val.is_nan() {
+        first_nan = 0;
+    }
+    for i in 1..r {
+        let v = d[i * c + j];
+        if v.is_nan() {
+            if first_nan == usize::MAX {
+                first_nan = i;
+            }
+        } else if (v as f64) < best_val {
+            best_val = v as f64;
+            best_i = i;
+        }
+    }
+    if first_nan != usize::MAX { first_nan } else { best_i }
+}
+
 #[inline(always)]
 fn fast_argmin_f64(s: &[f64]) -> usize {
     if s.is_empty() { return 0; }
     let mut min_idx = 0;
     let mut min_val = s[0];
-    // NumPy semantics: argmin over data containing NaN returns the FIRST
+    // First-NaN rule: argmin over data containing NaN returns the FIRST
     // NaN's index. Ascending scan order => first match is the answer.
     let mut first_nan = usize::MAX;
     let chunks = s.chunks_exact(4);
@@ -4472,7 +4707,7 @@ fn parallel_argmin_f64(s: &[f64]) -> usize {
                 let a_nan = val_a.is_nan();
                 let b_nan = val_b.is_nan();
                 if a_nan || b_nan {
-                    // NumPy: if any NaN exists the answer is the FIRST NaN.
+                    // If any NaN exists the answer is the FIRST NaN.
                     if a_nan && b_nan {
                         if idx_b < idx_a { (idx_b, val_b) } else { (idx_a, val_a) }
                     } else if a_nan { (idx_a, val_a) } else { (idx_b, val_b) }
@@ -4546,11 +4781,121 @@ fn parallel_argmin_f32(s: &[f32]) -> usize {
 }
 
 #[inline(always)]
+/// Strided argmax down column `j` (row stride `c`) -- first-occurrence
+/// ties and first-NaN rule, same semantics as `fast_argmax_f64` but
+/// without materializing the column into a temp Vec.
+fn argmax_col_f64(d: &[f64], c: usize, j: usize, r: usize) -> usize {
+    if r == 0 {
+        return 0;
+    }
+    let mut best_i = 0;
+    let mut best_val = d[j];
+    let mut first_nan = usize::MAX;
+    if best_val.is_nan() {
+        first_nan = 0;
+    }
+    for i in 1..r {
+        let v = d[i * c + j];
+        if v.is_nan() {
+            if first_nan == usize::MAX {
+                first_nan = i;
+            }
+        } else if v > best_val {
+            best_val = v;
+            best_i = i;
+        }
+    }
+    if first_nan != usize::MAX { first_nan } else { best_i }
+}
+
+/// f32 storage variant: cast to f64 for comparison (exact,
+/// order-preserving -- ties identical to `fast_argmax_f32`).
+#[inline]
+fn argmax_col_f32(d: &[f32], c: usize, j: usize, r: usize) -> usize {
+    if r == 0 {
+        return 0;
+    }
+    let mut best_i = 0;
+    let mut best_val = d[j] as f64;
+    let mut first_nan = usize::MAX;
+    if best_val.is_nan() {
+        first_nan = 0;
+    }
+    for i in 1..r {
+        let v = d[i * c + j];
+        if v.is_nan() {
+            if first_nan == usize::MAX {
+                first_nan = i;
+            }
+        } else if (v as f64) > best_val {
+            best_val = v as f64;
+            best_i = i;
+        }
+    }
+    if first_nan != usize::MAX { first_nan } else { best_i }
+}
+
+#[inline(always)]
+/// Fused sum-of-squares over a flat f64 slice: 8x unrolled serial
+/// below 65536 elements, rayon chunked reduction above. Shared by
+/// `Array::norm` and `Array::norm_frobenius` (both are
+/// sqrt(sum of squares); Frobenius == L2 of the flattened array).
+pub(super) fn sum_sq_f64(data: &[f64]) -> f64 {
+    let n = data.len();
+    if n == 0 { return 0.0; }
+    if n >= 65536 {
+        let num_threads = rayon::current_num_threads();
+        let chunk_size = (n + num_threads - 1) / num_threads;
+        data.par_chunks(chunk_size)
+            .map(|chunk| {
+                let mut s = 0.0_f64;
+                let len = chunk.len();
+                let p = chunk.as_ptr();
+                let mut i = 0;
+                while i + 8 <= len {
+                    unsafe {
+                        let a = p.add(i).read(); let b = p.add(i+1).read();
+                        let c = p.add(i+2).read(); let d = p.add(i+3).read();
+                        let e = p.add(i+4).read(); let f = p.add(i+5).read();
+                        let g = p.add(i+6).read(); let h = p.add(i+7).read();
+                        s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
+                    }
+                    i += 8;
+                }
+                while i < len {
+                    unsafe { let v = p.add(i).read(); s += v * v; }
+                    i += 1;
+                }
+                s
+            })
+            .sum()
+    } else {
+        let mut s = 0.0_f64;
+        let p = data.as_ptr();
+        let mut i = 0;
+        while i + 8 <= n {
+            unsafe {
+                let a = p.add(i).read(); let b = p.add(i+1).read();
+                let c = p.add(i+2).read(); let d = p.add(i+3).read();
+                let e = p.add(i+4).read(); let f = p.add(i+5).read();
+                let g = p.add(i+6).read(); let h = p.add(i+7).read();
+                s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
+            }
+            i += 8;
+        }
+        while i < n {
+            unsafe { let v = p.add(i).read(); s += v * v; }
+            i += 1;
+        }
+        s
+    }
+}
+
 fn fast_argmax_f64(s: &[f64]) -> usize {
     if s.is_empty() { return 0; }
     let mut max_idx = 0;
     let mut max_val = s[0];
-    // NumPy semantics: argmax over data containing NaN returns the FIRST
+    // First-NaN rule: argmax over data containing NaN returns the FIRST
     // NaN's index.
     let mut first_nan = usize::MAX;
     let chunks = s.chunks_exact(4);

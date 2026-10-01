@@ -1126,6 +1126,22 @@ class Array:
             5.0
         """
         ...
+    def slogdet(self) -> tuple[float, float]:
+        """Compute the sign and natural log of |determinant|.
+
+        Overflow-safe: the log-domain result stays finite even when
+        the determinant itself would overflow float64.
+
+        Returns:
+            A tuple ``(sign, logabsdet)`` where ``sign`` is -1.0,
+            0.0, or 1.0. An exact-zero determinant gives
+            ``(0.0, -inf)``.
+
+        Example:
+            >>> Array([[2, 1], [1, 3]]).slogdet()
+            (1.0, 1.6094379124341003)
+        """
+        ...
     def solve(self, b: "Array") -> "Array":
         """Solve ``Ax = b`` for ``x``.
 
@@ -1177,12 +1193,22 @@ class Array:
             >>> q, r = Array([[1, 2], [3, 4]]).qr()
         """
         ...
-    def svd(self) -> Tuple["Array", Vector, "Array"]:
+    def svd(self, full_matrices: bool = False, compute_uv: bool = True) -> Tuple["Array", Vector, "Array"] | Vector:
         """Singular Value Decomposition, returns ``(U, S, Vt)``.
+
+        Singular values are sorted in nonincreasing order.
+
+        Args:
+            full_matrices: If true, return full-size U (m x m) and Vt
+                (n x n); otherwise thin factors with k = min(m, n)
+                columns/rows.
+            compute_uv: If false, return only the Vector of singular
+                values.
 
         Returns:
             A tuple (U, S, Vt) where U and Vt are orthogonal and S is a
-            Vector of singular values.
+            Vector of singular values, or just S when compute_uv is
+            false.
 
         Example:
             >>> u, s, vt = Array([[1, 2], [3, 4]]).svd()
@@ -1342,7 +1368,10 @@ class Array:
                 If 1, sum along columns (reduce to a Vector).
 
         Returns:
-            A float if axis is None, a Vector otherwise.
+            A float if axis is None, a Vector otherwise. Reductions
+            accumulate in f64, so f32 input arrays return float64
+            results too (same rule as the no-axis scalar returns,
+            which are always Python floats).
 
         Example:
             >>> Array([[1, 2, 3], [4, 5, 6]]).sum()
