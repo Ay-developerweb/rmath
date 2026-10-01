@@ -251,6 +251,29 @@ impl Array {
         }
     }
 
+    /// Flat f64 view of the data. Borrows the underlying slice for f64
+    /// storage (zero copy); converts f32 storage to a temporary f64 buffer.
+    pub fn flat_f64(&self) -> std::borrow::Cow<'_, [f64]> {
+        if self.is_f32() {
+            std::borrow::Cow::Owned(self.to_vec_f64())
+        } else if self.is_contiguous() {
+            std::borrow::Cow::Borrowed(self.data())
+        } else {
+            std::borrow::Cow::Owned(self.to_vec_f64())
+        }
+    }
+
+    /// Return the result with self's storage dtype: downcasts an f64 result
+    /// to f32 when self is f32 (f32 in, f32 out). No-op for f64 inputs.
+    pub fn same_dtype(&self, out: Self) -> Self {
+        if self.is_f32() && !out.is_f32() {
+            let vals: Vec<f32> = out.to_vec_f64().iter().map(|&x| x as f32).collect();
+            Self::from_flat_f32(vals, out.shape.clone())
+        } else {
+            out
+        }
+    }
+
     #[inline]
     pub fn len(&self) -> usize {
         self.shape.iter().product()
@@ -1893,7 +1916,7 @@ impl Array {
                     if let Ok(col_arr) = second.extract::<PyRef<Array>>() {
                         let n = col_arr.len();
                         if n == self.ncols() {
-                            let data = col_arr.to_contiguous().data().to_vec();
+                            let data = col_arr.to_vec_f64();
                             if data.iter().all(|&x| x == 0.0 || x == 1.0) {
                                 let col_indices: Vec<usize> = data.iter()
                                     .enumerate()
@@ -2038,7 +2061,7 @@ impl Array {
 
         // Pattern F — rm.Array key (boolean mask or fancy indexing)
         if let Ok(arr) = key.extract::<PyRef<Array>>() {
-            let data = arr.to_contiguous().data().to_vec();
+                let data = arr.to_vec_f64();
             // If all values are 0.0 or 1.0 and length matches rows → boolean mask
             if data.len() == self.nrows() && data.iter().all(|&x| x == 0.0 || x == 1.0) {
                 let indices: Vec<usize> = data.iter()
@@ -2271,7 +2294,7 @@ impl Array {
             }
             // Try numpy array or rm.Array
             if let Ok(arr) = item.extract::<PyRef<Array>>() {
-                let data = arr.to_contiguous().data().to_vec();
+            let data = arr.to_vec_f64();
                 if data.len() == self.shape[i] && data.iter().all(|&x| x == 0.0 || x == 1.0) {
                     fancy_indices = data.iter().enumerate().filter(|(_, &v)| v == 1.0).map(|(j, _)| j).collect();
                 } else {

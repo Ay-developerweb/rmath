@@ -1183,14 +1183,21 @@ class Array:
             2
         """
         ...
-    def qr(self) -> Tuple["Array", "Array"]:
+    def qr(self, mode: str = "reduced") -> Tuple["Array", "Array"]:
         """QR decomposition, returns ``(Q, R)``.
+
+        The diagonal of R is nonnegative (deterministic sign convention).
+
+        Args:
+            mode: "reduced" (default) returns Q (m, k), R (k, n) with
+                k = min(m, n); "complete" returns Q (m, m), R (m, n).
 
         Returns:
             A tuple (Q, R) where Q is orthogonal and R is upper-triangular.
 
         Example:
             >>> q, r = Array([[1, 2], [3, 4]]).qr()
+            >>> q, r = Array([[1, 2], [3, 4]]).qr(mode="complete")
         """
         ...
     def svd(self, full_matrices: bool = False, compute_uv: bool = True) -> Tuple["Array", Vector, "Array"] | Vector:

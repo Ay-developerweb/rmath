@@ -139,7 +139,7 @@ fn compute_sum_axis0(contig: &Array, r: usize, c: usize) -> Vec<f64> {
             sums
         }
     } else {
-        let d = contig.data();
+        let d = contig.flat_f64();
         if r * c >= 16384 && r >= 32 {
             let chunk_rows = (r / rayon::current_num_threads()).max(16);
             let chunk_size = chunk_rows * c;
@@ -183,7 +183,7 @@ impl Array {
         super::lazy::LazyArray::new_from_array(self.clone())
     }
 
-    // ── Arithmetic operators ──────────────────────────────────────────────
+    // â”€â”€ Arithmetic operators â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /// Element-wise addition.
     ///
@@ -441,7 +441,7 @@ impl Array {
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for rtruediv"))
     }
 
-    // ── Comparison operators ────────────────────────────────────────────────
+    // â”€â”€ Comparison operators â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Return Array of 0.0/1.0 values for use with boolean indexing and masking.
 
     pub fn __gt__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
@@ -486,7 +486,7 @@ impl Array {
         self.cmp_scalar_py(rhs, |a, b| a != b, "!=")
     }
 
-    // ── Bitwise-like mask ops for boolean chaining ──────────────────────────
+    // â”€â”€ Bitwise-like mask ops for boolean chaining â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Treat 0.0 as false, nonzero as true; return 0.0/1.0.
 
     pub fn __and__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
@@ -626,7 +626,7 @@ impl Array {
         self.inplace_scalar_op(rhs, |a, b| a / b)
     }
 
-    // ── Matrix multiply ───────────────────────────────────────────────────
+    // â”€â”€ Matrix multiply â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub fn __matmul__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         self.matmul(rhs)
@@ -681,7 +681,7 @@ impl Array {
         }
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
-        let d = contig.data();
+        let d = contig.flat_f64();
         let result: Vec<f64> = v.with_slice(|s| {
             (0..c)
                 .into_par_iter()
@@ -691,7 +691,7 @@ impl Array {
         Ok(Vector::new(result))
     }
 
-    // ── Elementwise math ──────────────────────────────────────────────────
+    // â”€â”€ Elementwise math â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub fn abs(&self) -> Self {
         self.op_unary(|x| x.abs(), |x| x.abs())
@@ -850,7 +850,7 @@ impl Array {
         self.map_elements(|x| x.mul_add(mul, add))
     }
 
-    // ── Reductions ────────────────────────────────────────────────────────
+    // â”€â”€ Reductions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /// Calculate the sum of all elements in the array.
     ///
@@ -899,11 +899,11 @@ impl Array {
             }
             fast_prod_f32(d)
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             if d.is_empty() {
                 return 1.0;
             }
-            fast_prod_f64(d)
+            fast_prod_f64(&d)
         }
     }
 
@@ -960,7 +960,7 @@ impl Array {
                 fast_sq_dev_f32(d, mean)
             }
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             if d.len() >= 524_288 {
                 let chunk_size = d.len() / rayon::current_num_threads().max(1);
                 let parts: Vec<f64> = d
@@ -969,7 +969,7 @@ impl Array {
                     .collect();
                 fast_sum_f64(&parts)
             } else {
-                fast_sq_dev_f64(d, mean)
+                fast_sq_dev_f64(&d, mean)
             }
         };
         ss / div as f64
@@ -995,7 +995,7 @@ impl Array {
                 fast_min_f32(d)
             }
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             if d.is_empty() {
                 return f64::INFINITY;
             }
@@ -1008,7 +1008,7 @@ impl Array {
                         |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) },
                     )
             } else {
-                fast_min_f64(d)
+                fast_min_f64(&d)
             }
         }
     }
@@ -1033,7 +1033,7 @@ impl Array {
                 fast_max_f32(d)
             }
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             if d.is_empty() {
                 return f64::NEG_INFINITY;
             }
@@ -1046,7 +1046,7 @@ impl Array {
                         |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) },
                     )
             } else {
-                fast_max_f64(d)
+                fast_max_f64(&d)
             }
         }
     }
@@ -1249,7 +1249,7 @@ impl Array {
             for ch in chunks { out.extend(ch); }
             out
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             let chunks: Vec<Vec<f64>> = (0..n_chunks)
                 .into_par_iter()
                 .map(|ch| {
@@ -1286,7 +1286,7 @@ impl Array {
             ));
         }
         let contig = self.to_contiguous();
-        // Same row-major column-chunked Welford as std_axis0 — fixes cache-stride issue.
+        // Same row-major column-chunked Welford as std_axis0 â€” fixes cache-stride issue.
         const CHUNK: usize = 32;
         let n_chunks = (c + CHUNK - 1) / CHUNK;
         let vars: Vec<f64> = if contig.is_f32() {
@@ -1316,7 +1316,7 @@ impl Array {
             for ch in chunks { out.extend(ch); }
             out
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             let chunks: Vec<Vec<f64>> = (0..n_chunks)
                 .into_par_iter()
                 .map(|ch| {
@@ -1345,7 +1345,7 @@ impl Array {
         Ok(Vector::new(vars))
     }
 
-    // ── axis1 variants for variance / std_dev ─────────────────────────────
+    // â”€â”€ axis1 variants for variance / std_dev â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub fn std_axis1(&self) -> PyResult<Vector> {
         let (_r, c) = (self.nrows(), self.ncols());
@@ -1372,7 +1372,7 @@ impl Array {
                 })
                 .collect()
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             d.par_chunks(c)
                 .with_min_len(32)
                 .map(|row| {
@@ -1415,7 +1415,7 @@ impl Array {
                 })
                 .collect()
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             d.par_chunks(c)
                 .with_min_len(32)
                 .map(|row| {
@@ -1433,7 +1433,7 @@ impl Array {
         Ok(Vector::new(vars))
     }
 
-    // ── axis variants for max / min ───────────────────────────────────────
+    // â”€â”€ axis variants for max / min â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub fn max_axis0(&self) -> PyResult<Vector> {
         let (r, c) = (self.nrows(), self.ncols());
@@ -1539,7 +1539,7 @@ impl Array {
                 .map(|row| fast_max_f32(row))
                 .collect()
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             d.par_chunks(c)
                 .with_min_len(32)
                 .map(|row| fast_max_f64(row))
@@ -1652,7 +1652,7 @@ impl Array {
                 .map(|row| fast_min_f32(row))
                 .collect()
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             d.par_chunks(c)
                 .with_min_len(32)
                 .map(|row| fast_min_f64(row))
@@ -1661,7 +1661,7 @@ impl Array {
         Ok(Vector::new(out))
     }
 
-    // ── axis variants for argmax / argmin ─────────────────────────────────
+    // â”€â”€ axis variants for argmax / argmin â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub fn argmax_axis0(&self) -> PyResult<VectorInt> {
         let (r, c) = (self.nrows(), self.ncols());
@@ -1681,13 +1681,13 @@ impl Array {
                 (0..c).map(|j| argmax_col_f32(d, c, j, r) as i64).collect()
             }
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             if parallel {
                 (0..c).into_par_iter()
-                    .map(|j| argmax_col_f64(d, c, j, r) as i64)
+                    .map(|j| argmax_col_f64(&d, c, j, r) as i64)
                     .collect()
             } else {
-                (0..c).map(|j| argmax_col_f64(d, c, j, r) as i64).collect()
+                (0..c).map(|j| argmax_col_f64(&d, c, j, r) as i64).collect()
             }
         };
         Ok(VectorInt::new(out))
@@ -1712,7 +1712,7 @@ impl Array {
                     .collect()
             }
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             if parallel {
                 d.par_chunks(c)
                     .with_min_len(32)
@@ -1743,13 +1743,13 @@ impl Array {
                 (0..c).map(|j| argmin_col_f32(d, c, j, r) as i64).collect()
             }
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             if parallel {
                 (0..c).into_par_iter()
-                    .map(|j| argmin_col_f64(d, c, j, r) as i64)
+                    .map(|j| argmin_col_f64(&d, c, j, r) as i64)
                     .collect()
             } else {
-                (0..c).map(|j| argmin_col_f64(d, c, j, r) as i64).collect()
+                (0..c).map(|j| argmin_col_f64(&d, c, j, r) as i64).collect()
             }
         };
         Ok(VectorInt::new(out))
@@ -1774,7 +1774,7 @@ impl Array {
                     .collect()
             }
         } else {
-            let d = contig.data();
+            let d = contig.flat_f64();
             if parallel {
                 d.par_chunks(c)
                     .with_min_len(32)
@@ -1789,7 +1789,7 @@ impl Array {
         Ok(VectorInt::new(out))
     }
 
-    // ── axis= keyword wrappers ────────────────────────────────────────────
+    // â”€â”€ axis= keyword wrappers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn mean<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
@@ -2030,7 +2030,7 @@ impl Array {
         }
     }
 
-    // ── Comparison / mask ops ─────────────────────────────────────────────
+    // â”€â”€ Comparison / mask ops â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Use with_slice_f64 to borrow the data in-place rather than copying via to_vec_f64.
     pub fn gt(&self, val: f64) -> Vec<bool> {
         self.with_slice_f64(|d| d.iter().map(|&x| x > val).collect())
@@ -2081,7 +2081,7 @@ impl Array {
                 .zip(mask.iter())
                 .map(|(&x, &m)| if m { x } else { other })
                 .collect();
-            Ok(Self::from_flat(data, self.shape.clone()))
+            Ok(self.same_dtype(Self::from_flat(data, self.shape.clone())))
         }
     }
 
@@ -2154,12 +2154,12 @@ impl Array {
         }
     }
 
-    /// Sort all elements in flattened order, returning a new 1×n Array.
-    /// Uses branchless f64→u64 bit transform for IEEE-754 total ordering.
+    /// Sort all elements in flattened order, returning a new 1Ã—n Array.
+    /// Uses branchless f64â†’u64 bit transform for IEEE-754 total ordering.
     /// Parallel via rayon above PAR_THRESHOLD.
     pub fn sort(&self) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
 
         if n <= 1 {
@@ -2174,7 +2174,7 @@ impl Array {
             sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
         }
 
-        Self::from_flat(sorted, vec![n])
+        self.same_dtype(Self::from_flat(sorted, vec![n]))
     }
 
     /// Sort along the given axis, returning a new Array of the same shape.
@@ -2199,7 +2199,8 @@ impl Array {
             let rows = self.shape[0];
             let cols = self.shape[1];
             if axis == 1 {
-                let mut result = self.data().to_vec();
+                let src = self.to_contiguous();
+                let mut result = src.flat_f64().to_vec();
                 for r in 0..rows {
                     let start = r * cols;
                     let end = start + cols;
@@ -2211,10 +2212,12 @@ impl Array {
                     }
                     result[start..end].copy_from_slice(&row_data);
                 }
-                Ok(Self::from_flat(result, self.shape.clone()))
+                Ok(self.same_dtype(Self::from_flat(result, self.shape.clone())))
             } else {
+                let src = self.to_contiguous();
+                let base = src.flat_f64();
                 let mut cols_data: Vec<Vec<f64>> = (0..cols).map(|c| {
-                    (0..rows).map(|r| self.data()[r * cols + c]).collect()
+                    (0..rows).map(|r| base[r * cols + c]).collect()
                 }).collect();
 
                 for col in &mut cols_data {
@@ -2231,23 +2234,24 @@ impl Array {
                         result[r * cols + c] = cols_data[c][r];
                     }
                 }
-                Ok(Self::from_flat(result, self.shape.clone()))
+                Ok(self.same_dtype(Self::from_flat(result, self.shape.clone())))
             }
         } else {
-            let mut sorted = self.data().to_vec();
+            let src = self.to_contiguous();
+            let mut sorted = src.flat_f64().to_vec();
             if sorted.len() >= PAR_THRESHOLD {
                 sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
             } else {
                 sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
             }
-            Ok(Self::from_flat(sorted, self.shape.clone()))
+            Ok(self.same_dtype(Self::from_flat(sorted, self.shape.clone())))
         }
     }
 
-    /// Sort in descending order, returning a new 1×n Array.
+    /// Sort in descending order, returning a new 1Ã—n Array.
     pub fn sort_desc(&self) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if n <= 1 {
             return self.clone();
@@ -2262,13 +2266,13 @@ impl Array {
                 crate::vector::core::f64_to_sortable_u64(b).cmp(&crate::vector::core::f64_to_sortable_u64(a))
             });
         }
-        Self::from_flat(sorted, vec![n])
+        self.same_dtype(Self::from_flat(sorted, vec![n]))
     }
 
     /// Return sorted indices (argsort) for the flattened array.
     pub fn argsort(&self) -> Vec<usize> {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         let mut idx: Vec<usize> = (0..n).collect();
         if n >= PAR_THRESHOLD {
@@ -2282,7 +2286,7 @@ impl Array {
     /// Return sorted indices in descending order.
     pub fn argsort_desc(&self) -> Vec<usize> {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         let mut idx: Vec<usize> = (0..n).collect();
         if n >= PAR_THRESHOLD {
@@ -2297,10 +2301,10 @@ impl Array {
         idx
     }
 
-    /// In-place sort (mutates self, returns sorted 1×n Array).
+    /// In-place sort (mutates self, returns sorted 1Ã—n Array).
     pub fn sort_inplace(&mut self) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if n <= 1 {
             return self.clone();
@@ -2311,13 +2315,13 @@ impl Array {
         } else {
             sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
         }
-        Self::from_flat(sorted, vec![n])
+        self.same_dtype(Self::from_flat(sorted, vec![n]))
     }
 
     /// Median of flattened array (uses quickselect).
     pub fn median(&self) -> f64 {
         let flat = self.to_contiguous();
-        let mut data: Vec<f64> = flat.data().to_vec();
+        let mut data: Vec<f64> = flat.flat_f64().to_vec();
         let n = data.len();
         if n == 0 {
             return f64::NAN;
@@ -2345,10 +2349,10 @@ impl Array {
     }
 
     /// Cumulative sum (prefix sum) along flattened array.
-    /// Uses parallel Blelloch scan for large arrays — O(n/p + p) work.
+    /// Uses parallel Blelloch scan for large arrays â€” O(n/p + p) work.
     pub fn cumsum(&self) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
 
         if n == 0 {
@@ -2384,7 +2388,7 @@ impl Array {
                     }
                 });
 
-            // Phase 2: Compute prefix sums of chunk tails (serial — small)
+            // Phase 2: Compute prefix sums of chunk tails (serial â€” small)
             let mut chunk_prefixes = vec![0.0f64; actual_chunks];
             for c in 0..actual_chunks {
                 let end_idx = ((c + 1) * chunk_size).min(n) - 1;
@@ -2409,13 +2413,13 @@ impl Array {
                 });
         }
 
-        Self::from_flat(result, vec![n])
+        self.same_dtype(Self::from_flat(result, vec![n]))
     }
 
     /// Cumulative product along flattened array.
     pub fn cumprod(&self) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
 
         if n == 0 {
@@ -2475,7 +2479,7 @@ impl Array {
                 });
         }
 
-        Self::from_flat(result, vec![n])
+        self.same_dtype(Self::from_flat(result, vec![n]))
     }
 
     /// Finite differences: diff[i] = data[i+1] - data[i].
@@ -2488,11 +2492,11 @@ impl Array {
         }
 
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let len = data.len();
 
         if len <= n {
-            return Ok(Self::from_flat(vec![], vec![0]));
+            return Ok(self.same_dtype(Self::from_flat(vec![], vec![0])));
         }
 
         let mut result: Vec<f64> = data.to_vec();
@@ -2515,7 +2519,7 @@ impl Array {
         }
 
         let out_len = result.len();
-        Ok(Self::from_flat(result, vec![out_len]))
+        Ok(self.same_dtype(Self::from_flat(result, vec![out_len])))
     }
 
     /// Inner product (dot product) of flattened arrays.
@@ -2523,8 +2527,8 @@ impl Array {
     pub fn dot(&self, other: &Array) -> PyResult<f64> {
         let a_flat = self.to_contiguous();
         let b_flat = other.to_contiguous();
-        let a_data = a_flat.data();
-        let b_data = b_flat.data();
+        let a_data = a_flat.flat_f64();
+        let b_data = b_flat.flat_f64();
         let n = a_data.len();
 
         if n != b_data.len() {
@@ -2607,7 +2611,7 @@ impl Array {
     /// Dot product with a Vector (mixed type).
     pub fn dot_vec(&self, other: &Vector) -> PyResult<f64> {
         let a_flat = self.to_contiguous();
-        let a_data = a_flat.data();
+        let a_data = a_flat.flat_f64();
         let n = a_data.len();
 
         if n != other.len_internal() {
@@ -2646,18 +2650,18 @@ impl Array {
         })
     }
 
-    /// Euclidean norm (L2): sqrt(sum(x²)).
+    /// Euclidean norm (L2): sqrt(sum(xÂ²)).
     /// Hybrid: parallel chunked sum-of-squares for large, serial 8x unrolled for small.
     pub fn norm(&self) -> f64 {
         let flat = self.to_contiguous();
-        sum_sq_f64(flat.data()).sqrt()
+        sum_sq_f64(&flat.flat_f64()).sqrt()
     }
 
     /// Percentile at given q (0-100).
     #[pyo3(signature = (q))]
     pub fn percentile(&self, q: f64) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if n == 0 { return f64::NAN; }
         if n == 1 { return data[0]; }
@@ -2678,7 +2682,7 @@ impl Array {
     #[pyo3(signature = (k, largest=true))]
     pub fn topk(&self, k: usize, largest: bool) -> PyResult<(Vec<f64>, Vec<usize>)> {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if k > n {
             return Err(pyo3::exceptions::PyValueError::new_err(
@@ -2711,17 +2715,17 @@ impl Array {
     /// Z-score normalization: (x - mean) / std.
     pub fn standardize(&self) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if n == 0 { return self.clone(); }
 
         let mean = data.iter().sum::<f64>() / n as f64;
         let var = data.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64;
         let std = var.sqrt();
-        if std == 0.0 { return Self::from_flat(vec![0.0; n], vec![n]); }
+        if std == 0.0 { return self.same_dtype(Self::from_flat(vec![0.0; n], vec![n])); }
 
         let result: Vec<f64> = data.iter().map(|&x| (x - mean) / std).collect();
-        Self::from_flat(result, vec![n])
+        self.same_dtype(Self::from_flat(result, vec![n]))
     }
 
     /// Population standard deviation (ddof=0).
@@ -2738,7 +2742,7 @@ impl Array {
     #[pyo3(signature = (start, end))]
     pub fn sum_range(&self, start: usize, end: usize) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         let start = start.min(n);
         let end = end.min(n);
@@ -2749,37 +2753,37 @@ impl Array {
     /// Reverse element order.
     pub fn reverse(&self) -> Self {
         let flat = self.to_contiguous();
-        let mut data: Vec<f64> = flat.data().to_vec();
+        let mut data: Vec<f64> = flat.flat_f64().to_vec();
         data.reverse();
-        Self::from_flat(data, self.shape.clone())
+        self.same_dtype(Self::from_flat(data, self.shape.clone()))
     }
 
     /// First N elements.
     #[pyo3(signature = (n))]
     pub fn head(&self, n: usize) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let take = n.min(data.len());
-        Self::from_flat(data[..take].to_vec(), vec![take])
+        self.same_dtype(Self::from_flat(data[..take].to_vec(), vec![take]))
     }
 
     /// Last N elements.
     #[pyo3(signature = (n))]
     pub fn tail(&self, n: usize) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let take = n.min(data.len());
         let start = data.len() - take;
-        Self::from_flat(data[start..].to_vec(), vec![take])
+        self.same_dtype(Self::from_flat(data[start..].to_vec(), vec![take]))
     }
 
     /// Unique elements (sorted, deduplicated). Returns sorted unique values.
     pub fn unique(&self) -> Self {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if n == 0 {
-            return Self::from_flat(vec![], vec![0]);
+            return self.same_dtype(Self::from_flat(vec![], vec![0]));
         }
 
         let mut sorted: Vec<f64> = data.to_vec();
@@ -2794,13 +2798,13 @@ impl Array {
         });
 
         let len = sorted.len();
-        Self::from_flat(sorted, vec![len])
+        self.same_dtype(Self::from_flat(sorted, vec![len]))
     }
 
     /// Number of unique elements.
     pub fn nunique(&self) -> usize {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if n == 0 { return 0; }
 
@@ -2821,7 +2825,7 @@ impl Array {
     /// Count occurrences of each unique value. Returns (values, counts) sorted by value.
     pub fn value_counts(&self) -> PyResult<(Vec<f64>, Vec<usize>)> {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if n == 0 {
             return Ok((vec![], vec![]));
@@ -2854,19 +2858,19 @@ impl Array {
         Ok((values, counts))
     }
 
-    // ── NaN-aware reductions ──────────────────────────────────────────────
+    // â”€â”€ NaN-aware reductions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /// Sum ignoring NaN values.
     pub fn nansum(&self) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         data.iter().filter(|x| !x.is_nan()).sum()
     }
 
     /// Mean ignoring NaN values.
     pub fn nanmean(&self) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let (sum, count) = data.iter().fold((0.0, 0usize), |(s, c), &x| {
             if x.is_nan() { (s, c) } else { (s + x, c + 1) }
         });
@@ -2876,9 +2880,9 @@ impl Array {
     /// Min ignoring NaN values.
     pub fn nanmin(&self) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let mut result = f64::INFINITY;
-        for &x in data {
+        for &x in data.iter() {
             if !x.is_nan() && x < result {
                 result = x;
             }
@@ -2889,9 +2893,9 @@ impl Array {
     /// Max ignoring NaN values.
     pub fn nanmax(&self) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let mut result = f64::NEG_INFINITY;
-        for &x in data {
+        for &x in data.iter() {
             if !x.is_nan() && x > result {
                 result = x;
             }
@@ -2902,7 +2906,7 @@ impl Array {
     /// Index of min ignoring NaN values.
     pub fn nanargmin(&self) -> PyResult<usize> {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let mut best_val = f64::INFINITY;
         let mut best_idx = 0;
         let mut found = false;
@@ -2922,7 +2926,7 @@ impl Array {
     /// Index of max ignoring NaN values.
     pub fn nanargmax(&self) -> PyResult<usize> {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let mut best_val = f64::NEG_INFINITY;
         let mut best_idx = 0;
         let mut found = false;
@@ -2942,14 +2946,14 @@ impl Array {
     /// Product ignoring NaN values.
     pub fn nanprod(&self) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         data.iter().filter(|x| !x.is_nan()).product()
     }
 
     /// Variance ignoring NaN values (population, ddof=0).
     pub fn nanvar(&self) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let valid: Vec<f64> = data.iter().copied().filter(|x| !x.is_nan()).collect();
         let n = valid.len();
         if n == 0 { return f64::NAN; }
@@ -2962,12 +2966,12 @@ impl Array {
         self.nanvar().sqrt()
     }
 
-    // ── Common 1D operations ─────────────────────────────────────────────
+    // â”€â”€ Common 1D operations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /// Peak-to-peak (max - min).
     pub fn ptp(&self) -> f64 {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         if data.is_empty() { return 0.0; }
         let mut lo = data[0];
         let mut hi = data[0];
@@ -2981,20 +2985,20 @@ impl Array {
     /// Indices of non-zero elements. Returns flat indices.
     pub fn nonzero(&self) -> Vec<usize> {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let n = data.len();
         if n == 0 { return vec![]; }
 
-        nonzero_scalar(data)
+        nonzero_scalar(&data)
     }
 
     /// Binary search in sorted array. Adaptive: per-query binary search for small q,
     /// sort+merge for large q (cache-friendly sequential scan).
     pub fn searchsorted(&self, values: &Array) -> Vec<usize> {
         let flat = self.to_contiguous();
-        let data = flat.data();
+        let data = flat.flat_f64();
         let v_flat = values.to_contiguous();
-        let queries = v_flat.data();
+        let queries = v_flat.flat_f64();
         let q = queries.len();
         let n = data.len();
 
@@ -3031,7 +3035,7 @@ impl Array {
     }
 }
 
-// ── nonzero helpers (free functions, not PyO3 methods) ────────────────────
+// â”€â”€ nonzero helpers (free functions, not PyO3 methods) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 fn nonzero_scalar(data: &[f64]) -> Vec<usize> {
     let n = data.len();
@@ -3060,7 +3064,7 @@ fn nonzero_scalar(data: &[f64]) -> Vec<usize> {
     out
 }
 
-// ── Module-level Functional API ───────────────────────────────────────────
+// â”€â”€ Module-level Functional API â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[pyfunction]
 pub fn arange(start: f64, stop: f64, step: f64) -> PyResult<Array> {
@@ -3192,7 +3196,7 @@ macro_rules! binary_elem_op {
     }};
 }
 
-// ── Internal non-pymethods ────────────────────────────────────────────────────
+// â”€â”€ Internal non-pymethods â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 impl Array {
     pub(crate) fn broadcast_op(
@@ -3358,7 +3362,7 @@ impl Array {
 
         // f64 path or mixed f32/f64 (promoted to f64).
         // data() panics on f32 storage, which aborts the whole interpreter under
-        // panic="abort" — so promote any f32 operand to owned f64 storage first.
+        // panic="abort" â€” so promote any f32 operand to owned f64 storage first.
         let s_contig = self.to_contiguous();
         let o_contig = other.to_contiguous();
         let s_buf: Vec<f64>;
@@ -3583,7 +3587,7 @@ impl Array {
         }
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
-        let sd = contig.data();
+        let sd = contig.flat_f64();
         let n = r * c;
         let data: Vec<f64> = v.with_slice(|vs| {
             if n >= PAR_THRESHOLD {
@@ -4023,7 +4027,7 @@ impl Array {
     pub fn matmul_vec(&self, v: &Vector) -> Vec<f64> {
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
-        let d = contig.data();
+        let d = contig.flat_f64();
         v.with_slice(|s| {
             (0..r)
                 .into_par_iter()
@@ -4033,7 +4037,7 @@ impl Array {
     }
 }
 
-// ── Internal performance kernels (not exposed to Python) ──────────────────
+// â”€â”€ Internal performance kernels (not exposed to Python) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 impl Array {
     /// Fused division backward pass with direct accumulation.
@@ -4051,9 +4055,9 @@ impl Array {
         let b_contig = other.to_contiguous();
         let g_contig = grad.to_contiguous();
 
-        let a_data = a_contig.data();
-        let b_data = b_contig.data();
-        let g_data = g_contig.data();
+        let a_data = a_contig.flat_f64();
+        let b_data = b_contig.flat_f64();
+        let g_data = g_contig.flat_f64();
 
         if n >= crate::array::core::PAR_THRESHOLD {
             // Parallel fused kernel with True Dual-Buffer Fusion
@@ -4106,7 +4110,7 @@ impl Array {
     }
 }
 
-// ── Fast SIMD-friendly Unrolled Reduction Helpers ──────────────────────────
+// â”€â”€ Fast SIMD-friendly Unrolled Reduction Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /// Block size of the pairwise summation tree's leaves. Inside a block the
 /// 8-way unrolled loop chains at most `SUM_BLOCK / 8` additions per
@@ -4272,7 +4276,7 @@ fn sum_block_f32(s: &[f32]) -> f64 {
     total
 }
 
-// ── squared-deviation pass for two-pass variance ───────────────────────
+// â”€â”€ squared-deviation pass for two-pass variance â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Mirrors the sum scheme (8-way split above SUM_LEAF, iterative leaf with
 // a binary-counter merge) but accumulates (x - mean)^2 instead of x, so
 // the error of the deviations sum also grows like O(log8(n)) additions.

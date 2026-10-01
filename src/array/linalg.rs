@@ -125,7 +125,16 @@ impl Array {
     /// Compute the QR decomposition of the matrix.
     ///
     /// Factors matrix A into an orthogonal matrix Q and an upper triangular matrix R.
-    pub fn qr(&self, py: Python<'_>) -> PyResult<(Self, Self)> { py.allow_threads(|| self.qr_internal()) }
+    /// The diagonal of R is nonnegative (deterministic sign convention).
+    ///
+    /// Args:
+    ///     mode: "reduced" (default) returns Q (m, k) and R (k, n) with
+    ///         k = min(m, n); "complete" returns Q (m, m) and R (m, n).
+    ///
+    /// Returns:
+    ///     A tuple (Q, R) of Arrays.
+    #[pyo3(signature = (mode = "reduced"))]
+    pub fn qr(&self, py: Python<'_>, mode: &str) -> PyResult<(Self, Self)> { py.allow_threads(|| self.qr_opts_internal(mode)) }
 
     /// Perform Singular Value Decomposition (SVD).
     ///
@@ -247,9 +256,9 @@ pub fn rank(py: Python<'_>, a: &Array) -> usize { py.allow_threads(|| a.rank_int
 #[pyo3(name = "transpose")]
 pub fn transpose(a: &Array) -> Array { a.transpose_internal() }
 
-#[pyfunction]
+#[pyfunction(signature = (a, mode = "reduced"))]
 #[pyo3(name = "qr")]
-pub fn qr(py: Python<'_>, a: &Array) -> PyResult<(Array, Array)> { py.allow_threads(|| a.qr_internal()) }
+pub fn qr(py: Python<'_>, a: &Array, mode: &str) -> PyResult<(Array, Array)> { py.allow_threads(|| a.qr_opts_internal(mode)) }
 
 #[pyfunction(signature = (a, full_matrices = false, compute_uv = true))]
 #[pyo3(name = "svd")]
@@ -460,12 +469,61 @@ impl Array {
         (0..s.nrows()).filter(|&i| s[i].abs() > tol).count()
     }
 
-    pub fn qr_internal(&self) -> PyResult<(Self, Self)> {
-        let m = self.to_mat();
-        let qr = m.col_piv_qr();
-        let q_mat = qr.compute_thin_Q();
-        let r_mat = q_mat.as_ref().transpose() * m.as_ref();
-        Ok((Self::from_mat(q_mat), Self::from_mat(r_mat)))
+    pub fn qr_opts_internal(&self, mode: &str) -> PyResult<(Self, Self)> {
+        let complete = match mode {
+            "reduced" => false,
+            "complete" => true,
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "qr mode must be 'reduced' or 'complete'",
+                ))
+            }
+        };
+        let m = self.nrows();
+        let n = self.ncols();
+        let k = m.min(n);
+        let q_cols = if complete { m } else { k };
+        let r_rows = if complete { m } else { k };
+        if m == 0 || n == 0 {
+            let q = Self::from_flat(vec![0.0; m * q_cols], vec![m, q_cols]);
+            let r = Self::from_flat(vec![0.0; r_rows * n], vec![r_rows, n]);
+            return Ok((q, r));
+        }
+        let owned;
+        let slice: &[f64] = if self.is_f32() || !self.is_contiguous() {
+            owned = self.to_vec_f64();
+            &owned
+        } else {
+            self.data()
+        };
+        // Zero-copy row-major view; faer copies into its own column-major
+        // blocked compact-WY Householder factorization.
+        let a = unsafe { MatRef::from_raw_parts(slice.as_ptr(), m, n, n as isize, 1) };
+        let qr = a.qr();
+        let r_thin = qr.thin_R();
+        let flip: Vec<bool> = (0..k).map(|j| r_thin[(j, j)] < 0.0).collect();
+        let q_mat = if q_cols == m { qr.compute_Q() } else { qr.compute_thin_Q() };
+        let mut q_vec = colmajor_to_rowmajor(q_mat.as_ref());
+        let mut r_vec = vec![0.0; r_rows * n];
+        for i in 0..k {
+            for j in 0..n {
+                r_vec[i * n + j] = r_thin[(i, j)];
+            }
+        }
+        for j in 0..k {
+            if flip[j] {
+                for i in 0..m {
+                    q_vec[i * q_cols + j] = -q_vec[i * q_cols + j];
+                }
+                for c in 0..n {
+                    r_vec[j * n + c] = -r_vec[j * n + c];
+                }
+            }
+        }
+        Ok((
+            Self::from_flat(q_vec, vec![m, q_cols]),
+            Self::from_flat(r_vec, vec![r_rows, n]),
+        ))
     }
 
     pub fn svd_internal(&self) -> (Self, Vector, Self) {
@@ -497,12 +555,42 @@ impl Array {
 
     pub fn eigh_internal(&self) -> PyResult<(Vector, Self)> {
         self.assert_square("eigh")?;
-        let m = self.to_mat();
-        let eig = m.self_adjoint_eigen(faer::Side::Lower).unwrap();
         let n = self.nrows();
-        let vals: Vec<f64> = (0..n).map(|i| eig.S().column_vector()[i]).collect();
-        let vecs = Self::from_mat(eig.U().to_owned());
-        Ok((Vector::new(vals), vecs))
+        if n == 0 {
+            return Ok((Vector::new(vec![]), Self::from_flat(vec![], vec![0, 0])));
+        }
+        let owned;
+        let slice: &[f64] = if self.is_f32() || !self.is_contiguous() {
+            owned = self.to_vec_f64();
+            &owned
+        } else {
+            self.data()
+        };
+        // Zero-copy row-major view: faer copies the lower triangle into its
+        // column-major workspace before the blocked tridiagonalization.
+        let a = unsafe { MatRef::from_raw_parts(slice.as_ptr(), n, n, n as isize, 1) };
+        let eig = a.self_adjoint_eigen(faer::Side::Lower).unwrap();
+        let sv = eig.S().column_vector();
+        let vals: Vec<f64> = (0..n).map(|i| sv[i]).collect();
+        let mut u = colmajor_to_rowmajor(eig.U());
+        // Deterministic sign convention: largest-|.| entry per eigenvector is positive.
+        for j in 0..n {
+            let mut bi = 0usize;
+            let mut ba = u[j].abs();
+            for i in 1..n {
+                let v = u[i * n + j].abs();
+                if v > ba {
+                    ba = v;
+                    bi = i;
+                }
+            }
+            if u[bi * n + j] < 0.0 {
+                for i in 0..n {
+                    u[i * n + j] = -u[i * n + j];
+                }
+            }
+        }
+        Ok((Vector::new(vals), Self::from_flat(u, vec![n, n])))
     }
 
     pub fn cholesky_internal(&self) -> PyResult<Self> {
@@ -556,6 +644,39 @@ impl Array {
                 format!("{} requires square matrix, got {:?}", op, self.shape)))
         } else { Ok(()) }
     }
+}
+
+/// Transpose a matrix into a row-major `Vec<f64>`. Cache-blocked and
+/// parallel above 16k elements; falls back to scalar copy otherwise.
+fn colmajor_to_rowmajor(m: MatRef<'_, f64>) -> Vec<f64> {
+    let (r, c) = (m.nrows(), m.ncols());
+    let mut out = vec![0.0; r * c];
+    let contiguous_colmajor = m.col_stride() == 1 && m.row_stride() == r as isize;
+    if contiguous_colmajor && r * c >= 16_384 {
+        out.par_chunks_mut(64 * c.max(1))
+            .enumerate()
+            .for_each(|(ti, chunk)| {
+                let i0 = ti * 64;
+                let i1 = (i0 + 64).min(r);
+                let mut j0 = 0;
+                while j0 < c {
+                    let j1 = (j0 + 64).min(c);
+                    for j in j0..j1 {
+                        for i in i0..i1 {
+                            chunk[(i - i0) * c + j] = m[(i, j)];
+                        }
+                    }
+                    j0 += 64;
+                }
+            });
+    } else {
+        for i in 0..r {
+            for j in 0..c {
+                out[i * c + j] = m[(i, j)];
+            }
+        }
+    }
+    out
 }
 
 const LU_BLOCK: usize = 64;

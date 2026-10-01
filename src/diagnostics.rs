@@ -33,13 +33,13 @@ pub fn benchmark(py: Python<'_>, arr: &Array, op: &str) -> PyResult<f64> {
     match op {
         "sum" => {
             // Clone data out before allow_threads — arr borrows Python heap (not Send)
-            let data = arr.to_contiguous().data().to_vec();
+            let data = arr.to_vec_f64();
             py.allow_threads(|| {
                 let _: f64 = data.iter().sum();
             });
         }
         "mean" => {
-            let data = arr.to_contiguous().data().to_vec();
+            let data = arr.to_vec_f64();
             py.allow_threads(|| {
                 let n = data.len();
                 let _: f64 = if n > 0 { data.iter().sum::<f64>() / n as f64 } else { 0.0 };

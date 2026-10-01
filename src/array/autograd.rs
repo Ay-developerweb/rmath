@@ -1087,8 +1087,8 @@ impl Tensor {
         let b = other.data_ptr.read().unwrap();
         let a_flat = a.to_contiguous();
         let b_flat = b.to_contiguous();
-        let ad = a_flat.data();
-        let bd = b_flat.data();
+        let ad = a_flat.flat_f64();
+        let bd = b_flat.flat_f64();
         let result: Vec<f64> = ad.iter().zip(bd.iter()).map(|(&x, &y)| if x != 0.0 && y != 0.0 { 1.0 } else { 0.0 }).collect();
         let arr = Array::from_flat(result, a.shape_ref().to_vec());
         drop(a); drop(b);
@@ -1101,8 +1101,8 @@ impl Tensor {
         let b = other.data_ptr.read().unwrap();
         let a_flat = a.to_contiguous();
         let b_flat = b.to_contiguous();
-        let ad = a_flat.data();
-        let bd = b_flat.data();
+        let ad = a_flat.flat_f64();
+        let bd = b_flat.flat_f64();
         let result: Vec<f64> = ad.iter().zip(bd.iter()).map(|(&x, &y)| if x != 0.0 || y != 0.0 { 1.0 } else { 0.0 }).collect();
         let arr = Array::from_flat(result, a.shape_ref().to_vec());
         drop(a); drop(b);
@@ -1120,7 +1120,7 @@ impl Tensor {
     /// All elements nonzero.
     pub fn all(&self) -> bool {
         let d = self.data_ptr.read().unwrap();
-        let result = d.to_contiguous().data().iter().all(|&x| x != 0.0);
+        let result = d.to_contiguous().flat_f64().iter().all(|&x| x != 0.0);
         drop(d);
         result
     }
@@ -1128,7 +1128,7 @@ impl Tensor {
     /// Any element nonzero.
     pub fn any(&self) -> bool {
         let d = self.data_ptr.read().unwrap();
-        let result = d.to_contiguous().data().iter().any(|&x| x != 0.0);
+        let result = d.to_contiguous().flat_f64().iter().any(|&x| x != 0.0);
         drop(d);
         result
     }
