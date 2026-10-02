@@ -658,30 +658,52 @@ impl Array {
 
     pub fn cholesky_internal(&self) -> PyResult<Self> {
         self.assert_square("cholesky")?;
-        let m = self.to_mat();
-        match m.llt(faer::Side::Lower) {
-            Ok(_) => {
-                let n = self.nrows();
-                let mut l = Mat::<f64>::zeros(n, n);
-                let d = self.to_vec_f64();
+        let n = self.nrows();
+        let owned;
+        let slice: &[f64] = if self.is_f32() || !self.is_contiguous() {
+            owned = self.to_vec_f64();
+            &owned
+        } else {
+            self.data()
+        };
+        // Zero-copy row-major view: faer copies the lower triangle into its
+        // column-major workspace before the blocked factorization.
+        let a = unsafe { MatRef::from_raw_parts(slice.as_ptr(), n, n, n as isize, 1) };
+        match a.llt(faer::Side::Lower) {
+            Ok(llt) => {
+                let lf = llt.L();
+                // LAPACK parity guard: on exactly-singular input faer can
+                // finish with a tiny positive trailing pivot; reject anything
+                // non-positive or below sqrt(eps)*max_diag (numerical PD).
+                let mut max_diag = 0.0f64;
                 for i in 0..n {
-                    for j in 0..=i {
-                        let mut sum = d[i * n + j];
-                        for k in 0..j { sum -= l[(i, k)] * l[(j, k)]; }
-                        if i == j {
-                            if sum <= 0.0 { return Err(pyo3::exceptions::PyValueError::new_err("Not PD")); }
-                            l[(i, j)] = sum.sqrt();
-                        } else { l[(i, j)] = sum / l[(j, j)]; }
+                    let d = lf[(i, i)];
+                    if !(d > 0.0) {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "Matrix is not positive definite. Cholesky requires a symmetric positive definite matrix.",
+                        ));
+                    }
+                    if d > max_diag { max_diag = d; }
+                }
+                let cut = f64::EPSILON.sqrt() * max_diag;
+                for i in 0..n {
+                    if lf[(i, i)] < cut {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "Matrix is not positive definite. Cholesky requires a symmetric positive definite matrix.",
+                        ));
                     }
                 }
-                let res = Self::from_mat(l);
+                let l = colmajor_to_rowmajor(lf);
+                let res = Self::from_flat(l, vec![n, n]);
                 if self.is_f32() {
                     res.astype("float32")
                 } else {
                     Ok(res)
                 }
             }
-            Err(_) => Err(pyo3::exceptions::PyValueError::new_err("Not PD"))
+            Err(_) => Err(pyo3::exceptions::PyValueError::new_err(
+                "Matrix is not positive definite. Cholesky requires a symmetric positive definite matrix.",
+            )),
         }
     }
 
