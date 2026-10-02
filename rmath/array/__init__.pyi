@@ -1142,23 +1142,26 @@ class Array:
             (1.0, 1.6094379124341003)
         """
         ...
-    def solve(self, b: "Array") -> "Array":
+    def solve(self, b: "Array" | Vector) -> "Array" | Vector:
         """Solve ``Ax = b`` for ``x``.
 
         Args:
-            b: The right-hand side, a 2D Array (column vector).
+            b: The right-hand side: a 2D Array ``(n, k)`` or a 1D
+                Vector of length ``n``.
 
         Returns:
-            The solution Array ``x`` such that ``A @ x == b``.
+            The solution ``x``: an Array ``(n, k)`` for Array input,
+            or a Vector of length ``n`` for Vector input, such that
+            ``A @ x == b``.
 
         Raises:
             ValueError: If the matrix is singular or dimensions don't match.
 
         Example:
             >>> Array([[2, 1], [1, 3]]).solve(Array([[5], [7]]))
-            Array([
-                   [ 1.6000],
-                   [ 1.8000]])
+            Array([[1.6], [1.8]])
+            >>> Array([[2, 1], [1, 3]]).solve(Vector([5.0, 7.0]))
+            Vector([1.6, 1.8])
         """
         ...
     def trace(self) -> float:

@@ -19,12 +19,20 @@ def det(matrix: Array) -> float:
     """Compute the determinant of a square matrix."""
     ...
 
-def solve(a: Array, b: Array) -> Array:
-    """Solve the linear system Ax = B for x."""
+def solve(a: Array, b: Union[Array, Vector]) -> Union[Array, Vector]:
+    """Solve the linear system Ax = b for x.
+
+    b may be an Array (n, k) or a Vector of length n; the return type
+    matches b.
+    """
     ...
 
-def qr(matrix: Array) -> Tuple[Array, Array]:
-    """Perform QR decomposition."""
+def qr(matrix: Array, mode: str = "reduced") -> Tuple[Array, Array]:
+    """Perform QR decomposition.
+
+    mode is "reduced" (default) or "complete"; the diagonal of R is
+    nonnegative.
+    """
     ...
 
 def svd(matrix: Array) -> Tuple[Array, Vector, Array]:
