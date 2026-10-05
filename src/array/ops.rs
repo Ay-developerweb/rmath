@@ -1452,9 +1452,8 @@ impl Array {
                             let row = d.as_ptr().add(i * c + j);
                             for k in 0..8 {
                                 let v = *row.add(k);
-                                if v.is_nan() {
-                                    nan[k] = true;
-                                } else if v > best[k] {
+                                nan[k] |= v.is_nan();
+                                if v > best[k] {
                                     best[k] = v;
                                 }
                             }
@@ -1493,9 +1492,8 @@ impl Array {
                         for i in 1..r {
                             let row = &d[i * c + col_start..i * c + col_end];
                             for (k, (o, v)) in out_chunk.iter_mut().zip(row.iter()).enumerate() {
-                                if v.is_nan() {
-                                    nan[k] = true;
-                                } else if *v > *o {
+                                nan[k] |= v.is_nan();
+                                if *v > *o {
                                     *o = *v;
                                 }
                             }
@@ -1534,16 +1532,24 @@ impl Array {
         let contig = self.to_contiguous();
         let out: Vec<f64> = if contig.is_f32() {
             let d = contig.data_f32();
-            d.par_chunks(c)
-                .with_min_len(32)
-                .map(|row| fast_max_f32(row))
-                .collect()
+            if d.len() < 32_768 {
+                d.chunks(c).map(fast_max_f32).collect()
+            } else {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| fast_max_f32(row))
+                    .collect()
+            }
         } else {
             let d = contig.flat_f64();
-            d.par_chunks(c)
-                .with_min_len(32)
-                .map(|row| fast_max_f64(row))
-                .collect()
+            if d.len() < 32_768 {
+                d.chunks(c).map(fast_max_f64).collect()
+            } else {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| fast_max_f64(row))
+                    .collect()
+            }
         };
         Ok(Vector::new(out))
     }
@@ -1565,9 +1571,8 @@ impl Array {
                             let row = d.as_ptr().add(i * c + j);
                             for k in 0..8 {
                                 let v = *row.add(k);
-                                if v.is_nan() {
-                                    nan[k] = true;
-                                } else if v < best[k] {
+                                nan[k] |= v.is_nan();
+                                if v < best[k] {
                                     best[k] = v;
                                 }
                             }
@@ -1606,9 +1611,8 @@ impl Array {
                         for i in 1..r {
                             let row = &d[i * c + col_start..i * c + col_end];
                             for (k, (o, v)) in out_chunk.iter_mut().zip(row.iter()).enumerate() {
-                                if v.is_nan() {
-                                    nan[k] = true;
-                                } else if *v < *o {
+                                nan[k] |= v.is_nan();
+                                if *v < *o {
                                     *o = *v;
                                 }
                             }
@@ -1647,16 +1651,24 @@ impl Array {
         let contig = self.to_contiguous();
         let out: Vec<f64> = if contig.is_f32() {
             let d = contig.data_f32();
-            d.par_chunks(c)
-                .with_min_len(32)
-                .map(|row| fast_min_f32(row))
-                .collect()
+            if d.len() < 32_768 {
+                d.chunks(c).map(fast_min_f32).collect()
+            } else {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| fast_min_f32(row))
+                    .collect()
+            }
         } else {
             let d = contig.flat_f64();
-            d.par_chunks(c)
-                .with_min_len(32)
-                .map(|row| fast_min_f64(row))
-                .collect()
+            if d.len() < 32_768 {
+                d.chunks(c).map(fast_min_f64).collect()
+            } else {
+                d.par_chunks(c)
+                    .with_min_len(32)
+                    .map(|row| fast_min_f64(row))
+                    .collect()
+            }
         };
         Ok(Vector::new(out))
     }

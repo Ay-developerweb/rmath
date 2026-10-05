@@ -774,7 +774,15 @@ pub fn log_batch(src: &[f64], dst: &mut [f64]) {
         return;
     }
     if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-        unsafe { log_avx2_batch(src, dst) };
+        if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
+            dst.par_chunks_mut(chunk_size)
+                .zip(src.par_chunks(chunk_size))
+                .for_each(|(d_chunk, s_chunk)| unsafe { log_avx2_batch(s_chunk, d_chunk) });
+        } else {
+            unsafe { log_avx2_batch(src, dst) };
+        }
     } else {
         for i in 0..n {
             dst[i] = fast_log_scalar(src[i]);
