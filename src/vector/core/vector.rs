@@ -227,37 +227,6 @@ impl Vector {
         })
     }
 
-    /// Cast vector to a different dtype.
-    ///
-    /// Supported dtypes: `"float64"` / `"f64"` / `"float"` and `"float32"` / `"f32"`.
-    ///
-    /// Examples:
-    ///     >>> from rmath import Vector
-    ///     >>> Vector([1, 2]).astype("float32").dtype
-    ///     'float32'
-    pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
-        Python::with_gil(|py| {
-            match dtype.to_lowercase().as_str() {
-                "float64" | "f64" | "float" | "double" => Ok(self.clone().into_py(py)),
-                "float32" | "f32" | "single" => Ok(self.to_f32().into_py(py)),
-                "int64" | "i64" | "int" => {
-                    let int_vec: Vec<i64> = self.with_slice(|s| s.iter().map(|&x| x as i64).collect());
-                    Ok(crate::vector::vector_int::VectorInt::new(int_vec).into_py(py))
-                }
-                _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'float64', 'float32', or 'int64'",
-                    dtype
-                ))),
-            }
-        })
-    }
-
-    /// Create a Vector directly from a NumPy ndarray without Python iteration.
-    #[staticmethod]
-    pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Self::py_new(arr.clone())
-    }
-
     /// Create a Vector from any buffer-protocol compliant Python object.
     #[staticmethod]
     pub fn from_buffer(buffer: &Bound<'_, PyAny>) -> PyResult<Self> {

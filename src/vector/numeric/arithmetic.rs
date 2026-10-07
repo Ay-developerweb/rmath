@@ -740,35 +740,6 @@ impl Vector {
         py.allow_threads(move || this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x.abs()))
     }
 
-    /// Export directly to a 1D NumPy ndarray (fast native memcpy).
-    pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        self.with_slice(|s| {
-            let py_arr = PyArray1::from_slice(py, s);
-            Ok(py_arr.into_any())
-        })
-    }
-
-    /// __array__ protocol — lets np.array(vec) and np.asarray(vec) work directly
-    #[pyo3(signature = (dtype=None, copy=None))]
-    pub fn __array__<'py>(
-        &self,
-        py: Python<'py>,
-        dtype: Option<Bound<'py, PyAny>>,
-        copy: Option<bool>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let arr = self.to_numpy(py)?;
-        if let Some(dt) = dtype {
-            let kwargs = pyo3::types::PyDict::new(py);
-            kwargs.set_item("dtype", dt)?;
-            if let Some(c) = copy {
-                kwargs.set_item("copy", c)?;
-            }
-            let np = py.import("numpy")?;
-            return Ok(np.call_method("asarray", (&arr,), Some(&kwargs))?.into_any());
-        }
-        Ok(arr)
-    }
-
     /// Element-wise addition. Accepts a Vector, Vector32, or scalar.
     ///
     /// Examples:

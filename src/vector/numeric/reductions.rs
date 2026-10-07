@@ -2,8 +2,12 @@
 //! Python wrappers, and cumulative operations.
 
 use pyo3::prelude::*;
+use rayon::prelude::*;
+use std::sync::Arc;
 
 use crate::vector::core::Vector;
+use crate::vector::core::VectorStorage;
+use crate::vector::core::{PAR_THRESHOLD, f64_to_sortable_u64, fast_max_slice, fast_min_slice};
 
 #[pymethods]
 impl Vector {
@@ -246,4 +250,693 @@ impl Vector {
         py.allow_threads(move || this.dot(&other))
     }
 
+}
+
+impl Vector {
+    // -----------------------------------------------------------------------
+    // Core reductions & stats — internal Rust API (no GIL required)
+    //
+    // These methods contain the actual computation.  The #[pymethods] block
+    // exposes thin wrappers that release the GIL and delegate here.
+    // Rust callers (stats, ops, inferential) call these directly.
+    // -----------------------------------------------------------------------
+
+    /// Calculate the sum using Kahan compensation for high precision.
+    ///
+    /// Single-pass execution, parallelized for large vectors.
+    pub fn sum(&self) -> f64 {
+        if self.is_empty() {
+            return 0.0;
+        }
+        self.kahan_sum()
+    }
+
+    pub fn prod(&self) -> f64 {
+        if self.is_empty() {
+            return 1.0;
+        }
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter().map(|i| mapping(i)).product()
+                } else {
+                    (0..n).map(|i| mapping(i)).product()
+                }
+            }
+            _ => self.with_slice(|s| {
+                if s.len() >= PAR_THRESHOLD {
+                    s.par_iter().cloned().reduce(|| 1.0, |a, b| a * b)
+                } else {
+                    s.iter().cloned().product()
+                }
+            }),
+        }
+    }
+
+    pub fn min(&self) -> f64 {
+        if self.is_empty() {
+            return f64::NAN;
+        }
+        // NaN anywhere => result NaN.
+        let nan_min = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) };
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter().map(|i| mapping(i)).reduce(|| f64::INFINITY, nan_min)
+                } else {
+                    (0..n).map(|i| mapping(i)).fold(f64::INFINITY, nan_min)
+                }
+            }
+            _ => self.with_slice(|s| {
+                // 32_768 (array::PAR_THRESHOLD): below this rayon wake latency
+                // dominates the ~1ns/elem kernel (measured 4-5x loss at 10k).
+                if s.len() >= 32_768 {
+                    let n = s.len();
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1))
+                        .map(fast_min_slice)
+                        .reduce(|| f64::INFINITY, nan_min)
+                } else {
+                    fast_min_slice(s)
+                }
+            }),
+        }
+    }
+
+    pub fn max(&self) -> f64 {
+        if self.is_empty() {
+            return f64::NAN;
+        }
+        let nan_max = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) };
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter().map(|i| mapping(i)).reduce(|| f64::NEG_INFINITY, nan_max)
+                } else {
+                    (0..n).map(|i| mapping(i)).fold(f64::NEG_INFINITY, nan_max)
+                }
+            }
+            _ => self.with_slice(|s| {
+                // 32_768 (array::PAR_THRESHOLD): below this rayon wake latency
+                // dominates the ~1ns/elem kernel (measured 4-5x loss at 10k).
+                if s.len() >= 32_768 {
+                    let n = s.len();
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1))
+                        .map(fast_max_slice)
+                        .reduce(|| f64::NEG_INFINITY, nan_max)
+                } else {
+                    fast_max_slice(s)
+                }
+            }),
+        }
+    }
+
+    pub fn argmin(&self) -> isize {
+        if self.is_empty() {
+            return -1;
+        }
+        // If any NaN is present, return the FIRST NaN's index.
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n >= PAR_THRESHOLD {
+                    (0..n)
+                        .into_par_iter()
+                        .map(|i| (i, mapping(i)))
+                        .reduce(
+                            || (usize::MAX, f64::INFINITY),
+                            |(i1, v1), (i2, v2)| {
+                                let n1 = v1.is_nan();
+                                let n2 = v2.is_nan();
+                                if n1 || n2 {
+                                    if n1 && n2 {
+                                        if i2 < i1 { (i2, v2) } else { (i1, v1) }
+                                    } else if n1 { (i1, v1) } else { (i2, v2) }
+                                } else if v2 < v1 { (i2, v2) } else { (i1, v1) }
+                            },
+                        )
+                        .0 as isize
+                } else {
+                    let mut min_val = f64::INFINITY;
+                    let mut min_idx = 0;
+                    let mut first_nan: Option<usize> = None;
+                    for i in 0..n {
+                        let v = mapping(i);
+                        if v.is_nan() {
+                            if first_nan.is_none() {
+                                first_nan = Some(i);
+                            }
+                        } else if v < min_val {
+                            min_val = v;
+                            min_idx = i;
+                        }
+                    }
+                    match first_nan {
+                        Some(i) => i as isize,
+                        None => min_idx as isize,
+                    }
+                }
+            }
+            _ => self.with_slice(|s| {
+                let n = s.len();
+                // Single pass: track first NaN + best strict-improvement candidate.
+                // Ties keep the lowest index (matches np.argmax first-occurrence).
+                let scan = |c: &[f64], base: usize| -> (usize, f64, usize) {
+                    let mut nan = usize::MAX;
+                    let mut val = f64::INFINITY;
+                    let mut idx = usize::MAX;
+                    for (j, &v) in c.iter().enumerate() {
+                        if v.is_nan() {
+                            if nan == usize::MAX {
+                                nan = base + j;
+                            }
+                        } else if idx == usize::MAX || v < val {
+                            val = v;
+                            idx = base + j;
+                        }
+                    }
+                    (nan, val, idx)
+                };
+                let (nan, _, idx) = if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    let cs = chunk.max(1);
+                    s.par_chunks(cs)
+                        .enumerate()
+                        .map(|(ci, c)| scan(c, ci * cs))
+                        .reduce(
+                            || (usize::MAX, f64::INFINITY, usize::MAX),
+                            |(n1, v1, i1), (n2, v2, i2)| {
+                                if n1 != usize::MAX || n2 != usize::MAX {
+                                    (n1.min(n2), f64::INFINITY, usize::MAX)
+                                } else if v2 < v1 {
+                                    (n2, v2, i2)
+                                } else if v1 < v2 {
+                                    (n1, v1, i1)
+                                } else {
+                                    (n1, v1, i1.min(i2))
+                                }
+                            },
+                        )
+                } else {
+                    scan(s, 0)
+                };
+                if nan != usize::MAX {
+                    nan as isize
+                } else if idx == usize::MAX {
+                    -1
+                } else {
+                    idx as isize
+                }
+            }),
+        }
+    }
+
+    pub fn argmax(&self) -> isize {
+        if self.is_empty() {
+            return -1;
+        }
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n >= PAR_THRESHOLD {
+                    (0..n)
+                        .into_par_iter()
+                        .map(|i| (i, mapping(i)))
+                        .reduce(
+                            || (usize::MAX, f64::NEG_INFINITY),
+                            |(i1, v1), (i2, v2)| {
+                                let n1 = v1.is_nan();
+                                let n2 = v2.is_nan();
+                                if n1 || n2 {
+                                    if n1 && n2 {
+                                        if i2 < i1 { (i2, v2) } else { (i1, v1) }
+                                    } else if n1 { (i1, v1) } else { (i2, v2) }
+                                } else if v2 > v1 { (i2, v2) } else { (i1, v1) }
+                            },
+                        )
+                        .0 as isize
+                } else {
+                    let mut max_val = f64::NEG_INFINITY;
+                    let mut max_idx = 0;
+                    let mut first_nan: Option<usize> = None;
+                    for i in 0..n {
+                        let v = mapping(i);
+                        if v.is_nan() {
+                            if first_nan.is_none() {
+                                first_nan = Some(i);
+                            }
+                        } else if v > max_val {
+                            max_val = v;
+                            max_idx = i;
+                        }
+                    }
+                    match first_nan {
+                        Some(i) => i as isize,
+                        None => max_idx as isize,
+                    }
+                }
+            }
+            _ => self.with_slice(|s| {
+                let n = s.len();
+                let scan = |c: &[f64], base: usize| -> (usize, f64, usize) {
+                    let mut nan = usize::MAX;
+                    let mut val = f64::NEG_INFINITY;
+                    let mut idx = usize::MAX;
+                    for (j, &v) in c.iter().enumerate() {
+                        if v.is_nan() {
+                            if nan == usize::MAX {
+                                nan = base + j;
+                            }
+                        } else if idx == usize::MAX || v > val {
+                            val = v;
+                            idx = base + j;
+                        }
+                    }
+                    (nan, val, idx)
+                };
+                let (nan, _, idx) = if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    let cs = chunk.max(1);
+                    s.par_chunks(cs)
+                        .enumerate()
+                        .map(|(ci, c)| scan(c, ci * cs))
+                        .reduce(
+                            || (usize::MAX, f64::NEG_INFINITY, usize::MAX),
+                            |(n1, v1, i1), (n2, v2, i2)| {
+                                if n1 != usize::MAX || n2 != usize::MAX {
+                                    (n1.min(n2), f64::NEG_INFINITY, usize::MAX)
+                                } else if v2 > v1 {
+                                    (n2, v2, i2)
+                                } else if v1 > v2 {
+                                    (n1, v1, i1)
+                                } else {
+                                    (n1, v1, i1.min(i2))
+                                }
+                            },
+                        )
+                } else {
+                    scan(s, 0)
+                };
+                if nan != usize::MAX {
+                    nan as isize
+                } else if idx == usize::MAX {
+                    -1
+                } else {
+                    idx as isize
+                }
+            }),
+        }
+    }
+
+    pub fn variance(&self) -> f64 {
+        let n = self.len_internal();
+        if n < 2 {
+            return f64::NAN;
+        }
+        let mean = self.sum() / n as f64;
+        self.sum_sq_dev(mean) / (n - 1) as f64
+    }
+
+    pub fn pop_variance(&self) -> f64 {
+        let n = self.len_internal();
+        if n == 0 {
+            return f64::NAN;
+        }
+        let mean = self.sum() / n as f64;
+        self.sum_sq_dev(mean) / n as f64
+    }
+
+    pub fn std_dev(&self) -> f64 {
+        self.variance().sqrt()
+    }
+    pub fn pop_std_dev(&self) -> f64 {
+        self.pop_variance().sqrt()
+    }
+
+    pub fn median(&self) -> f64 {
+        let n = self.len_internal();
+        if n == 0 {
+            return f64::NAN;
+        }
+        let mut s = self.with_slice(|sl| sl.to_vec());
+        let cmp = |a: &f64, b: &f64| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
+        // NaN input: fall back to the historical sort path (behavior-preserving).
+        let has_nan = if n >= PAR_THRESHOLD {
+            let chunk =
+                (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+            s.par_chunks(chunk.max(1))
+                .any(|c| c.iter().any(|x| x.is_nan()))
+        } else {
+            s.iter().any(|x| x.is_nan())
+        };
+        if has_nan {
+            s.sort_unstable_by(cmp);
+            if n % 2 == 1 {
+                s[n / 2]
+            } else {
+                (s[n / 2 - 1] + s[n / 2]) / 2.0
+            }
+        } else if n % 2 == 1 {
+            let (_, mid, _) = s.select_nth_unstable_by(n / 2, cmp);
+            *mid
+        } else {
+            s.select_nth_unstable_by(n / 2, cmp);
+            s[..n / 2].select_nth_unstable_by(n / 2 - 1, cmp);
+            (s[n / 2 - 1] + s[n / 2]) / 2.0
+        }
+    }
+
+    pub fn percentile_internal(&self, q: f64) -> PyResult<f64> {
+        if q < 0.0 || q > 100.0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "q must be in [0, 100]",
+            ));
+        }
+        let n = self.len_internal();
+        if n == 0 {
+            return Ok(f64::NAN);
+        }
+        let mut s = self.with_slice(|sl| sl.to_vec());
+        s.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let pos = (q / 100.0) * (n - 1) as f64;
+        let lo = pos.floor() as usize;
+        let hi = pos.ceil() as usize;
+        let frac = pos - lo as f64;
+        Ok(s[lo] + frac * (s[hi] - s[lo]))
+    }
+
+    /// Calculate the arithmetic mean.
+    ///
+    /// Returns `NaN` for empty vectors.
+    pub fn mean(&self) -> f64 {
+        let n = self.len_internal();
+        if n == 0 {
+            return f64::NAN;
+        }
+        self.sum() / n as f64
+    }
+
+    /// Calculate the Euclidean (L2) norm: sqrt(sum(x²)).
+    ///
+    /// Optimized with manual loop unrolling and parallelization.
+    pub fn norm(&self) -> f64 {
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n == 0 { return 0.0; }
+                let sum: f64 = if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter().map(|i| { let x = mapping(i); x * x }).sum()
+                } else {
+                    (0..n).map(|i| { let x = mapping(i); x * x }).sum()
+                };
+                sum.sqrt()
+            }
+            _ => self.with_slice(|s| {
+                let n = s.len();
+                if n == 0 {
+                    return 0.0;
+                }
+                let sqsum = |c: &[f64]| -> f64 {
+                    let cn = c.len();
+                    let mut sum = 0.0_f64;
+                    let mut i = 0;
+                    let p = c.as_ptr();
+                    while i + 8 <= cn {
+                        unsafe {
+                            sum += p.add(i).read() * p.add(i).read()
+                                + p.add(i + 1).read() * p.add(i + 1).read()
+                                + p.add(i + 2).read() * p.add(i + 2).read()
+                                + p.add(i + 3).read() * p.add(i + 3).read()
+                                + p.add(i + 4).read() * p.add(i + 4).read()
+                                + p.add(i + 5).read() * p.add(i + 5).read()
+                                + p.add(i + 6).read() * p.add(i + 6).read()
+                                + p.add(i + 7).read() * p.add(i + 7).read();
+                        }
+                        i += 8;
+                    }
+                    while i < cn {
+                        unsafe {
+                            sum += p.add(i).read() * p.add(i).read();
+                        }
+                        i += 1;
+                    }
+                    sum
+                };
+                let sum = if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1)).map(sqsum).sum::<f64>()
+                } else {
+                    sqsum(s)
+                };
+                sum.sqrt()
+            }),
+        }
+    }
+
+    pub fn norm_l1(&self) -> f64 {
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter().map(|i| mapping(i).abs()).sum()
+                } else {
+                    (0..n).map(|i| mapping(i).abs()).sum()
+                }
+            }
+            _ => self.with_slice(|s| {
+                let n = s.len();
+                let l1sum = |c: &[f64]| -> f64 {
+                    let cn = c.len();
+                    let mut sum = 0.0_f64;
+                    let mut i = 0;
+                    let p = c.as_ptr();
+                    while i + 8 <= cn {
+                        unsafe {
+                            sum += p.add(i).read().abs()
+                                + p.add(i + 1).read().abs()
+                                + p.add(i + 2).read().abs()
+                                + p.add(i + 3).read().abs()
+                                + p.add(i + 4).read().abs()
+                                + p.add(i + 5).read().abs()
+                                + p.add(i + 6).read().abs()
+                                + p.add(i + 7).read().abs();
+                        }
+                        i += 8;
+                    }
+                    while i < cn {
+                        unsafe {
+                            sum += p.add(i).read().abs();
+                        }
+                        i += 1;
+                    }
+                    sum
+                };
+                if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1)).map(l1sum).sum()
+                } else {
+                    l1sum(s)
+                }
+            }),
+        }
+    }
+
+    pub fn norm_inf(&self) -> f64 {
+        // max|x|: NaN anywhere => NaN (matches np.max(np.abs(x))).
+        let nan_max = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) };
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter().map(|i| mapping(i).abs()).reduce(|| 0.0, nan_max)
+                } else {
+                    (0..n).map(|i| mapping(i).abs()).fold(0.0, nan_max)
+                }
+            }
+            _ => self.with_slice(|s| s.iter().map(|x| x.abs()).fold(0.0_f64, nan_max)),
+        }
+    }
+
+    pub fn norm_lp(&self, p: f64) -> f64 {
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                let sum: f64 = if n >= PAR_THRESHOLD {
+                    (0..n).into_par_iter().map(|i| mapping(i).abs().powf(p)).sum()
+                } else {
+                    (0..n).map(|i| mapping(i).abs().powf(p)).sum()
+                };
+                sum.powf(1.0 / p)
+            }
+            _ => self.with_slice(|s| {
+                let sum: f64 = s.iter().map(|x| x.abs().powf(p)).sum();
+                sum.powf(1.0 / p)
+            }),
+        }
+    }
+
+    pub fn dot(&self, other: &Vector) -> PyResult<f64> {
+        let n = self.len_internal();
+        if n != other.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "dot: Vectors must have the same length: {} vs {}",
+                n,
+                other.len_internal()
+            )));
+        }
+        Ok(self.with_slice(|s1| {
+            other.with_slice(|s2| {
+                let n = s1.len();
+                let inner = |a: &[f64], b: &[f64]| -> f64 {
+                    let cn = a.len();
+                    let mut s0 = 0.0_f64;
+                    let mut s1 = 0.0_f64;
+                    let mut s2 = 0.0_f64;
+                    let mut s3 = 0.0_f64;
+                    let mut i = 0;
+                    // 4 independent accumulator chains: no serial recurrence,
+                    // so LLVM vectorizes the strip instead of hiding behind
+                    // add latency. SAFETY: i+8 <= cn per iteration; tail
+                    // checks i < cn; both slices share length cn.
+                    let p1 = a.as_ptr();
+                    let p2 = b.as_ptr();
+                    while i + 8 <= cn {
+                        unsafe {
+                            s0 += p1.add(i).read() * p2.add(i).read();
+                            s1 += p1.add(i + 1).read() * p2.add(i + 1).read();
+                            s2 += p1.add(i + 2).read() * p2.add(i + 2).read();
+                            s3 += p1.add(i + 3).read() * p2.add(i + 3).read();
+                            s0 += p1.add(i + 4).read() * p2.add(i + 4).read();
+                            s1 += p1.add(i + 5).read() * p2.add(i + 5).read();
+                            s2 += p1.add(i + 6).read() * p2.add(i + 6).read();
+                            s3 += p1.add(i + 7).read() * p2.add(i + 7).read();
+                        }
+                        i += 8;
+                    }
+                    while i < cn {
+                        unsafe {
+                            s0 += p1.add(i).read() * p2.add(i).read();
+                        }
+                        i += 1;
+                    }
+                    (s0 + s1) + (s2 + s3)
+                };
+                if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    let cs = chunk.max(1);
+                    s1.par_chunks(cs)
+                        .zip(s2.par_chunks(cs))
+                        .map(|(a, b)| inner(a, b))
+                        .sum()
+                } else {
+                    inner(s1, s2)
+                }
+            })
+        }))
+    }
+
+    pub fn sort_asc(&self) -> Vector {
+        let n = self.len_internal();
+        let mut v = self.with_slice(|s| s.to_vec());
+        if n >= PAR_THRESHOLD {
+            v.par_sort_unstable_by_key(|&x| f64_to_sortable_u64(x));
+        } else {
+            v.sort_unstable_by_key(|&x| f64_to_sortable_u64(x));
+        }
+        Vector::new(v)
+    }
+
+    pub fn sort_desc_internal(&self) -> Vector {
+        let n = self.len_internal();
+        let mut v = self.with_slice(|s| s.to_vec());
+        if n >= PAR_THRESHOLD {
+            v.par_sort_unstable_by(|&a, &b| f64_to_sortable_u64(b).cmp(&f64_to_sortable_u64(a)));
+        } else {
+            v.sort_unstable_by(|&a, &b| f64_to_sortable_u64(b).cmp(&f64_to_sortable_u64(a)));
+        }
+        Vector::new(v)
+    }
+
+    pub fn argsort(&self) -> Vec<usize> {
+        let n = self.len_internal();
+        let mut idx: Vec<usize> = (0..n).collect();
+        self.with_slice(|s| {
+            if n >= PAR_THRESHOLD {
+                idx.par_sort_unstable_by_key(|&i| f64_to_sortable_u64(s[i]));
+            } else {
+                idx.sort_unstable_by_key(|&i| f64_to_sortable_u64(s[i]));
+            }
+        });
+        idx
+    }
+
+    pub fn topk_internal(&self, k: usize, largest: bool) -> PyResult<(Vector, Vec<usize>)> {
+        let n = self.len_internal();
+        if k > n {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "k ({}) cannot be greater than vector length ({})",
+                k, n
+            )));
+        }
+        if k == 0 {
+            return Ok((Vector::zeros_internal(0), vec![]));
+        }
+        let mut indices: Vec<usize> = (0..n).collect();
+        self.with_slice(|s| {
+            if largest {
+                indices.select_nth_unstable_by(k - 1, |&a, &b| {
+                    f64_to_sortable_u64(s[b]).cmp(&f64_to_sortable_u64(s[a]))
+                });
+                indices.truncate(k);
+                indices.sort_unstable_by(|&a, &b| {
+                    f64_to_sortable_u64(s[b]).cmp(&f64_to_sortable_u64(s[a]))
+                });
+            } else {
+                indices.select_nth_unstable_by(k - 1, |&a, &b| {
+                    f64_to_sortable_u64(s[a]).cmp(&f64_to_sortable_u64(s[b]))
+                });
+                indices.truncate(k);
+                indices.sort_unstable_by(|&a, &b| {
+                    f64_to_sortable_u64(s[a]).cmp(&f64_to_sortable_u64(s[b]))
+                });
+            }
+        });
+        let values = self.with_slice(|s| {
+            let mut v = Vec::with_capacity(k);
+            for &i in &indices {
+                v.push(s[i]);
+            }
+            v
+        });
+        Ok((Vector::new(values), indices))
+    }
+
+    pub fn add_scalar(&self, s: f64) -> Vector {
+        self.map_internal(move |x| x + s)
+    }
+    pub fn sub_scalar(&self, s: f64) -> Vector {
+        self.map_internal(move |x| x - s)
+    }
+    pub fn mul_scalar(&self, s: f64) -> Vector {
+        self.map_internal(move |x| x * s)
+    }
+    pub fn div_scalar(&self, s: f64) -> PyResult<Vector> {
+        if s == 0.0 {
+            return Err(pyo3::exceptions::PyZeroDivisionError::new_err(
+                "division by zero",
+            ));
+        }
+        Ok(self.map_internal(move |x| x / s))
+    }
 }
