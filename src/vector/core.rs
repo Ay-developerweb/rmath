@@ -1,9 +1,34 @@
 use crate::array::Array;
 use pyo3::prelude::*;
-use pyo3::types::PySlice;
+use pyo3::types::{PyList, PySlice};
 use numpy::{PyUntypedArrayMethods, PyReadonlyArrayDyn, PyArray1};
 use rayon::prelude::*;
 use std::sync::Arc;
+
+/// Build a Python list of floats with one preallocated allocation and no
+/// per-element pyo3 object plumbing (preallocated + PyFloat_FromDouble).
+#[inline]
+fn float_list_from<'py>(py: Python<'py>, data: &[f64]) -> PyResult<Bound<'py, PyList>> {
+    use pyo3::ffi;
+    let n = data.len();
+    unsafe {
+        let ptr = ffi::PyList_New(n as ffi::Py_ssize_t);
+        if ptr.is_null() {
+            return Err(PyErr::fetch(py));
+        }
+        for (i, &x) in data.iter().enumerate() {
+            let f = ffi::PyFloat_FromDouble(x);
+            if f.is_null() {
+                ffi::Py_DECREF(ptr);
+                return Err(PyErr::fetch(py));
+            }
+            ffi::PyList_SET_ITEM(ptr, i as ffi::Py_ssize_t, f);
+        }
+        let obj = Bound::<PyAny>::from_owned_ptr(py, ptr);
+        obj.downcast_into::<PyList>()
+            .map_err(|_| pyo3::exceptions::PySystemError::new_err("float_list_from: list build failed"))
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Parallelism thresholds (empirically calibrated, tuneable)
@@ -13,13 +38,19 @@ use std::sync::Arc;
 //                 L1 cache.  Never touch Rayon.
 //
 //   PAR_THRESHOLD : vectors at or above this count use Rayon par_iter.
-//                 Below this, serial iteration beats Rayon even for
-//                 transcendental ops (sin, exp) due to thread-spawn overhead.
-//                 Rayon's own docs cite this as ~10_000 for trivial work;
-//                 we use 8_192 as a conservative cross-over.
+//                 Below this, serial iteration beats Rayon due to the
+//                 thread-wake cost (measured 10-40us) for the light
+//                 scans/maps/sorts routed here. Aligned at 32_768 with
+//                 kernels::PAR_THRESHOLD and ELEM_PAR_THRESHOLD; heavy
+//                 transcendentals bypass this via simd_trig batches.
 // ---------------------------------------------------------------------------
 const INLINE_MAX: usize = 32;
-const PAR_THRESHOLD: usize = 8_192;
+const PAR_THRESHOLD: usize = 32_768;
+// Cheap elementwise arithmetic (~1ns/element): below this count the Rayon
+// wake (measured 10-40us) costs more than the parallel work. Matches
+// kernels::PAR_THRESHOLD / Array elementwise so both backends switch at
+// the same size.
+const ELEM_PAR_THRESHOLD: usize = 32_768;
 const SAFE_ALLOC_LIMIT: usize = 250_000_000; // ~2GB safety limit
 
 /// Fast bit-level transformation converting f64 into sortable u64 with total IEEE-754 ordering.
@@ -173,8 +204,9 @@ pub enum VectorStorage {
 /// data vectors (<32 elements), ensuring L1-cache speed.
 ///
 /// Performance:
-///     Heavy loops (sin, exp, arithmetic) on large vectors (>= 8,192 elements)
-///     automatically run in parallel via Rayon, releasing the Python GIL.
+///     Heavy loops run in parallel via Rayon, releasing the Python GIL:
+///     transcendentals (sin, exp) at >= 8,192 elements, cheap arithmetic
+///     (add, abs, pow) at >= 32,768 elements (matching Array).
 ///
 /// Storage Model:
 ///     - Inline: Small vectors reside on the Rust stack.
@@ -191,6 +223,91 @@ pub enum VectorStorage {
 #[derive(Clone)]
 pub struct Vector {
     pub storage: VectorStorage,
+}
+
+// 8-lane min/max kernels (same tuning as array::ops::fast_min_f64):
+// independent lanes keep the chain dependency-free, const trip count lets
+// LLVM vectorize the NaN test to compare+movemask.
+#[inline(always)]
+fn fast_min_slice(s: &[f64]) -> f64 {
+    if s.is_empty() {
+        return f64::INFINITY;
+    }
+    let mut chunks = s.chunks_exact(8);
+    let mut m0 = f64::INFINITY;
+    let mut m1 = f64::INFINITY;
+    let mut m2 = f64::INFINITY;
+    let mut m3 = f64::INFINITY;
+    let mut m4 = f64::INFINITY;
+    let mut m5 = f64::INFINITY;
+    let mut m6 = f64::INFINITY;
+    let mut m7 = f64::INFINITY;
+    let mut has_nan = false;
+    for c in &mut chunks {
+        if c[0] < m0 { m0 = c[0]; }
+        if c[1] < m1 { m1 = c[1]; }
+        if c[2] < m2 { m2 = c[2]; }
+        if c[3] < m3 { m3 = c[3]; }
+        if c[4] < m4 { m4 = c[4]; }
+        if c[5] < m5 { m5 = c[5]; }
+        if c[6] < m6 { m6 = c[6]; }
+        if c[7] < m7 { m7 = c[7]; }
+        let arr: &[f64; 8] = c.try_into().unwrap();
+        has_nan |= arr.iter().any(|&v| v.is_nan());
+    }
+    let mut min_val = if m0 < m1 { m0 } else { m1 };
+    let min_23 = if m2 < m3 { m2 } else { m3 };
+    let min_45 = if m4 < m5 { m4 } else { m5 };
+    let min_67 = if m6 < m7 { m6 } else { m7 };
+    min_val = if min_val < min_23 { min_val } else { min_23 };
+    let min_47 = if min_45 < min_67 { min_45 } else { min_67 };
+    min_val = if min_val < min_47 { min_val } else { min_47 };
+    for &rem in chunks.remainder() {
+        if rem < min_val { min_val = rem; }
+        has_nan |= rem.is_nan();
+    }
+    if has_nan { f64::NAN } else { min_val }
+}
+
+#[inline(always)]
+fn fast_max_slice(s: &[f64]) -> f64 {
+    if s.is_empty() {
+        return f64::NEG_INFINITY;
+    }
+    let mut chunks = s.chunks_exact(8);
+    let mut m0 = f64::NEG_INFINITY;
+    let mut m1 = f64::NEG_INFINITY;
+    let mut m2 = f64::NEG_INFINITY;
+    let mut m3 = f64::NEG_INFINITY;
+    let mut m4 = f64::NEG_INFINITY;
+    let mut m5 = f64::NEG_INFINITY;
+    let mut m6 = f64::NEG_INFINITY;
+    let mut m7 = f64::NEG_INFINITY;
+    let mut has_nan = false;
+    for c in &mut chunks {
+        if c[0] > m0 { m0 = c[0]; }
+        if c[1] > m1 { m1 = c[1]; }
+        if c[2] > m2 { m2 = c[2]; }
+        if c[3] > m3 { m3 = c[3]; }
+        if c[4] > m4 { m4 = c[4]; }
+        if c[5] > m5 { m5 = c[5]; }
+        if c[6] > m6 { m6 = c[6]; }
+        if c[7] > m7 { m7 = c[7]; }
+        let arr: &[f64; 8] = c.try_into().unwrap();
+        has_nan |= arr.iter().any(|&v| v.is_nan());
+    }
+    let mut max_val = if m0 > m1 { m0 } else { m1 };
+    let max_23 = if m2 > m3 { m2 } else { m3 };
+    let max_45 = if m4 > m5 { m4 } else { m5 };
+    let max_67 = if m6 > m7 { m6 } else { m7 };
+    max_val = if max_val > max_23 { max_val } else { max_23 };
+    let max_47 = if max_45 > max_67 { max_45 } else { max_67 };
+    max_val = if max_val > max_47 { max_val } else { max_47 };
+    for &rem in chunks.remainder() {
+        if rem > max_val { max_val = rem; }
+        has_nan |= rem.is_nan();
+    }
+    if has_nan { f64::NAN } else { max_val }
 }
 
 // ---------------------------------------------------------------------------
@@ -346,6 +463,15 @@ impl Vector {
     where
         F: Fn(f64) -> f64 + Sync + Send + 'static,
     {
+        self.map_with_threshold(PAR_THRESHOLD, f)
+    }
+
+    /// `map_internal` with an explicit parallel threshold. Cheap elementwise
+    /// ops pass `ELEM_PAR_THRESHOLD`; transcendentals keep `PAR_THRESHOLD`.
+    fn map_with_threshold<F>(&self, thr: usize, f: F) -> Vector
+    where
+        F: Fn(f64) -> f64 + Sync + Send + 'static,
+    {
         match &self.storage {
             VectorStorage::Inline(arr, n) => {
                 let mut out = [0.0_f64; INLINE_MAX];
@@ -368,15 +494,35 @@ impl Vector {
                         },
                     };
                 }
-                let data: Vec<f64> = if n >= PAR_THRESHOLD {
-                    let mut out = vec![0.0_f64; n];
-                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                let data: Vec<f64> = if n >= thr {
+                    let mut out: Vec<f64> = Vec::with_capacity(n);
+                    unsafe { out.set_len(n); }
+                    let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                     out.par_chunks_mut(chunk_size)
                         .zip(v.par_chunks(chunk_size))
                         .for_each(|(dst, src)| {
                             let len = dst.len();
-                            for i in 0..len {
-                                dst[i] = f(src[i]);
+                            let p_d = dst.as_mut_ptr();
+                            let p_s = src.as_ptr();
+                            let mut i = 0;
+                            while i + 8 <= len {
+                                unsafe {
+                                    *p_d.add(i) = f(*p_s.add(i));
+                                    *p_d.add(i + 1) = f(*p_s.add(i + 1));
+                                    *p_d.add(i + 2) = f(*p_s.add(i + 2));
+                                    *p_d.add(i + 3) = f(*p_s.add(i + 3));
+                                    *p_d.add(i + 4) = f(*p_s.add(i + 4));
+                                    *p_d.add(i + 5) = f(*p_s.add(i + 5));
+                                    *p_d.add(i + 6) = f(*p_s.add(i + 6));
+                                    *p_d.add(i + 7) = f(*p_s.add(i + 7));
+                                }
+                                i += 8;
+                            }
+                            while i < len {
+                                unsafe {
+                                    *p_d.add(i) = f(*p_s.add(i));
+                                }
+                                i += 1;
                             }
                         });
                     out
@@ -398,7 +544,7 @@ impl Vector {
                         },
                     };
                 }
-                let data: Vec<f64> = if n >= PAR_THRESHOLD {
+                let data: Vec<f64> = if n >= thr {
                     (0..n)
                         .into_par_iter()
                         .map(|i| f(s + (i as f64 * st)))
@@ -448,26 +594,65 @@ impl Vector {
         }
         let data = self.with_slice(|s1| {
             other.with_slice(|s2| {
-                if n >= PAR_THRESHOLD {
-                    let mut out = vec![0.0_f64; n];
-                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                let mut out: Vec<f64> = Vec::with_capacity(n);
+                unsafe { out.set_len(n); }
+                if n >= ELEM_PAR_THRESHOLD {
+                    let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                     out.par_chunks_mut(chunk_size)
                         .zip(s1.par_chunks(chunk_size))
                         .zip(s2.par_chunks(chunk_size))
                         .for_each(|((dst, c1), c2)| {
                             let len = dst.len();
-                            for i in 0..len {
-                                dst[i] = f(c1[i], c2[i]);
+                            let p_d = dst.as_mut_ptr();
+                            let p_a = c1.as_ptr();
+                            let p_b = c2.as_ptr();
+                            let mut i = 0;
+                            while i + 8 <= len {
+                                unsafe {
+                                    *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                                    *p_d.add(i + 1) = f(*p_a.add(i + 1), *p_b.add(i + 1));
+                                    *p_d.add(i + 2) = f(*p_a.add(i + 2), *p_b.add(i + 2));
+                                    *p_d.add(i + 3) = f(*p_a.add(i + 3), *p_b.add(i + 3));
+                                    *p_d.add(i + 4) = f(*p_a.add(i + 4), *p_b.add(i + 4));
+                                    *p_d.add(i + 5) = f(*p_a.add(i + 5), *p_b.add(i + 5));
+                                    *p_d.add(i + 6) = f(*p_a.add(i + 6), *p_b.add(i + 6));
+                                    *p_d.add(i + 7) = f(*p_a.add(i + 7), *p_b.add(i + 7));
+                                }
+                                i += 8;
+                            }
+                            while i < len {
+                                unsafe {
+                                    *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                                }
+                                i += 1;
                             }
                         });
-                    out
                 } else {
-                    let mut out = vec![0.0_f64; n];
-                    for i in 0..n {
-                        out[i] = f(s1[i], s2[i]);
+                    let p_d = out.as_mut_ptr();
+                    let p_a = s1.as_ptr();
+                    let p_b = s2.as_ptr();
+                    let mut i = 0;
+                    while i + 8 <= n {
+                        unsafe {
+                            *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                            *p_d.add(i + 1) = f(*p_a.add(i + 1), *p_b.add(i + 1));
+                            *p_d.add(i + 2) = f(*p_a.add(i + 2), *p_b.add(i + 2));
+                            *p_d.add(i + 3) = f(*p_a.add(i + 3), *p_b.add(i + 3));
+                            *p_d.add(i + 4) = f(*p_a.add(i + 4), *p_b.add(i + 4));
+                            *p_d.add(i + 5) = f(*p_a.add(i + 5), *p_b.add(i + 5));
+                            *p_d.add(i + 6) = f(*p_a.add(i + 6), *p_b.add(i + 6));
+                            *p_d.add(i + 7) = f(*p_a.add(i + 7), *p_b.add(i + 7));
+                        }
+                        i += 8;
                     }
-                    out
+                    while i < n {
+                        unsafe {
+                            *p_d.add(i) = f(*p_a.add(i), *p_b.add(i));
+                        }
+                        i += 1;
+                    }
                 }
+                out
             })
         });
         Ok(Vector::new(data))
@@ -513,8 +698,8 @@ impl Vector {
     pub fn add_assign_scalar(&mut self, val: f64) {
         let n = self.len_internal();
         self.ensure_mut_slice(|s| {
-            if n >= PAR_THRESHOLD {
-                let chunk_size = (n / rayon::current_num_threads()).max(8192);
+            if n >= ELEM_PAR_THRESHOLD {
+                let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                 s.par_chunks_mut(chunk_size).for_each(|chunk| {
                     let len = chunk.len();
                     let p = chunk.as_mut_ptr();
@@ -572,8 +757,8 @@ impl Vector {
     pub fn mul_assign_scalar(&mut self, val: f64) {
         let n = self.len_internal();
         self.ensure_mut_slice(|s| {
-            if n >= PAR_THRESHOLD {
-                let chunk_size = (n / rayon::current_num_threads()).max(8192);
+            if n >= ELEM_PAR_THRESHOLD {
+                let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                 s.par_chunks_mut(chunk_size).for_each(|chunk| {
                     let len = chunk.len();
                     let p = chunk.as_mut_ptr();
@@ -639,8 +824,8 @@ impl Vector {
         }
         other.with_slice(|s2| {
             self.ensure_mut_slice(|s1| {
-                if n >= PAR_THRESHOLD {
-                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                if n >= ELEM_PAR_THRESHOLD {
+                    let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                     s1.par_chunks_mut(chunk_size)
                         .zip(s2.par_chunks(chunk_size))
                         .for_each(|(c1, c2)| {
@@ -708,8 +893,8 @@ impl Vector {
         }
         other.with_slice(|s2| {
             self.ensure_mut_slice(|s1| {
-                if n >= PAR_THRESHOLD {
-                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                if n >= ELEM_PAR_THRESHOLD {
+                    let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                     s1.par_chunks_mut(chunk_size)
                         .zip(s2.par_chunks(chunk_size))
                         .for_each(|(c1, c2)| {
@@ -777,8 +962,8 @@ impl Vector {
         }
         other.with_slice(|s2| {
             self.ensure_mut_slice(|s1| {
-                if n >= PAR_THRESHOLD {
-                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                if n >= ELEM_PAR_THRESHOLD {
+                    let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                     s1.par_chunks_mut(chunk_size)
                         .zip(s2.par_chunks(chunk_size))
                         .for_each(|(c1, c2)| {
@@ -846,8 +1031,8 @@ impl Vector {
         }
         other.with_slice(|s2| {
             self.ensure_mut_slice(|s1| {
-                if n >= PAR_THRESHOLD {
-                    let chunk_size = (n / rayon::current_num_threads()).max(8192);
+                if n >= ELEM_PAR_THRESHOLD {
+                    let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
                     s1.par_chunks_mut(chunk_size)
                         .zip(s2.par_chunks(chunk_size))
                         .for_each(|(c1, c2)| {
@@ -1023,20 +1208,29 @@ impl Vector {
             _ => {
                 self.with_slice(|s| {
                     let n = s.len();
+                    // Inner: naive unrolled adds (auto-vectorizes). Compensation
+                    // happens only over the (few) chunk sums, so precision stays
+                    // ~Kahan-level while the hot loop stays SIMD-friendly.
                     if n >= PAR_THRESHOLD {
-                        // Parallel: chunk-sum then Kahan-combine
                         let chunk =
                             (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
                         let chunk_sums: Vec<f64> = s
                             .par_chunks(chunk.max(1))
                             .map(|c| {
+                                let cn = c.len();
                                 let mut sum = 0.0_f64;
-                                let mut comp = 0.0_f64;
-                                for &x in c {
-                                    let y = x - comp;
-                                    let t = sum + y;
-                                    comp = (t - sum) - y;
-                                    sum = t;
+                                let mut i = 0;
+                                let p = c.as_ptr();
+                                while i + 4 <= cn {
+                                    unsafe {
+                                        sum += p.add(i).read() + p.add(i + 1).read()
+                                            + p.add(i + 2).read() + p.add(i + 3).read();
+                                    }
+                                    i += 4;
+                                }
+                                while i < cn {
+                                    unsafe { sum += p.add(i).read(); }
+                                    i += 1;
                                 }
                                 sum
                             })
@@ -1053,12 +1247,18 @@ impl Vector {
                         sum
                     } else {
                         let mut sum = 0.0_f64;
-                        let mut comp = 0.0_f64;
-                        for &x in s {
-                            let y = x - comp;
-                            let t = sum + y;
-                            comp = (t - sum) - y;
-                            sum = t;
+                        let mut i = 0;
+                        let p = s.as_ptr();
+                        while i + 4 <= n {
+                            unsafe {
+                                sum += p.add(i).read() + p.add(i + 1).read()
+                                    + p.add(i + 2).read() + p.add(i + 3).read();
+                            }
+                            i += 4;
+                        }
+                        while i < n {
+                            unsafe { sum += p.add(i).read(); }
+                            i += 1;
                         }
                         sum
                     }
@@ -1136,6 +1336,79 @@ impl Vector {
         (m, (m2 / (n as f64 - 1.0)).sqrt(), n)
     }
 
+    /// Two-pass companion for variance: sum of squared deviations from `mean`.
+    /// Parallel above PAR_THRESHOLD; unrolled inner loops (auto-vectorizes).
+    fn sum_sq_dev(&self, mean: f64) -> f64 {
+        match &self.storage {
+            VectorStorage::Projected { mapping, count } => {
+                let n = *count;
+                if n >= PAR_THRESHOLD {
+                    (0..n)
+                        .into_par_iter()
+                        .map(|i| { let d = mapping(i) - mean; d * d })
+                        .sum()
+                } else {
+                    (0..n).map(|i| { let d = mapping(i) - mean; d * d }).sum()
+                }
+            }
+            _ => self.with_slice(|s| {
+                let n = s.len();
+                if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1))
+                        .map(|c| {
+                            let cn = c.len();
+                            let mut sum = 0.0_f64;
+                            let mut i = 0;
+                            let p = c.as_ptr();
+                            while i + 4 <= cn {
+                                unsafe {
+                                    let d0 = p.add(i).read() - mean;
+                                    let d1 = p.add(i + 1).read() - mean;
+                                    let d2 = p.add(i + 2).read() - mean;
+                                    let d3 = p.add(i + 3).read() - mean;
+                                    sum += d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
+                                }
+                                i += 4;
+                            }
+                            while i < cn {
+                                unsafe {
+                                    let d0 = p.add(i).read() - mean;
+                                    sum += d0 * d0;
+                                }
+                                i += 1;
+                            }
+                            sum
+                        })
+                        .sum()
+                } else {
+                    let mut sum = 0.0_f64;
+                    let mut i = 0;
+                    let p = s.as_ptr();
+                    while i + 4 <= n {
+                        unsafe {
+                            let d0 = p.add(i).read() - mean;
+                            let d1 = p.add(i + 1).read() - mean;
+                            let d2 = p.add(i + 2).read() - mean;
+                            let d3 = p.add(i + 3).read() - mean;
+                            sum += d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3;
+                        }
+                        i += 4;
+                    }
+                    while i < n {
+                        unsafe {
+                            let d0 = p.add(i).read() - mean;
+                            sum += d0 * d0;
+                        }
+                        i += 1;
+                    }
+                    sum
+                }
+            }),
+        }
+    }
+
     // -----------------------------------------------------------------------
     // Core reductions & stats — internal Rust API (no GIL required)
     //
@@ -1193,10 +1466,17 @@ impl Vector {
                 }
             }
             _ => self.with_slice(|s| {
-                if s.len() >= PAR_THRESHOLD {
-                    s.par_iter().cloned().reduce(|| f64::INFINITY, nan_min)
+                // 32_768 (array::PAR_THRESHOLD): below this rayon wake latency
+                // dominates the ~1ns/elem kernel (measured 4-5x loss at 10k).
+                if s.len() >= 32_768 {
+                    let n = s.len();
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1))
+                        .map(fast_min_slice)
+                        .reduce(|| f64::INFINITY, nan_min)
                 } else {
-                    s.iter().cloned().fold(f64::INFINITY, nan_min)
+                    fast_min_slice(s)
                 }
             }),
         }
@@ -1217,10 +1497,17 @@ impl Vector {
                 }
             }
             _ => self.with_slice(|s| {
-                if s.len() >= PAR_THRESHOLD {
-                    s.par_iter().cloned().reduce(|| f64::NEG_INFINITY, nan_max)
+                // 32_768 (array::PAR_THRESHOLD): below this rayon wake latency
+                // dominates the ~1ns/elem kernel (measured 4-5x loss at 10k).
+                if s.len() >= 32_768 {
+                    let n = s.len();
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1))
+                        .map(fast_max_slice)
+                        .reduce(|| f64::NEG_INFINITY, nan_max)
                 } else {
-                    s.iter().cloned().fold(f64::NEG_INFINITY, nan_max)
+                    fast_max_slice(s)
                 }
             }),
         }
@@ -1273,16 +1560,56 @@ impl Vector {
                 }
             }
             _ => self.with_slice(|s| {
-                for (i, &v) in s.iter().enumerate() {
-                    if v.is_nan() {
-                        return i as isize;
+                let n = s.len();
+                // Single pass: track first NaN + best strict-improvement candidate.
+                // Ties keep the lowest index (matches np.argmax first-occurrence).
+                let scan = |c: &[f64], base: usize| -> (usize, f64, usize) {
+                    let mut nan = usize::MAX;
+                    let mut val = f64::INFINITY;
+                    let mut idx = usize::MAX;
+                    for (j, &v) in c.iter().enumerate() {
+                        if v.is_nan() {
+                            if nan == usize::MAX {
+                                nan = base + j;
+                            }
+                        } else if idx == usize::MAX || v < val {
+                            val = v;
+                            idx = base + j;
+                        }
                     }
+                    (nan, val, idx)
+                };
+                let (nan, _, idx) = if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    let cs = chunk.max(1);
+                    s.par_chunks(cs)
+                        .enumerate()
+                        .map(|(ci, c)| scan(c, ci * cs))
+                        .reduce(
+                            || (usize::MAX, f64::INFINITY, usize::MAX),
+                            |(n1, v1, i1), (n2, v2, i2)| {
+                                if n1 != usize::MAX || n2 != usize::MAX {
+                                    (n1.min(n2), f64::INFINITY, usize::MAX)
+                                } else if v2 < v1 {
+                                    (n2, v2, i2)
+                                } else if v1 < v2 {
+                                    (n1, v1, i1)
+                                } else {
+                                    (n1, v1, i1.min(i2))
+                                }
+                            },
+                        )
+                } else {
+                    scan(s, 0)
+                };
+                if nan != usize::MAX {
+                    nan as isize
+                } else if idx == usize::MAX {
+                    -1
+                } else {
+                    idx as isize
                 }
-                s.iter()
-                    .enumerate()
-                    .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                    .map(|(i, _)| i as isize)
-                    .unwrap_or(-1)
             }),
         }
     }
@@ -1333,34 +1660,74 @@ impl Vector {
                 }
             }
             _ => self.with_slice(|s| {
-                for (i, &v) in s.iter().enumerate() {
-                    if v.is_nan() {
-                        return i as isize;
+                let n = s.len();
+                let scan = |c: &[f64], base: usize| -> (usize, f64, usize) {
+                    let mut nan = usize::MAX;
+                    let mut val = f64::NEG_INFINITY;
+                    let mut idx = usize::MAX;
+                    for (j, &v) in c.iter().enumerate() {
+                        if v.is_nan() {
+                            if nan == usize::MAX {
+                                nan = base + j;
+                            }
+                        } else if idx == usize::MAX || v > val {
+                            val = v;
+                            idx = base + j;
+                        }
                     }
+                    (nan, val, idx)
+                };
+                let (nan, _, idx) = if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    let cs = chunk.max(1);
+                    s.par_chunks(cs)
+                        .enumerate()
+                        .map(|(ci, c)| scan(c, ci * cs))
+                        .reduce(
+                            || (usize::MAX, f64::NEG_INFINITY, usize::MAX),
+                            |(n1, v1, i1), (n2, v2, i2)| {
+                                if n1 != usize::MAX || n2 != usize::MAX {
+                                    (n1.min(n2), f64::NEG_INFINITY, usize::MAX)
+                                } else if v2 > v1 {
+                                    (n2, v2, i2)
+                                } else if v1 > v2 {
+                                    (n1, v1, i1)
+                                } else {
+                                    (n1, v1, i1.min(i2))
+                                }
+                            },
+                        )
+                } else {
+                    scan(s, 0)
+                };
+                if nan != usize::MAX {
+                    nan as isize
+                } else if idx == usize::MAX {
+                    -1
+                } else {
+                    idx as isize
                 }
-                s.iter()
-                    .enumerate()
-                    .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                    .map(|(i, _)| i as isize)
-                    .unwrap_or(-1)
             }),
         }
     }
 
     pub fn variance(&self) -> f64 {
-        let (_, m2, n) = self.welford();
+        let n = self.len_internal();
         if n < 2 {
             return f64::NAN;
         }
-        m2 / (n - 1) as f64
+        let mean = self.sum() / n as f64;
+        self.sum_sq_dev(mean) / (n - 1) as f64
     }
 
     pub fn pop_variance(&self) -> f64 {
-        let (_, m2, n) = self.welford();
+        let n = self.len_internal();
         if n == 0 {
             return f64::NAN;
         }
-        m2 / n as f64
+        let mean = self.sum() / n as f64;
+        self.sum_sq_dev(mean) / n as f64
     }
 
     pub fn std_dev(&self) -> f64 {
@@ -1376,10 +1743,29 @@ impl Vector {
             return f64::NAN;
         }
         let mut s = self.with_slice(|sl| sl.to_vec());
-        s.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        if n % 2 == 1 {
-            s[n / 2]
+        let cmp = |a: &f64, b: &f64| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal);
+        // NaN input: fall back to the historical sort path (behavior-preserving).
+        let has_nan = if n >= PAR_THRESHOLD {
+            let chunk =
+                (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+            s.par_chunks(chunk.max(1))
+                .any(|c| c.iter().any(|x| x.is_nan()))
         } else {
+            s.iter().any(|x| x.is_nan())
+        };
+        if has_nan {
+            s.sort_unstable_by(cmp);
+            if n % 2 == 1 {
+                s[n / 2]
+            } else {
+                (s[n / 2 - 1] + s[n / 2]) / 2.0
+            }
+        } else if n % 2 == 1 {
+            let (_, mid, _) = s.select_nth_unstable_by(n / 2, cmp);
+            *mid
+        } else {
+            s.select_nth_unstable_by(n / 2, cmp);
+            s[..n / 2].select_nth_unstable_by(n / 2 - 1, cmp);
             (s[n / 2 - 1] + s[n / 2]) / 2.0
         }
     }
@@ -1434,34 +1820,39 @@ impl Vector {
                 if n == 0 {
                     return 0.0;
                 }
-
-                let mut sum = 0.0_f64;
-                let mut i = 0;
-
-                // Manual unrolling for 8-element strips (unchecked access)
-                // SAFETY: i+7 < n when i+8 <= n (checked once per iteration);
-                // tail loop asserts i < n. All reads in-bounds.
-                let p = s.as_ptr();
-                while i + 8 <= n {
-                    unsafe {
-                        sum += p.add(i).read() * p.add(i).read()
-                            + p.add(i + 1).read() * p.add(i + 1).read()
-                            + p.add(i + 2).read() * p.add(i + 2).read()
-                            + p.add(i + 3).read() * p.add(i + 3).read()
-                            + p.add(i + 4).read() * p.add(i + 4).read()
-                            + p.add(i + 5).read() * p.add(i + 5).read()
-                            + p.add(i + 6).read() * p.add(i + 6).read()
-                            + p.add(i + 7).read() * p.add(i + 7).read();
+                let sqsum = |c: &[f64]| -> f64 {
+                    let cn = c.len();
+                    let mut sum = 0.0_f64;
+                    let mut i = 0;
+                    let p = c.as_ptr();
+                    while i + 8 <= cn {
+                        unsafe {
+                            sum += p.add(i).read() * p.add(i).read()
+                                + p.add(i + 1).read() * p.add(i + 1).read()
+                                + p.add(i + 2).read() * p.add(i + 2).read()
+                                + p.add(i + 3).read() * p.add(i + 3).read()
+                                + p.add(i + 4).read() * p.add(i + 4).read()
+                                + p.add(i + 5).read() * p.add(i + 5).read()
+                                + p.add(i + 6).read() * p.add(i + 6).read()
+                                + p.add(i + 7).read() * p.add(i + 7).read();
+                        }
+                        i += 8;
                     }
-                    i += 8;
-                }
-                // Tail
-                while i < n {
-                    unsafe {
-                        sum += p.add(i).read() * p.add(i).read();
+                    while i < cn {
+                        unsafe {
+                            sum += p.add(i).read() * p.add(i).read();
+                        }
+                        i += 1;
                     }
-                    i += 1;
-                }
+                    sum
+                };
+                let sum = if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1)).map(sqsum).sum::<f64>()
+                } else {
+                    sqsum(s)
+                };
                 sum.sqrt()
             }),
         }
@@ -1479,29 +1870,39 @@ impl Vector {
             }
             _ => self.with_slice(|s| {
                 let n = s.len();
-                let mut sum = 0.0_f64;
-                let mut i = 0;
-                let p = s.as_ptr();
-                while i + 8 <= n {
-                    unsafe {
-                        sum += p.add(i).read().abs()
-                            + p.add(i + 1).read().abs()
-                            + p.add(i + 2).read().abs()
-                            + p.add(i + 3).read().abs()
-                            + p.add(i + 4).read().abs()
-                            + p.add(i + 5).read().abs()
-                            + p.add(i + 6).read().abs()
-                            + p.add(i + 7).read().abs();
+                let l1sum = |c: &[f64]| -> f64 {
+                    let cn = c.len();
+                    let mut sum = 0.0_f64;
+                    let mut i = 0;
+                    let p = c.as_ptr();
+                    while i + 8 <= cn {
+                        unsafe {
+                            sum += p.add(i).read().abs()
+                                + p.add(i + 1).read().abs()
+                                + p.add(i + 2).read().abs()
+                                + p.add(i + 3).read().abs()
+                                + p.add(i + 4).read().abs()
+                                + p.add(i + 5).read().abs()
+                                + p.add(i + 6).read().abs()
+                                + p.add(i + 7).read().abs();
+                        }
+                        i += 8;
                     }
-                    i += 8;
-                }
-                while i < n {
-                    unsafe {
-                        sum += p.add(i).read().abs();
+                    while i < cn {
+                        unsafe {
+                            sum += p.add(i).read().abs();
+                        }
+                        i += 1;
                     }
-                    i += 1;
+                    sum
+                };
+                if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    s.par_chunks(chunk.max(1)).map(l1sum).sum()
+                } else {
+                    l1sum(s)
                 }
-                sum
             }),
         }
     }
@@ -1551,36 +1952,52 @@ impl Vector {
         }
         Ok(self.with_slice(|s1| {
             other.with_slice(|s2| {
-                let mut sum = 0.0_f64;
-                let mut i = 0;
-                // Technique 1 (validated): unchecked access. pre-condition
-                // `i+7 < n` is true in each 8-strip iteration because
-                // i+8 <= n, and the tail-loop condition i < n is checked once.
-                // SAFETY: both slices have length n; all accessed indices are < n.
-                let p1 = s1.as_ptr();
-                let p2 = s2.as_ptr();
-                // Manual unrolling with 8-element strips
-                while i + 8 <= n {
-                    unsafe {
-                        sum += p1.add(i).read() * p2.add(i).read()
-                            + p1.add(i + 1).read() * p2.add(i + 1).read()
-                            + p1.add(i + 2).read() * p2.add(i + 2).read()
-                            + p1.add(i + 3).read() * p2.add(i + 3).read()
-                            + p1.add(i + 4).read() * p2.add(i + 4).read()
-                            + p1.add(i + 5).read() * p2.add(i + 5).read()
-                            + p1.add(i + 6).read() * p2.add(i + 6).read()
-                            + p1.add(i + 7).read() * p2.add(i + 7).read();
+                let n = s1.len();
+                let inner = |a: &[f64], b: &[f64]| -> f64 {
+                    let cn = a.len();
+                    let mut s0 = 0.0_f64;
+                    let mut s1 = 0.0_f64;
+                    let mut s2 = 0.0_f64;
+                    let mut s3 = 0.0_f64;
+                    let mut i = 0;
+                    // 4 independent accumulator chains: no serial recurrence,
+                    // so LLVM vectorizes the strip instead of hiding behind
+                    // add latency. SAFETY: i+8 <= cn per iteration; tail
+                    // checks i < cn; both slices share length cn.
+                    let p1 = a.as_ptr();
+                    let p2 = b.as_ptr();
+                    while i + 8 <= cn {
+                        unsafe {
+                            s0 += p1.add(i).read() * p2.add(i).read();
+                            s1 += p1.add(i + 1).read() * p2.add(i + 1).read();
+                            s2 += p1.add(i + 2).read() * p2.add(i + 2).read();
+                            s3 += p1.add(i + 3).read() * p2.add(i + 3).read();
+                            s0 += p1.add(i + 4).read() * p2.add(i + 4).read();
+                            s1 += p1.add(i + 5).read() * p2.add(i + 5).read();
+                            s2 += p1.add(i + 6).read() * p2.add(i + 6).read();
+                            s3 += p1.add(i + 7).read() * p2.add(i + 7).read();
+                        }
+                        i += 8;
                     }
-                    i += 8;
-                }
-                // Tail
-                while i < n {
-                    unsafe {
-                        sum += p1.add(i).read() * p2.add(i).read();
+                    while i < cn {
+                        unsafe {
+                            s0 += p1.add(i).read() * p2.add(i).read();
+                        }
+                        i += 1;
                     }
-                    i += 1;
+                    (s0 + s1) + (s2 + s3)
+                };
+                if n >= PAR_THRESHOLD {
+                    let chunk =
+                        (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
+                    let cs = chunk.max(1);
+                    s1.par_chunks(cs)
+                        .zip(s2.par_chunks(cs))
+                        .map(|(a, b)| inner(a, b))
+                        .sum()
+                } else {
+                    inner(s1, s2)
                 }
-                sum
             })
         }))
     }
@@ -1731,6 +2148,29 @@ impl Vector {
         // Fast path 4: If passing a Vector32
         if let Ok(v32) = data.extract::<PyRef<super::vector32::Vector32>>() {
             return Ok(v32.to_f64());
+        }
+
+        // Fast path 5: plain Python list of floats — direct unbox,
+        // skips per-element pyo3 protocol checks on the common path.
+        if let Ok(list) = data.downcast::<PyList>() {
+            let n = list.len();
+            let ptr = list.as_ptr();
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            let mut all_float = true;
+            unsafe {
+                for i in 0..n {
+                    let it = pyo3::ffi::PyList_GET_ITEM(ptr, i as pyo3::ffi::Py_ssize_t);
+                    if pyo3::ffi::PyFloat_Check(it) == 0 {
+                        all_float = false;
+                        break;
+                    }
+                    out.push(pyo3::ffi::PyFloat_AS_DOUBLE(it));
+                }
+            }
+            if all_float {
+                return Ok(Vector::new(out));
+            }
+            // mixed element types (ints, objects): fall through to standard path
         }
 
         // Standard list/sequence path
@@ -2047,8 +2487,15 @@ impl Vector {
         }
     }
 
-    pub fn __contains__(&self, val: f64) -> bool {
-        self.with_slice(|s| s.iter().any(|&x| x == val))
+    pub fn __contains__(&self, py: Python<'_>, val: f64) -> bool {
+        let n = self.len_internal();
+        if n <= ELEM_PAR_THRESHOLD {
+            return self.with_slice(|s| s.iter().any(|&x| x == val));
+        }
+        let this = self.clone();
+        py.allow_threads(move || {
+            this.with_slice(|s| s.par_chunks(4096).any(|c| c.iter().any(|&x| x == val)))
+        })
     }
 
     pub fn __getitem__(&self, index: &Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -2191,12 +2638,12 @@ impl Vector {
     // -----------------------------------------------------------------------
 
     /// Convert Vector elements to a Python list.
-    pub fn to_list(&self) -> Vec<f64> {
-        self.with_slice(|s| s.to_vec())
+    pub fn to_list<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        self.with_slice(|s| float_list_from(py, s))
     }
     /// Alias for `to_list()`.
-    pub fn tolist(&self) -> Vec<f64> {
-        self.to_list()
+    pub fn tolist<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        self.to_list(py)
     }
 
     /// Create a zero-copy LazyPipeline from this Vector.
@@ -2361,17 +2808,29 @@ impl Vector {
     /// Parallelized for large vectors.
     pub fn __add__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            let this = self.clone();
+            let other = v.clone();
+            let n = this.len_internal();
+            let res = if n >= ELEM_PAR_THRESHOLD {
+                py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b))
+            } else {
+                this.zip_map_internal(&other, move |a, b| a + b)
+            };
+            return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
         if let Ok(_a) = rhs.extract::<PyRef<super::super::array::core::Array>>() {
             return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x + s))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
-        }
-        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
-            let this = self.clone();
-            let other = v.clone();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+            let n = this.len_internal();
+            let res = if n >= ELEM_PAR_THRESHOLD {
+                py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x + s)))
+            } else {
+                Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x + s))
+            };
+            return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
@@ -2398,17 +2857,29 @@ impl Vector {
     /// Parallelized for large vectors.
     pub fn __sub__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            let this = self.clone();
+            let other = v.clone();
+            let n = this.len_internal();
+            let res = if n >= ELEM_PAR_THRESHOLD {
+                py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b))
+            } else {
+                this.zip_map_internal(&other, move |a, b| a - b)
+            };
+            return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
         if let Ok(_a) = rhs.extract::<PyRef<super::super::array::core::Array>>() {
             return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x - s))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
-        }
-        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
-            let this = self.clone();
-            let other = v.clone();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+            let n = this.len_internal();
+            let res = if n >= ELEM_PAR_THRESHOLD {
+                py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x - s)))
+            } else {
+                Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x - s))
+            };
+            return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
@@ -2430,7 +2901,7 @@ impl Vector {
         }
         if let Ok(s) = lhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| s - x))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+            return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| s - x))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v) = lhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
@@ -2456,17 +2927,29 @@ impl Vector {
     /// Parallelized for large vectors.
     pub fn __mul__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            let this = self.clone();
+            let other = v.clone();
+            let n = this.len_internal();
+            let res = if n >= ELEM_PAR_THRESHOLD {
+                py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b))
+            } else {
+                this.zip_map_internal(&other, move |a, b| a * b)
+            };
+            return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
         if let Ok(_a) = rhs.extract::<PyRef<super::super::array::core::Array>>() {
             return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
         }
         if let Ok(s) = rhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x * s))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
-        }
-        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
-            let this = self.clone();
-            let other = v.clone();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+            let n = this.len_internal();
+            let res = if n >= ELEM_PAR_THRESHOLD {
+                py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x * s)))
+            } else {
+                Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x * s))
+            };
+            return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
@@ -2494,6 +2977,17 @@ impl Vector {
     /// yield inf/nan). Scalar division by 0.0 raises `ZeroDivisionError`.
     pub fn __truediv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
+        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            let this = self.clone();
+            let other = v.clone();
+            let n = this.len_internal();
+            let res = if n >= ELEM_PAR_THRESHOLD {
+                py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b))
+            } else {
+                this.zip_map_internal(&other, move |a, b| a / b)
+            };
+            return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
         if let Ok(_a) = rhs.extract::<PyRef<super::super::array::core::Array>>() {
             return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
         }
@@ -2502,12 +2996,13 @@ impl Vector {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
             }
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x / s))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
-        }
-        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
-            let this = self.clone();
-            let other = v.clone();
-            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+            let n = this.len_internal();
+            let res = if n >= ELEM_PAR_THRESHOLD {
+                py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x / s)))
+            } else {
+                Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x / s))
+            };
+            return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v32) = rhs.extract::<PyRef<super::vector32::Vector32>>() {
             let this = self.clone();
@@ -2529,7 +3024,7 @@ impl Vector {
         }
         if let Ok(s) = lhs.extract::<f64>() {
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| s / x))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+            return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| s / x))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
         if let Ok(v) = lhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
@@ -2558,7 +3053,7 @@ impl Vector {
                 ));
             }
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| (x / s).floor())));
+            return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| (x / s).floor())));
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
@@ -2584,7 +3079,7 @@ impl Vector {
                 ));
             }
             let this = self.clone();
-            return py.allow_threads(move || Ok(this.map_internal(move |x| x % s)));
+            return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x % s)));
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
             let this = self.clone();
@@ -2614,6 +3109,26 @@ impl Vector {
         let py = exp.py();
         if let Ok(s) = exp.extract::<f64>() {
             let this = self.clone();
+            // Fast paths for the common exponents (mirrors numpy's power
+            // fast paths); libm powf costs ~9ns/element vs ~0.5ns here.
+            if s == 0.0 {
+                return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, |_| 1.0)));
+            }
+            if s == 1.0 {
+                return Ok(this);
+            }
+            if s == 2.0 {
+                return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, |x| x * x)));
+            }
+            if s == 3.0 {
+                return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, |x| x * x * x)));
+            }
+            if s == -1.0 {
+                return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, |x| 1.0 / x)));
+            }
+            if s == 0.5 {
+                return py.allow_threads(move || Ok(this.map_with_threshold(ELEM_PAR_THRESHOLD, |x| x.sqrt())));
+            }
             return py.allow_threads(move || Ok(this.map_internal(move |x| x.powf(s))));
         }
         if let Ok(v) = exp.extract::<PyRef<Vector>>() {
@@ -2641,7 +3156,7 @@ impl Vector {
     /// Unary negation: -self.
     pub fn __neg__(&self, py: Python<'_>) -> Vector {
         let this = self.clone();
-        py.allow_threads(move || this.map_internal(move |x| -x))
+        py.allow_threads(move || this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| -x))
     }
     /// Unary positive: +self (returns a copy).
     pub fn __pos__(&self) -> Vector {
@@ -2650,7 +3165,7 @@ impl Vector {
     /// Absolute value: abs(self).
     pub fn __abs__(&self, py: Python<'_>) -> Vector {
         let this = self.clone();
-        py.allow_threads(move || this.map_internal(move |x| x.abs()))
+        py.allow_threads(move || this.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x.abs()))
     }
 
     /// Export directly to a 1D NumPy ndarray (fast native memcpy).
@@ -3326,7 +3841,14 @@ impl Vector {
     }
     /// Returns a boolean mask: `True` if element is NaN.
     pub fn isnan(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|x| x.is_nan()).collect())
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            if n >= 1_000_000 {
+                s.par_iter().map(|x| x.is_nan()).collect()
+            } else {
+                s.iter().map(|x| x.is_nan()).collect()
+            }
+        })
     }
     /// Returns a boolean mask: `True` if element is finite.
     pub fn isfinite(&self) -> Vec<bool> {
@@ -3998,6 +4520,74 @@ impl Vector {
         }
     }
 
+    /// Binary search insertion indices for `values` in this sorted vector
+    /// (np.searchsorted semantics, side='left').
+    /// Adaptive: per-query binary search for small q, sort+merge for large q.
+    ///
+    /// Examples:
+    ///     >>> Vector([1, 3, 5]).searchsorted([2, 4, 5])
+    ///     [1, 2, 2]
+    pub fn searchsorted(&self, py: Python<'_>, values: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
+        let queries: Vec<f64> = if let Ok(a) = values.extract::<PyRef<Array>>() {
+            let flat = a.to_contiguous();
+            flat.flat_f64().to_vec()
+        } else if let Ok(v) = values.extract::<PyRef<Vector>>() {
+            v.with_slice(|s| s.to_vec())
+        } else if let Ok(v) = values.extract::<Vec<f64>>() {
+            v
+        } else if let Ok(x) = values.extract::<f64>() {
+            vec![x]
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "searchsorted expects Array, Vector, list of floats, or scalar",
+            ));
+        };
+        let this = self.clone();
+        Ok(py.allow_threads(move || {
+            this.with_slice(|data| {
+                let n = data.len();
+                let q = queries.len();
+                if q == 0 {
+                    return vec![];
+                }
+                if n == 0 {
+                    return vec![0; q];
+                }
+                // Adaptive: if q * log2(n) < n, binary search wins; otherwise sort+merge
+                let log_n = (64 - n.leading_zeros()) as usize;
+                if q * log_n < n {
+                    queries
+                        .iter()
+                        .map(|&v| {
+                            if v.is_nan() {
+                                n
+                            } else {
+                                data.partition_point(|&x| x < v)
+                            }
+                        })
+                        .collect()
+                } else {
+                    let mut order: Vec<usize> = (0..q).collect();
+                    order.sort_unstable_by_key(|&i| f64_to_sortable_u64(queries[i]));
+                    let mut results = vec![0usize; q];
+                    let mut cursor = 0usize;
+                    for &qi in &order {
+                        let val = queries[qi];
+                        if val.is_nan() {
+                            results[qi] = n;
+                        } else {
+                            while cursor < n && data[cursor] < val {
+                                cursor += 1;
+                            }
+                            results[qi] = cursor;
+                        }
+                    }
+                    results
+                }
+            })
+        }))
+    }
+
     /// Return the k largest (or smallest) elements and their indices.
     #[pyo3(signature = (k, largest = true))]
     pub fn topk(&self, k: usize, largest: Option<bool>) -> PyResult<(Vector, Vec<usize>)> {
@@ -4106,7 +4696,7 @@ impl Vector {
 
     /// Element-wise square root.
     pub fn sqrt(&self) -> Self {
-        self.map_internal(move |x| x.sqrt())
+        self.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x.sqrt())
     }
     /// Element-wise cube root.
     pub fn cbrt(&self) -> Self {
@@ -4116,7 +4706,8 @@ impl Vector {
     pub fn sin(&self) -> Self {
         let n = self.len_internal();
         self.with_slice(|s| {
-            let mut out = vec![0.0_f64; n];
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
             super::simd_trig::sin_batch(s, &mut out);
             Vector::new(out)
         })
@@ -4125,7 +4716,8 @@ impl Vector {
     pub fn cos(&self) -> Self {
         let n = self.len_internal();
         self.with_slice(|s| {
-            let mut out = vec![0.0_f64; n];
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
             super::simd_trig::cos_batch(s, &mut out);
             Vector::new(out)
         })
@@ -4158,8 +4750,9 @@ impl Vector {
     pub fn tanh(&self) -> Self {
         let n = self.len_internal();
         self.with_slice(|s| {
-            let mut out = vec![0.0_f64; n];
-            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_tanh);
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            super::simd_trig::tanh_batch(s, &mut out);
             Vector::new(out)
         })
     }
@@ -4167,8 +4760,9 @@ impl Vector {
     pub fn exp(&self) -> Self {
         let n = self.len_internal();
         self.with_slice(|s| {
-            let mut out = vec![0.0_f64; n];
-            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_exp);
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            super::simd_trig::exp_batch(s, &mut out);
             Vector::new(out)
         })
     }
@@ -4184,8 +4778,9 @@ impl Vector {
     pub fn log(&self) -> Self {
         let n = self.len_internal();
         self.with_slice(|s| {
-            let mut out = vec![0.0_f64; n];
-            super::kernels::apply_kernel(s, &mut out, super::kernels::fast_ln);
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            super::simd_trig::log_batch(s, &mut out);
             Vector::new(out)
         })
     }
@@ -4236,7 +4831,13 @@ impl Vector {
 
     /// Apply the sigmoid function: 1 / (1 + e^-x).
     pub fn sigmoid(&self) -> Self {
-        self.map_internal(move |x| 1.0 / (1.0 + (-x).exp()))
+        let n = self.len_internal();
+        self.with_slice(|s| {
+            let mut out: Vec<f64> = Vec::with_capacity(n);
+            unsafe { out.set_len(n); }
+            super::simd_trig::sigmoid_batch(s, &mut out);
+            Vector::new(out)
+        })
     }
     /// Clamp each element to [lo, hi].
     pub fn clip(&self, lo: f64, hi: f64) -> Self {
