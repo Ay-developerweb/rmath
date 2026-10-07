@@ -1,5 +1,5 @@
 use super::core::Vector;
-use super::vector_int::VectorInt;
+use super::core::VectorInt;
 use ::rand::prelude::*;
 use ::rand::rngs::StdRng;
 use ::rand::SeedableRng;

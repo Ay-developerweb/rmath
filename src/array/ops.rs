@@ -2,7 +2,7 @@ use super::core::{Array, PAR_THRESHOLD};
 use crate::vector::kernels::{
     map_kernel, map_kernel_f32, zip_kernel, zip_kernel_f32,
 };
-use crate::vector::vector_int::VectorInt;
+use crate::vector::core::VectorInt;
 use crate::vector::{Vector, Vector32};
 use pyo3::prelude::*;
 use rayon::prelude::*;
