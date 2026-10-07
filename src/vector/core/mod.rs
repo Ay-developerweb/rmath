@@ -12,7 +12,7 @@ pub mod vector_int;
 
 pub use storage::VectorStorage;
 pub use vector::{Vector, VectorIter};
-pub use vector32::{Vector32, VectorStorage32, f32_to_sortable_u32};
+pub use vector32::{Vector32, Vector32Iter, VectorStorage32, f32_to_sortable_u32};
 pub use vector_int::{VectorInt, VectorIntIter};
 
 use super::predicates::{fast_filter_bool_mask, fast_filter_f64_mask};

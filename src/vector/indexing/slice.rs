@@ -105,4 +105,32 @@ impl VectorInt {
             VectorInt::from_slice(&s[start..])
         })
     }
+
+    /// Split into chunks of size `chunk_size`.  Last chunk may be smaller.
+    pub fn chunks(&self, chunk_size: usize) -> PyResult<Vec<VectorInt>> {
+        if chunk_size == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "chunk_size must be > 0",
+            ));
+        }
+        Ok(self.with_slice(|s| {
+            s.chunks(chunk_size)
+                .map(|c| VectorInt::from_slice(c))
+                .collect()
+        }))
+    }
+
+    /// Append a single value, returning a new VectorInt.
+    pub fn append(&self, val: i64) -> VectorInt {
+        let mut v = self.with_slice(|s| s.to_vec());
+        v.push(val);
+        VectorInt::new(v)
+    }
+
+    /// Concatenate another VectorInt, returning a new VectorInt.
+    pub fn extend(&self, other: &VectorInt) -> VectorInt {
+        let mut v = self.with_slice(|s| s.to_vec());
+        other.with_slice(|s| v.extend_from_slice(s));
+        VectorInt::new(v)
+    }
 }

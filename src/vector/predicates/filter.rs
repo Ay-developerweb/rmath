@@ -1009,6 +1009,87 @@ impl VectorInt {
         })
     }
 
+    /// Fully-fused conditional filter — no intermediate mask allocations.
+    ///
+    /// Each condition is `(VectorInt, operator_str, threshold_i64)`.
+    /// Supported operators: "lt" (<), "gt" (>), "le" (<=), "ge" (>=), "eq" (==), "ne" (!=).
+    /// `mode`: "all" (AND — default) or "any" (OR).
+    #[pyo3(signature = (conditions, mode = "all"))]
+    pub fn filter_where(
+        &self,
+        py: Python<'_>,
+        conditions: Vec<(PyRef<VectorInt>, String, i64)>,
+        mode: &str,
+    ) -> PyResult<VectorInt> {
+        let n = self.len_internal();
+        if conditions.is_empty() {
+            return Ok(self.clone());
+        }
+        for (vec, _, _) in &conditions {
+            if vec.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "all condition vectors must match data vector length",
+                ));
+            }
+        }
+
+        let parsed: Vec<(VectorInt, u8, i64)> = conditions
+            .iter()
+            .map(|(vec, op, thresh)| {
+                let op_code: u8 = match op.as_str() {
+                    "lt" | "<"  => 0,
+                    "gt" | ">"  => 1,
+                    "le" | "<=" => 2,
+                    "ge" | ">=" => 3,
+                    "eq" | "==" => 4,
+                    "ne" | "!=" => 5,
+                    _ => return Err(pyo3::exceptions::PyValueError::new_err(
+                        format!("Unknown operator '{}'. Use: lt, gt, le, ge, eq, ne", op),
+                    )),
+                };
+                Ok(((*vec).clone(), op_code, *thresh))
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+
+        let use_any = mode == "any";
+        let this = self.clone();
+
+        py.allow_threads(move || {
+            let cond_data: Vec<Vec<i64>> = parsed.iter()
+                .map(|(vec, _, _)| vec.to_list_internal())
+                .collect();
+
+            let ops: Vec<(u8, i64)> = parsed.iter()
+                .map(|(_, op, thresh)| (*op, *thresh))
+                .collect();
+
+            let check = |i: usize| -> bool {
+                let iter = cond_data.iter().zip(ops.iter()).map(|(cd, &(op, thresh))| {
+                    let val = cd[i];
+                    match op {
+                        0 => val < thresh,
+                        1 => val > thresh,
+                        2 => val <= thresh,
+                        3 => val >= thresh,
+                        4 => val == thresh,
+                        5 => val != thresh,
+                        _ => unreachable!(),
+                    }
+                });
+                if use_any { iter.fold(false, |a, b| a || b) }
+                else       { iter.fold(true,  |a, b| a && b) }
+            };
+
+            Ok(this.with_slice(|s| {
+                let data: Vec<i64> = (0..n)
+                    .filter(|&i| check(i))
+                    .map(|i| s[i])
+                    .collect();
+                VectorInt::new(data)
+            }))
+        })
+    }
+
     /// Keep elements where ALL mask lists are true at that index.
     pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<Vec<bool>>) -> PyResult<VectorInt> {
         let n = self.len_internal();

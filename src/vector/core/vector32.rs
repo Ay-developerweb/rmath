@@ -30,6 +30,13 @@ pub fn f32_to_sortable_u32(val: f32) -> u32 {
     }
 }
 
+/// Iterator struct for Vector32
+#[pyclass]
+pub struct Vector32Iter {
+    data: Vec<f32>,
+    index: usize,
+}
+
 /// Two-tier memory model for 32-bit float vector.
 #[derive(Clone)]
 pub enum VectorStorage32 {
@@ -481,5 +488,25 @@ impl Vector32 {
         (n / 2.0) * (start + last)
     }
 
+    pub fn __iter__(slf: PyRef<'_, Self>) -> Vector32Iter {
+        let data = slf.to_list();
+        Vector32Iter { data, index: 0 }
+    }
+
+}
+
+#[pymethods]
+impl Vector32Iter {
+    fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> { slf }
+
+    fn __next__(&mut self) -> Option<f32> {
+        if self.index < self.data.len() {
+            let val = self.data[self.index];
+            self.index += 1;
+            Some(val)
+        } else {
+            None
+        }
+    }
 }
 

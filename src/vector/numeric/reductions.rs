@@ -49,6 +49,12 @@ impl Vector {
         Vector::new(data)
     }
 
+    /// Alias of `cumsum()`.
+    pub fn cumulative_sum(&self) -> Vector { self.cumsum() }
+
+    /// Alias of `cumprod()`.
+    pub fn cumulative_product(&self) -> Vector { self.cumprod() }
+
     /// Finite differences (first-order): diff[i] = v[i+1] - v[i].
     /// Result has length n-1.
     pub fn diff(&self) -> Vector {
@@ -251,6 +257,15 @@ impl Vector {
         let other = other.clone();
         py.allow_threads(move || this.dot(&other))
     }
+
+    /// Alias of `sum()`.
+    pub fn vsum(&self) -> f64 { self.sum() }
+
+    /// Alias of `min()`.
+    pub fn vmin(&self) -> f64 { self.min() }
+
+    /// Alias of `max()`.
+    pub fn vmax(&self) -> f64 { self.max() }
 
 }
 
@@ -965,6 +980,10 @@ impl Vector32 {
         Vector32::new(data)
     }
 
+    pub fn cumulative_sum(&self) -> Vector32 { self.cumsum() }
+
+    pub fn cumulative_product(&self) -> Vector32 { self.cumprod() }
+
     pub fn diff(&self) -> Vector32 {
         let data: Vec<f32> = self.with_slice(|s| {
             if s.len() < 2 { vec![] } else { s.windows(2).map(|w| w[1] - w[0]).collect() }
@@ -1312,6 +1331,20 @@ impl VectorInt {
             }
         }))
     }
+
+    pub fn vsum(&self) -> i64 { self.sum() }
+
+    pub fn vmin(&self) -> PyResult<i64> { self.min() }
+
+    pub fn vmax(&self) -> PyResult<i64> { self.max() }
+
+    /// Softmax via float64 promotion.
+    #[pyo3(name = "softmax")]
+    pub fn softmax_py(&self, py: Python<'_>) -> Vector { self.to_f64().softmax_py(py) }
+
+    /// Standardize (zero-mean, unit-variance) via float64 promotion.
+    #[pyo3(name = "standardize")]
+    pub fn standardize_py(&self, py: Python<'_>) -> Vector { self.to_f64().standardize_py(py) }
 
     pub fn argmin(&self) -> isize {
         self.with_slice(|s| {

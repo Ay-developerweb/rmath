@@ -835,6 +835,12 @@ impl Vector {
         self.clone()
     }
 
+    /// Floor division (alias of `__floordiv__`).
+    pub fn floordiv(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> { self.__floordiv__(other) }
+
+    /// Modulo (alias of `__mod__`).
+    pub fn modulo(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector> { self.__mod__(other) }
+
 }
 
 #[pymethods]
@@ -1335,6 +1341,12 @@ impl Vector32 {
 
     pub fn pow(&self, exp: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__pow__(exp, None) }
     pub fn pow_scalar(&self, exp: f32) -> Vector32 { self.map_internal(move |x| x.powf(exp)) }
+
+    /// Floor division (alias of `__floordiv__`).
+    pub fn floordiv(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector32> { self.__floordiv__(other) }
+
+    /// Modulo (alias of `__mod__`).
+    pub fn modulo(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector32> { self.__mod__(other) }
 }
 
 #[pymethods]
@@ -1826,11 +1838,176 @@ impl VectorInt {
     pub fn div(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__truediv__(other) }
     pub fn floordiv(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__floordiv__(other) }
     pub fn modulo(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__mod__(other) }
+
+    // ── In-Place Dunders ─────────────────────────────────────────────────────
+
+    pub fn __iadd__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<i64>() {
+            self.with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
+            let v_len = v.len_internal();
+            let slf_len = self.len_internal();
+            if v_len != slf_len {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, v_len)));
+            }
+            v.with_slice(|v_slice| {
+                self.with_mut_slice(|s_slice| {
+                    for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) { *a += *b; }
+                });
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected int or VectorInt"))
+    }
+
+    pub fn __isub__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<i64>() {
+            self.with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
+            let v_len = v.len_internal();
+            let slf_len = self.len_internal();
+            if v_len != slf_len {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, v_len)));
+            }
+            v.with_slice(|v_slice| {
+                self.with_mut_slice(|s_slice| {
+                    for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) { *a -= *b; }
+                });
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected int or VectorInt"))
+    }
+
+    pub fn __imul__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<i64>() {
+            self.with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
+            let v_len = v.len_internal();
+            let slf_len = self.len_internal();
+            if v_len != slf_len {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, v_len)));
+            }
+            v.with_slice(|v_slice| {
+                self.with_mut_slice(|s_slice| {
+                    for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) { *a *= *b; }
+                });
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected int or VectorInt"))
+    }
+
+    pub fn __itruediv__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<i64>() {
+            if s == 0 {
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
+            }
+            self.with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
+            let v_len = v.len_internal();
+            let slf_len = self.len_internal();
+            if v_len != slf_len {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, v_len)));
+            }
+            v.with_slice(|v_slice| {
+                self.with_mut_slice(|s_slice| {
+                    for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) {
+                        if *b == 0 { *a = 0; } else { *a /= *b; }
+                    }
+                });
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected int or VectorInt"))
+    }
+
+    // ── Scalar / Vector Arithmetic ───────────────────────────────────────────
+
+    pub fn add_scalar(&self, s: i64) -> VectorInt { self.map_internal(move |x| x + s) }
+    pub fn sub_scalar(&self, s: i64) -> VectorInt { self.map_internal(move |x| x - s) }
+    pub fn mul_scalar(&self, s: i64) -> VectorInt { self.map_internal(move |x| x * s) }
+
+    /// True division by a scalar — promotes to float64 `Vector`.
+    pub fn div_scalar(&self, s: f64) -> PyResult<Vector> { self.to_f64().div_scalar(s) }
+
+    pub fn add_vec(&self, other: &VectorInt) -> PyResult<VectorInt> { self.zip_map_internal(other, |a, b| a + b) }
+    pub fn sub_vec(&self, other: &VectorInt) -> PyResult<VectorInt> { self.zip_map_internal(other, |a, b| a - b) }
+    pub fn mul_vec(&self, other: &VectorInt) -> PyResult<VectorInt> { self.zip_map_internal(other, |a, b| a * b) }
+
+    /// True division by a vector — promotes to float64 `Vector`.
+    pub fn div_vec(&self, other: &VectorInt) -> PyResult<Vector> { self.to_f64().div_vec(&other.to_f64()) }
+
+    pub fn pow(&self, exp: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__pow__(exp, None) }
+
+    /// Element-wise integer power `x ** exp` (non-negative exponent).
+    pub fn pow_scalar(&self, exp: u32) -> VectorInt { self.map_internal(move |x| x.pow(exp)) }
+
+    // ── In-Place Scalar Ops ──────────────────────────────────────────────────
+
+    pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: i64) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|slice| {
+            for x in slice.iter_mut() { *x += s; }
+        });
+        slf.clone()
+    }
+
+    pub fn sub_scalar_<'py>(slf: &Bound<'py, Self>, s: i64) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|slice| {
+            for x in slice.iter_mut() { *x -= s; }
+        });
+        slf.clone()
+    }
+
+    pub fn mul_scalar_<'py>(slf: &Bound<'py, Self>, s: i64) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|slice| {
+            for x in slice.iter_mut() { *x *= s; }
+        });
+        slf.clone()
+    }
+
+    pub fn div_scalar_<'py>(slf: &Bound<'py, Self>, s: i64) -> PyResult<Bound<'py, Self>> {
+        if s == 0 {
+            return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+        }
+        slf.borrow_mut().with_mut_slice(|slice| {
+            for x in slice.iter_mut() { *x /= s; }
+        });
+        Ok(slf.clone())
+    }
+
+    pub fn abs_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|s| {
+            for x in s.iter_mut() { *x = x.abs(); }
+        });
+        slf.clone()
+    }
+
+    pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: i64, max: i64) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|s| {
+            for x in s.iter_mut() { *x = (*x).clamp(min, max); }
+        });
+        slf.clone()
+    }
 }
 
 #[pymethods]
 impl VectorInt {
     pub fn copy(&self) -> VectorInt { self.clone() }
+
+    /// Return a shallow/COW clone of this VectorInt (PyTorch alias).
+    #[pyo3(name = "clone")]
+    pub fn clone_py(&self) -> Self {
+        self.clone()
+    }
 }
 
 // ---------------------------------------------------------------------------

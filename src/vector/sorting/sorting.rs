@@ -236,6 +236,70 @@ impl Vector32 {
         let top_indices: Vec<usize> = idx_val[..k_clamped].iter().map(|x| x.0).collect();
         Ok((Vector32::new(top_vals), top_indices))
     }
+
+    /// Binary search insertion indices for `values` in this sorted vector
+    /// (np.searchsorted semantics, side='left').
+    /// Adaptive: per-query binary search for small q, sort+merge for large q.
+    pub fn searchsorted(&self, py: Python<'_>, values: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
+        let queries: Vec<f32> = if let Ok(a) = values.extract::<PyRef<Array>>() {
+            let flat = a.to_contiguous();
+            flat.flat_f64().iter().map(|&x| x as f32).collect()
+        } else if let Ok(v) = values.extract::<PyRef<Vector32>>() {
+            v.with_slice(|s| s.to_vec())
+        } else if let Ok(v) = values.extract::<Vec<f32>>() {
+            v
+        } else if let Ok(x) = values.extract::<f32>() {
+            vec![x]
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "searchsorted expects Array, Vector32, list of floats, or scalar",
+            ));
+        };
+        let this = self.clone();
+        Ok(py.allow_threads(move || {
+            this.with_slice(|data| {
+                let n = data.len();
+                let q = queries.len();
+                if q == 0 {
+                    return vec![];
+                }
+                if n == 0 {
+                    return vec![0; q];
+                }
+                // Adaptive: if q * log2(n) < n, binary search wins; otherwise sort+merge
+                let log_n = (64 - n.leading_zeros()) as usize;
+                if q * log_n < n {
+                    queries
+                        .iter()
+                        .map(|&v| {
+                            if v.is_nan() {
+                                n
+                            } else {
+                                data.partition_point(|&x| x < v)
+                            }
+                        })
+                        .collect()
+                } else {
+                    let mut order: Vec<usize> = (0..q).collect();
+                    order.sort_unstable_by_key(|&i| f32_to_sortable_u32(queries[i]));
+                    let mut results = vec![0usize; q];
+                    let mut cursor = 0usize;
+                    for &qi in &order {
+                        let val = queries[qi];
+                        if val.is_nan() {
+                            results[qi] = n;
+                        } else {
+                            while cursor < n && data[cursor] < val {
+                                cursor += 1;
+                            }
+                            results[qi] = cursor;
+                        }
+                    }
+                    results
+                }
+            })
+        }))
+    }
 }
 
     // -----------------------------------------------------------------------
@@ -303,6 +367,57 @@ impl VectorInt {
             let out: Vec<i64> = s.iter().rev().cloned().collect();
             VectorInt::new(out)
         })
+    }
+
+    /// Binary search insertion indices for `values` in this sorted vector
+    /// (np.searchsorted semantics, side='left').
+    /// Adaptive: per-query binary search for small q, sort+merge for large q.
+    pub fn searchsorted(&self, py: Python<'_>, values: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
+        let queries: Vec<i64> = if let Ok(v) = values.extract::<PyRef<VectorInt>>() {
+            v.with_slice(|s| s.to_vec())
+        } else if let Ok(v) = values.extract::<Vec<i64>>() {
+            v
+        } else if let Ok(x) = values.extract::<i64>() {
+            vec![x]
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "searchsorted expects VectorInt, list of ints, or scalar",
+            ));
+        };
+        let this = self.clone();
+        Ok(py.allow_threads(move || {
+            this.with_slice(|data| {
+                let n = data.len();
+                let q = queries.len();
+                if q == 0 {
+                    return vec![];
+                }
+                if n == 0 {
+                    return vec![0; q];
+                }
+                // Adaptive: if q * log2(n) < n, binary search wins; otherwise sort+merge
+                let log_n = (64 - n.leading_zeros()) as usize;
+                if q * log_n < n {
+                    queries
+                        .iter()
+                        .map(|&v| data.partition_point(|&x| x < v))
+                        .collect()
+                } else {
+                    let mut order: Vec<usize> = (0..q).collect();
+                    order.sort_unstable_by_key(|&i| queries[i]);
+                    let mut results = vec![0usize; q];
+                    let mut cursor = 0usize;
+                    for &qi in &order {
+                        let val = queries[qi];
+                        while cursor < n && data[cursor] < val {
+                            cursor += 1;
+                        }
+                        results[qi] = cursor;
+                    }
+                    results
+                }
+            })
+        }))
     }
 }
 

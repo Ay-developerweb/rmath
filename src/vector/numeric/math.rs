@@ -262,6 +262,12 @@ impl VectorInt {
     pub fn signum(&self) -> Vector { self.to_f64().signum() }
     pub fn recip(&self) -> Vector { self.to_f64().recip() }
     pub fn sigmoid(&self) -> Vector { self.to_f64().sigmoid() }
+
+    pub fn clamp(&self, lo: f64, hi: f64) -> Vector { self.to_f64().clamp(lo, hi) }
+    pub fn clip(&self, lo: f64, hi: f64) -> Vector { self.to_f64().clip(lo, hi) }
+    pub fn hypot_scalar(&self, y: f64) -> Vector { self.to_f64().hypot_scalar(y) }
+    pub fn atan2_scalar(&self, x: f64) -> Vector { self.to_f64().atan2_scalar(x) }
+    pub fn lerp_scalar(&self, other: f64, t: f64) -> Vector { self.to_f64().lerp_scalar(other, t) }
 }
 
 // ---------------------------------------------------------------------------

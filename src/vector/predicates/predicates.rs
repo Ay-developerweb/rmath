@@ -116,6 +116,18 @@ impl Vector {
     pub fn is_integer(&self) -> Vec<bool> {
         self.with_slice(|s| s.iter().map(|x| x.fract() == 0.0).collect())
     }
+    /// Returns a boolean mask: `True` if element is zero.
+    pub fn is_zero(&self) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|x| *x == 0.0).collect())
+    }
+    /// Returns a boolean mask: `True` if element is positive.
+    pub fn is_positive(&self) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|x| *x > 0.0).collect())
+    }
+    /// Returns a boolean mask: `True` if element is negative.
+    pub fn is_negative(&self) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|x| *x < 0.0).collect())
+    }
     /// Returns a boolean mask: `True` if element is a prime number.
     ///
     /// Rounds each element to the nearest integer for the test.
@@ -155,6 +167,10 @@ impl Vector32 {
     pub fn isfinite(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.is_finite()).collect()) }
     pub fn isinf(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.is_infinite()).collect()) }
     pub fn is_integer(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.fract() == 0.0).collect()) }
+
+    pub fn is_zero(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| *x == 0.0).collect()) }
+    pub fn is_positive(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| *x > 0.0).collect()) }
+    pub fn is_negative(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| *x < 0.0).collect()) }
 
     pub fn is_prime(&self) -> Vec<bool> {
         self.with_slice(|s| {

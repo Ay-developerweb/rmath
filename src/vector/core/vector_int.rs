@@ -286,6 +286,28 @@ impl VectorInt {
         VectorIntIter { data, index: 0 }
     }
 
+    /// Create a VectorInt from any buffer-protocol compliant Python object.
+    #[staticmethod]
+    pub fn from_buffer(buffer: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Self::py_new(buffer.py(), Some(buffer))
+    }
+
+    /// Arithmetic sum of a range [start, stop) with `step`.
+    /// Matches `VectorInt.sum_range(stop)` or `VectorInt.sum_range(start, stop, step)`.
+    #[staticmethod]
+    #[pyo3(signature = (start_or_stop, stop = None, step = 1.0))]
+    pub fn sum_range(start_or_stop: f64, stop: Option<f64>, step: f64) -> f64 {
+        let (start, stop) = match stop {
+            Some(s) => (start_or_stop, s),
+            None    => (0.0, start_or_stop),
+        };
+        if step == 0.0 { return 0.0; }
+        let n = ((stop - start) / step).ceil().max(0.0);
+        if n <= 0.0 { return 0.0; }
+        let last = start + (n - 1.0) * step;
+        (n / 2.0) * (start + last)
+    }
+
 }
 
 #[pymethods]

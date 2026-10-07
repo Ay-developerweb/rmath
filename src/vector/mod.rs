@@ -8,7 +8,7 @@ pub mod predicates;
 pub mod sorting;
 pub mod simd_trig;
 
-pub use core::{Vector, Vector32, VectorInt, VectorIntIter, VectorIter};
+pub use core::{Vector, Vector32, Vector32Iter, VectorInt, VectorIntIter, VectorIter};
 
 use pyo3::prelude::*;
 
@@ -61,6 +61,7 @@ Usage:
     m.add_class::<Vector>()?;
     m.add_class::<VectorIter>()?;
     m.add_class::<Vector32>()?;
+    m.add_class::<Vector32Iter>()?;
     m.add("Float32Vector", m.getattr("Vector32")?)?;
     m.add_class::<VectorInt>()?;
     m.add_class::<VectorIntIter>()?;

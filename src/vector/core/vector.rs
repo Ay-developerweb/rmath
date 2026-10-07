@@ -232,6 +232,17 @@ impl Vector {
         })
     }
 
+    /// Convert to float64 (identity conversion for Vector).
+    ///
+    /// Examples:
+    ///     >>> from rmath import Vector
+    ///     >>> v = Vector([1.5, 2.5]).to_f64()
+    ///     >>> v.dtype
+    ///     'float64'
+    pub fn to_f64(&self) -> Self {
+        self.clone()
+    }
+
     /// Create a Vector from any buffer-protocol compliant Python object.
     #[staticmethod]
     pub fn from_buffer(buffer: &Bound<'_, PyAny>) -> PyResult<Self> {

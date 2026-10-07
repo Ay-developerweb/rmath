@@ -265,6 +265,17 @@ impl Vector32 {
     pub fn __len__(&self) -> usize {
         self.len_internal()
     }
+
+    pub fn __contains__(&self, py: Python<'_>, val: f32) -> bool {
+        let n = self.len_internal();
+        if n <= ELEM_PAR_THRESHOLD {
+            return self.with_slice(|s| s.iter().any(|&x| x == val));
+        }
+        let this = self.clone();
+        py.allow_threads(move || {
+            this.with_slice(|s| s.par_chunks(4096).any(|c| c.iter().any(|&x| x == val)))
+        })
+    }
 }
 
 #[pymethods]

@@ -9,6 +9,7 @@ use crate::vector::core::{Vector, Vector32, VectorInt};
 use crate::vector::core::float_list_from;
 use crate::vector::core::{INLINE_MAX, SAFE_ALLOC_LIMIT, VectorStorage, VectorStorage32};
 use crate::vector::core::vector32::INLINE_MAX_F32;
+use crate::vector::core::vector_int::{VectorStorageInt, INLINE_MAX_I64};
 
 #[pymethods]
 impl Vector {
@@ -328,5 +329,35 @@ impl VectorInt {
             let f32_vec: Vec<f32> = s.iter().map(|&x| x as f32).collect();
             Vector32::new(f32_vec)
         })
+    }
+
+    /// Copy underlying data to a plain Vec<i64> (useful for benchmarking / interop).
+    pub fn copy_to_vec(&self) -> Vec<i64> {
+        self.with_slice(|s| s.to_vec())
+    }
+
+    /// Return a LazyPipeline over this vector's data (promoted to f64 for pipeline compatibility).
+    pub fn lazy(&self) -> crate::scalar::LazyPipeline {
+        let data_f64: Vec<f64> = self.with_slice(|s| s.iter().map(|&x| x as f64).collect());
+        crate::scalar::from_shared_buffer(Arc::new(data_f64))
+    }
+
+    /// Consume this VectorInt into an Array (promoted to float64).
+    ///
+    /// After this call, the VectorInt becomes empty (shape [0]).
+    pub fn into_array(&mut self) -> Array {
+        let data_i64 = match std::mem::replace(
+            &mut self.storage,
+            VectorStorageInt::Inline([0; INLINE_MAX_I64], 0),
+        ) {
+            VectorStorageInt::Heap(arc) => match Arc::try_unwrap(arc) {
+                Ok(vec) => vec,
+                Err(arc) => arc.to_vec(),
+            },
+            VectorStorageInt::Inline(arr, n) => arr[..n].to_vec(),
+        };
+        let data: Vec<f64> = data_i64.into_iter().map(|x| x as f64).collect();
+        let n = data.len();
+        Array::from_flat(data, vec![n])
     }
 }

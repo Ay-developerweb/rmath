@@ -173,6 +173,23 @@ impl VectorInt {
         let list = self.to_list_internal();
         np.call_method1("array", (list, "int64"))
     }
+
+    /// Create a VectorInt directly from a NumPy ndarray without Python iteration.
+    #[staticmethod]
+    pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<i64>>() {
+            if let Ok(slice) = np_arr.as_slice() {
+                return Ok(VectorInt::from_slice(slice));
+            }
+        }
+        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<i32>>() {
+            if let Ok(slice) = np_arr.as_slice() {
+                let i64_vec: Vec<i64> = slice.iter().map(|&x| x as i64).collect();
+                return Ok(VectorInt::new(i64_vec));
+            }
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected a numpy array of int64 or int32"))
+    }
 }
 
 #[pymethods]
