@@ -1,0 +1,53 @@
+//! Shaping and slicing operations (head, tail, slice ranges).
+
+use pyo3::prelude::*;
+
+use crate::vector::core::Vector;
+
+#[pymethods]
+impl Vector {
+    // -----------------------------------------------------------------------
+    // Shaping / slicing
+    // -----------------------------------------------------------------------
+
+    /// First n elements.
+    pub fn head(&self, n: usize) -> Vector {
+        let n = n.min(self.len_internal());
+        Vector::new(self.with_slice(|s| s[..n].to_vec()))
+    }
+
+    /// Last n elements.
+    pub fn tail(&self, n: usize) -> Vector {
+        let len = self.len_internal();
+        let n = n.min(len);
+        Vector::new(self.with_slice(|s| s[len - n..].to_vec()))
+    }
+
+    /// Split into chunks of size `chunk_size`.  Last chunk may be smaller.
+    pub fn chunks(&self, chunk_size: usize) -> PyResult<Vec<Vector>> {
+        if chunk_size == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "chunk_size must be > 0",
+            ));
+        }
+        Ok(self.with_slice(|s| {
+            s.chunks(chunk_size)
+                .map(|c| Vector::new(c.to_vec()))
+                .collect()
+        }))
+    }
+
+    /// Append a single value, returning a new Vector.
+    pub fn append(&self, val: f64) -> Vector {
+        let mut v = self.with_slice(|s| s.to_vec());
+        v.push(val);
+        Vector::new(v)
+    }
+
+    /// Concatenate another Vector, returning a new Vector.
+    pub fn extend(&self, other: &Vector) -> Vector {
+        let mut v = self.with_slice(|s| s.to_vec());
+        other.with_slice(|s| v.extend_from_slice(s));
+        Vector::new(v)
+    }
+}

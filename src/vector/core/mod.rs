@@ -16,7 +16,7 @@ use super::predicates::{fast_filter_bool_mask, fast_filter_f64_mask};
 /// Build a Python list of floats with one preallocated allocation and no
 /// per-element pyo3 object plumbing (preallocated + PyFloat_FromDouble).
 #[inline]
-fn float_list_from<'py>(py: Python<'py>, data: &[f64]) -> PyResult<Bound<'py, PyList>> {
+pub(crate) fn float_list_from<'py>(py: Python<'py>, data: &[f64]) -> PyResult<Bound<'py, PyList>> {
     use pyo3::ffi;
     let n = data.len();
     unsafe {
@@ -52,14 +52,14 @@ fn float_list_from<'py>(py: Python<'py>, data: &[f64]) -> PyResult<Bound<'py, Py
 //                 kernels::PAR_THRESHOLD and ELEM_PAR_THRESHOLD; heavy
 //                 transcendentals bypass this via simd_trig batches.
 // ---------------------------------------------------------------------------
-const INLINE_MAX: usize = 32;
-const PAR_THRESHOLD: usize = 32_768;
+pub(crate) const INLINE_MAX: usize = 32;
+pub(crate) const PAR_THRESHOLD: usize = 32_768;
 // Cheap elementwise arithmetic (~1ns/element): below this count the Rayon
 // wake (measured 10-40us) costs more than the parallel work. Matches
 // kernels::PAR_THRESHOLD / Array elementwise so both backends switch at
 // the same size.
-const ELEM_PAR_THRESHOLD: usize = 32_768;
-const SAFE_ALLOC_LIMIT: usize = 250_000_000; // ~2GB safety limit
+pub(crate) const ELEM_PAR_THRESHOLD: usize = 32_768;
+pub(crate) const SAFE_ALLOC_LIMIT: usize = 250_000_000; // ~2GB safety limit
 
 /// Fast bit-level transformation converting f64 into sortable u64 with total IEEE-754 ordering.
 #[inline(always)]
@@ -76,7 +76,7 @@ pub fn f64_to_sortable_u64(val: f64) -> u64 {
 // independent lanes keep the chain dependency-free, const trip count lets
 // LLVM vectorize the NaN test to compare+movemask.
 #[inline(always)]
-fn fast_min_slice(s: &[f64]) -> f64 {
+pub(crate) fn fast_min_slice(s: &[f64]) -> f64 {
     if s.is_empty() {
         return f64::INFINITY;
     }
@@ -117,7 +117,7 @@ fn fast_min_slice(s: &[f64]) -> f64 {
 }
 
 #[inline(always)]
-fn fast_max_slice(s: &[f64]) -> f64 {
+pub(crate) fn fast_max_slice(s: &[f64]) -> f64 {
     if s.is_empty() {
         return f64::NEG_INFINITY;
     }
@@ -315,7 +315,7 @@ impl Vector {
 
     /// `map_internal` with an explicit parallel threshold. Cheap elementwise
     /// ops pass `ELEM_PAR_THRESHOLD`; transcendentals keep `PAR_THRESHOLD`.
-    fn map_with_threshold<F>(&self, thr: usize, f: F) -> Vector
+    pub(crate) fn map_with_threshold<F>(&self, thr: usize, f: F) -> Vector
     where
         F: Fn(f64) -> f64 + Sync + Send + 'static,
     {
@@ -4281,409 +4281,6 @@ impl Vector {
         Ok(Vector::new(data))
     }
 
-    // -----------------------------------------------------------------------
-    // Sorting and reordering
-    // -----------------------------------------------------------------------
-
-    /// Return a sorted copy of the vector (ascending).
-    #[pyo3(name = "sort")]
-    pub fn sort_py(&self, py: Python<'_>) -> Vector {
-        let this = self.clone();
-        py.allow_threads(move || this.sort_asc())
-    }
-
-    /// Return a sorted copy of the vector (descending).
-    #[pyo3(name = "sort_desc")]
-    pub fn sort_desc_py(&self, py: Python<'_>) -> Vector {
-        let this = self.clone();
-        py.allow_threads(move || this.sort_desc_internal())
-    }
-
-    /// Return argsort indices (ascending order).
-    #[pyo3(name = "argsort")]
-    pub fn argsort_py(&self, py: Python<'_>) -> Vec<usize> {
-        let this = self.clone();
-        py.allow_threads(move || this.argsort())
-    }
-
-    /// Reverse order.
-    pub fn reverse(&self) -> Vector {
-        let mut v = self.with_slice(|s| s.to_vec());
-        v.reverse();
-        Vector::new(v)
-    }
-
-    /// Return unique elements. If sorted=True (default), returns elements in sorted order.
-    #[pyo3(signature = (sorted = true))]
-    pub fn unique(&self, sorted: Option<bool>) -> Vector {
-        let n = self.len_internal();
-        if n <= 1 {
-            return self.clone();
-        }
-        let is_sorted = sorted.unwrap_or(true);
-        if is_sorted {
-            let mut v = self.with_slice(|s| s.to_vec());
-            if n >= PAR_THRESHOLD {
-                v.par_sort_unstable_by_key(|&x| f64_to_sortable_u64(x));
-            } else {
-                v.sort_unstable_by_key(|&x| f64_to_sortable_u64(x));
-            }
-            v.dedup_by(|a, b| a.to_bits() == b.to_bits());
-            Vector::new(v)
-        } else {
-            let mut seen = std::collections::HashSet::new();
-            let data = self.with_slice(|s| {
-                s.iter()
-                    .filter(|&&x| seen.insert(x.to_bits()))
-                    .cloned()
-                    .collect()
-            });
-            Vector::new(data)
-        }
-    }
-
-    /// Binary search insertion indices for `values` in this sorted vector
-    /// (np.searchsorted semantics, side='left').
-    /// Adaptive: per-query binary search for small q, sort+merge for large q.
-    ///
-    /// Examples:
-    ///     >>> Vector([1, 3, 5]).searchsorted([2, 4, 5])
-    ///     [1, 2, 2]
-    pub fn searchsorted(&self, py: Python<'_>, values: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
-        let queries: Vec<f64> = if let Ok(a) = values.extract::<PyRef<Array>>() {
-            let flat = a.to_contiguous();
-            flat.flat_f64().to_vec()
-        } else if let Ok(v) = values.extract::<PyRef<Vector>>() {
-            v.with_slice(|s| s.to_vec())
-        } else if let Ok(v) = values.extract::<Vec<f64>>() {
-            v
-        } else if let Ok(x) = values.extract::<f64>() {
-            vec![x]
-        } else {
-            return Err(pyo3::exceptions::PyTypeError::new_err(
-                "searchsorted expects Array, Vector, list of floats, or scalar",
-            ));
-        };
-        let this = self.clone();
-        Ok(py.allow_threads(move || {
-            this.with_slice(|data| {
-                let n = data.len();
-                let q = queries.len();
-                if q == 0 {
-                    return vec![];
-                }
-                if n == 0 {
-                    return vec![0; q];
-                }
-                // Adaptive: if q * log2(n) < n, binary search wins; otherwise sort+merge
-                let log_n = (64 - n.leading_zeros()) as usize;
-                if q * log_n < n {
-                    queries
-                        .iter()
-                        .map(|&v| {
-                            if v.is_nan() {
-                                n
-                            } else {
-                                data.partition_point(|&x| x < v)
-                            }
-                        })
-                        .collect()
-                } else {
-                    let mut order: Vec<usize> = (0..q).collect();
-                    order.sort_unstable_by_key(|&i| f64_to_sortable_u64(queries[i]));
-                    let mut results = vec![0usize; q];
-                    let mut cursor = 0usize;
-                    for &qi in &order {
-                        let val = queries[qi];
-                        if val.is_nan() {
-                            results[qi] = n;
-                        } else {
-                            while cursor < n && data[cursor] < val {
-                                cursor += 1;
-                            }
-                            results[qi] = cursor;
-                        }
-                    }
-                    results
-                }
-            })
-        }))
-    }
-
-    /// Return the k largest (or smallest) elements and their indices.
-    #[pyo3(signature = (k, largest = true))]
-    pub fn topk(&self, k: usize, largest: Option<bool>) -> PyResult<(Vector, Vec<usize>)> {
-        self.topk_internal(k, largest.unwrap_or(true))
-    }
-
-    // -----------------------------------------------------------------------
-    // Cumulative operations
-    // -----------------------------------------------------------------------
-
-    /// Prefix sum (cumulative sum).
-    ///
-    /// Examples:
-    ///     >>> Vector([1, 2, 3]).cumsum()
-    ///     Vector([1.0, 3.0, 6.0])
-    pub fn cumsum(&self) -> Vector {
-        let data = self.with_slice(|s| {
-            let mut acc = 0.0_f64;
-            s.iter()
-                .map(|&x| {
-                    acc += x;
-                    acc
-                })
-                .collect()
-        });
-        Vector::new(data)
-    }
-
-    /// Prefix product (cumulative product).
-    pub fn cumprod(&self) -> Vector {
-        let data = self.with_slice(|s| {
-            let mut acc = 1.0_f64;
-            s.iter()
-                .map(|&x| {
-                    acc *= x;
-                    acc
-                })
-                .collect()
-        });
-        Vector::new(data)
-    }
-
-    /// Finite differences (first-order): diff[i] = v[i+1] - v[i].
-    /// Result has length n-1.
-    pub fn diff(&self) -> Vector {
-        let data = self.with_slice(|s| {
-            if s.len() < 2 {
-                return vec![];
-            }
-            s.windows(2).map(|w| w[1] - w[0]).collect()
-        });
-        Vector::new(data)
-    }
-
-    // -----------------------------------------------------------------------
-    // Shaping / slicing
-    // -----------------------------------------------------------------------
-
-    /// First n elements.
-    pub fn head(&self, n: usize) -> Vector {
-        let n = n.min(self.len_internal());
-        Vector::new(self.with_slice(|s| s[..n].to_vec()))
-    }
-
-    /// Last n elements.
-    pub fn tail(&self, n: usize) -> Vector {
-        let len = self.len_internal();
-        let n = n.min(len);
-        Vector::new(self.with_slice(|s| s[len - n..].to_vec()))
-    }
-
-    /// Split into chunks of size `chunk_size`.  Last chunk may be smaller.
-    pub fn chunks(&self, chunk_size: usize) -> PyResult<Vec<Vector>> {
-        if chunk_size == 0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "chunk_size must be > 0",
-            ));
-        }
-        Ok(self.with_slice(|s| {
-            s.chunks(chunk_size)
-                .map(|c| Vector::new(c.to_vec()))
-                .collect()
-        }))
-    }
-
-    /// Append a single value, returning a new Vector.
-    pub fn append(&self, val: f64) -> Vector {
-        let mut v = self.with_slice(|s| s.to_vec());
-        v.push(val);
-        Vector::new(v)
-    }
-
-    /// Concatenate another Vector, returning a new Vector.
-    pub fn extend(&self, other: &Vector) -> Vector {
-        let mut v = self.with_slice(|s| s.to_vec());
-        other.with_slice(|s| v.extend_from_slice(s));
-        Vector::new(v)
-    }
 }
 
-#[pymethods]
-impl Vector {
-    // -----------------------------------------------------------------------
-    // Elementwise math (Python-exposed)
-    // -----------------------------------------------------------------------
-
-    /// Element-wise square root.
-    pub fn sqrt(&self) -> Self {
-        self.map_with_threshold(ELEM_PAR_THRESHOLD, move |x| x.sqrt())
-    }
-    /// Element-wise cube root.
-    pub fn cbrt(&self) -> Self {
-        self.map_internal(move |x| x.cbrt())
-    }
-    /// Element-wise sine.
-    pub fn sin(&self) -> Self {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            let mut out: Vec<f64> = Vec::with_capacity(n);
-            unsafe { out.set_len(n); }
-            super::simd_trig::sin_batch(s, &mut out);
-            Vector::new(out)
-        })
-    }
-    /// Element-wise cosine.
-    pub fn cos(&self) -> Self {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            let mut out: Vec<f64> = Vec::with_capacity(n);
-            unsafe { out.set_len(n); }
-            super::simd_trig::cos_batch(s, &mut out);
-            Vector::new(out)
-        })
-    }
-    /// Element-wise tangent.
-    pub fn tan(&self) -> Self {
-        self.map_internal(move |x| x.tan())
-    }
-    /// Element-wise inverse sine (arcsin).
-    pub fn asin(&self) -> Self {
-        self.map_internal(move |x| x.asin())
-    }
-    /// Element-wise inverse cosine (arccos).
-    pub fn acos(&self) -> Self {
-        self.map_internal(move |x| x.acos())
-    }
-    /// Element-wise arctangent.
-    pub fn atan(&self) -> Self {
-        self.map_internal(move |x| x.atan())
-    }
-    /// Element-wise hyperbolic sine.
-    pub fn sinh(&self) -> Self {
-        self.map_internal(move |x| x.sinh())
-    }
-    /// Element-wise hyperbolic cosine.
-    pub fn cosh(&self) -> Self {
-        self.map_internal(move |x| x.cosh())
-    }
-    /// Element-wise hyperbolic tangent.
-    pub fn tanh(&self) -> Self {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            let mut out: Vec<f64> = Vec::with_capacity(n);
-            unsafe { out.set_len(n); }
-            super::simd_trig::tanh_batch(s, &mut out);
-            Vector::new(out)
-        })
-    }
-    /// Element-wise natural exponential: e^x.
-    pub fn exp(&self) -> Self {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            let mut out: Vec<f64> = Vec::with_capacity(n);
-            unsafe { out.set_len(n); }
-            super::simd_trig::exp_batch(s, &mut out);
-            Vector::new(out)
-        })
-    }
-    /// Element-wise base-2 exponential: 2^x.
-    pub fn exp2(&self) -> Self {
-        self.map_internal(move |x| x.exp2())
-    }
-    /// Element-wise e^x - 1 (accurate near x=0).
-    pub fn expm1(&self) -> Self {
-        self.map_internal(move |x| x.exp_m1())
-    }
-    /// Element-wise natural logarithm: ln(x).
-    pub fn log(&self) -> Self {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            let mut out: Vec<f64> = Vec::with_capacity(n);
-            unsafe { out.set_len(n); }
-            super::simd_trig::log_batch(s, &mut out);
-            Vector::new(out)
-        })
-    }
-    /// Element-wise base-2 logarithm.
-    pub fn log2(&self) -> Self {
-        self.map_internal(move |x| x.log2())
-    }
-    /// Element-wise base-10 logarithm.
-    pub fn log10(&self) -> Self {
-        self.map_internal(move |x| x.log10())
-    }
-    /// Element-wise ln(1 + x) (accurate near x=0).
-    pub fn log1p(&self) -> Self {
-        self.map_internal(move |x| x.ln_1p())
-    }
-    /// Element-wise absolute value.
-    pub fn abs(&self) -> Self {
-        self.map_internal(move |x| x.abs())
-    }
-    /// Element-wise ceiling (round toward +inf).
-    pub fn ceil(&self) -> Self {
-        self.map_internal(move |x| x.ceil())
-    }
-    /// Element-wise floor (round toward -inf).
-    pub fn floor(&self) -> Self {
-        self.map_internal(move |x| x.floor())
-    }
-    /// Element-wise rounding to nearest integer.
-    pub fn round(&self) -> Self {
-        self.map_internal(move |x| x.round())
-    }
-    /// Element-wise truncation toward zero.
-    pub fn trunc(&self) -> Self {
-        self.map_internal(move |x| x.trunc())
-    }
-    /// Element-wise fractional part: x - floor(x).
-    pub fn fract(&self) -> Self {
-        self.map_internal(move |x| x.fract())
-    }
-    /// Element-wise signum: -1, 0, or +1.
-    pub fn signum(&self) -> Self {
-        self.map_internal(move |x| if x == 0.0 { 0.0 } else { x.signum() })
-    }
-    /// Element-wise reciprocal: 1/x.
-    pub fn recip(&self) -> Self {
-        self.map_internal(move |x| x.recip())
-    }
-
-    /// Apply the sigmoid function: 1 / (1 + e^-x).
-    pub fn sigmoid(&self) -> Self {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            let mut out: Vec<f64> = Vec::with_capacity(n);
-            unsafe { out.set_len(n); }
-            super::simd_trig::sigmoid_batch(s, &mut out);
-            Vector::new(out)
-        })
-    }
-    /// Clamp each element to [lo, hi].
-    pub fn clip(&self, lo: f64, hi: f64) -> Self {
-        self.map_internal(move |x| x.clamp(lo, hi))
-    }
-    /// Element-wise power with a scalar exponent.
-    pub fn pow_scalar(&self, exp: f64) -> Self {
-        self.map_internal(move |x| x.powf(exp))
-    }
-    /// Clamp each element to [lo, hi] (alias for `clip`).
-    pub fn clamp(&self, lo: f64, hi: f64) -> Self {
-        self.clip(lo, hi)
-    }
-    /// Element-wise hypotenuse: sqrt(self² + y²).
-    pub fn hypot_scalar(&self, y: f64) -> Self {
-        self.map_internal(move |x| x.hypot(y))
-    }
-    /// Element-wise two-argument arctangent: atan2(self, x).
-    pub fn atan2_scalar(&self, x: f64) -> Self {
-        self.map_internal(move |y| y.atan2(x))
-    }
-    /// Element-wise linear interpolation between `self` and `other`.
-    pub fn lerp_scalar(&self, other: f64, t: f64) -> Self {
-        self.map_internal(move |x| x + t * (other - x))
-    }
-}
 

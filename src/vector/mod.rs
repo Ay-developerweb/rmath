@@ -1,8 +1,12 @@
 pub mod core;
 pub mod ops;
 pub mod complex;
+pub mod conversion;
+pub mod indexing;
 pub mod kernels;
+pub mod numeric;
 pub mod predicates;
+pub mod sorting;
 pub mod vector32;
 pub mod vector_int;
 pub mod simd_trig;
