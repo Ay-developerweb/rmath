@@ -2,7 +2,7 @@
 
 use pyo3::prelude::*;
 
-use crate::vector::core::{Vector, Vector32};
+use crate::vector::core::{Vector, Vector32, VectorInt};
 
 #[pymethods]
 impl Vector {
@@ -85,5 +85,24 @@ impl Vector32 {
         let mut v = self.to_list();
         other.with_slice(|s| v.extend_from_slice(s));
         Vector32::new(v)
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    // ── Head / Tail ─────────────────────────────────────────────────────────
+
+    pub fn head(&self, n: usize) -> VectorInt {
+        self.with_slice(|s| {
+            let end = n.min(s.len());
+            VectorInt::from_slice(&s[..end])
+        })
+    }
+
+    pub fn tail(&self, n: usize) -> VectorInt {
+        self.with_slice(|s| {
+            let start = s.len().saturating_sub(n);
+            VectorInt::from_slice(&s[start..])
+        })
     }
 }

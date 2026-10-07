@@ -5,7 +5,7 @@ use pyo3::types::PySlice;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use crate::vector::core::{Vector, Vector32};
+use crate::vector::core::{Vector, Vector32, VectorInt};
 use crate::vector::core::{ELEM_PAR_THRESHOLD, SAFE_ALLOC_LIMIT, VectorStorage};
 
 #[pymethods]
@@ -265,4 +265,84 @@ impl Vector32 {
     pub fn __len__(&self) -> usize {
         self.len_internal()
     }
+}
+
+#[pymethods]
+impl VectorInt {
+    // ── Contains ────────────────────────────────────────────────────────────
+
+    pub fn __contains__(&self, val: i64) -> bool {
+        self.with_slice(|s| s.contains(&val))
+    }
+
+    // ── Setitem ─────────────────────────────────────────────────────────────
+
+    pub fn __setitem__(&mut self, key: &Bound<'_, PyAny>, val: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(idx) = key.extract::<isize>() {
+            let len = self.len_internal() as isize;
+            let actual = if idx < 0 { len + idx } else { idx };
+            if actual < 0 || actual >= len {
+                return Err(pyo3::exceptions::PyIndexError::new_err("Index out of range"));
+            }
+            let ival = if let Ok(i) = val.extract::<i64>() {
+                i
+            } else if let Ok(f) = val.extract::<f64>() {
+                f as i64
+            } else {
+                return Err(pyo3::exceptions::PyTypeError::new_err("Expected int or float"));
+            };
+            self.with_mut_slice(|s| { s[actual as usize] = ival; });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Index must be int"))
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    // ── Item Access ─────────────────────────────────────────────────────────
+
+    pub fn __getitem__(&self, key: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(idx) = key.extract::<isize>() {
+                let len = self.len_internal() as isize;
+                let actual = if idx < 0 { len + idx } else { idx };
+                if actual < 0 || actual >= len {
+                    return Err(pyo3::exceptions::PyIndexError::new_err("Index out of range"));
+                }
+                return Ok(self.with_slice(|s| s[actual as usize].into_py(py)));
+            }
+            if let Ok(slice) = key.downcast::<pyo3::types::PySlice>() {
+                let len = self.len_internal();
+                let indices = slice.indices(len as isize)?;
+                let start = indices.start.max(0) as usize;
+                let stop = (indices.stop.max(0) as usize).min(len);
+                let step = indices.step as usize;
+                if step == 0 {
+                    return Err(pyo3::exceptions::PyValueError::new_err("Slice step cannot be zero"));
+                }
+                return self.with_slice(|s| {
+                    let out: Vec<i64> = (start..stop).step_by(step).map(|i| s[i]).collect();
+                    Ok(VectorInt::new(out).into_py(py))
+                });
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Index must be int or slice"))
+        })
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    // ── Sequence Protocol ───────────────────────────────────────────────────
+
+    pub fn __len__(&self) -> usize { self.len_internal() }
+
+    pub fn __repr__(&self) -> String {
+        self.with_slice(|s| {
+            let strs: Vec<String> = s.iter().map(|x| x.to_string()).collect();
+            format!("VectorInt([{}], dtype=int64)", strs.join(", "))
+        })
+    }
+
+    pub fn __str__(&self) -> String { self.__repr__() }
 }

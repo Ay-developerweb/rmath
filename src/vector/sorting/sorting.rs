@@ -4,7 +4,7 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 
 use crate::array::Array;
-use crate::vector::core::{Vector, Vector32};
+use crate::vector::core::{Vector, Vector32, VectorInt};
 use crate::vector::core::{PAR_THRESHOLD, f64_to_sortable_u64, f32_to_sortable_u32};
 use crate::vector::core::vector32::PAR_THRESHOLD_F32;
 
@@ -242,3 +242,66 @@ impl Vector32 {
     // Sorting, Dedup & Reordering
     // -----------------------------------------------------------------------
 
+
+#[pymethods]
+impl VectorInt {
+    // ── Unique / TopK ───────────────────────────────────────────────────────
+
+    pub fn unique(&self) -> VectorInt {
+        self.with_slice(|s| {
+            let mut sorted = s.to_vec();
+            sorted.sort_unstable();
+            sorted.dedup();
+            VectorInt::new(sorted)
+        })
+    }
+
+    pub fn topk(&self, k: usize) -> PyResult<(VectorInt, Vec<usize>)> {
+        if k > self.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err("k exceeds vector length"));
+        }
+        self.with_slice(|s| {
+            let mut idx: Vec<usize> = (0..s.len()).collect();
+            idx.sort_unstable_by(|&a, &b| s[b].cmp(&s[a]));
+            let top_indices = idx[..k].to_vec();
+            let top_values: Vec<i64> = top_indices.iter().map(|&i| s[i]).collect();
+            Ok((VectorInt::new(top_values), top_indices))
+        })
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    // ── Sorting ─────────────────────────────────────────────────────────────
+
+    pub fn sort(&self) -> VectorInt {
+        self.with_slice(|s| {
+            let mut out = s.to_vec();
+            out.sort_unstable();
+            VectorInt::new(out)
+        })
+    }
+
+    pub fn sort_desc(&self) -> VectorInt {
+        self.with_slice(|s| {
+            let mut out = s.to_vec();
+            out.sort_unstable_by(|a, b| b.cmp(a));
+            VectorInt::new(out)
+        })
+    }
+
+    pub fn argsort(&self) -> Vec<usize> {
+        self.with_slice(|s| {
+            let mut idx: Vec<usize> = (0..s.len()).collect();
+            idx.sort_unstable_by(|&a, &b| s[a].cmp(&s[b]));
+            idx
+        })
+    }
+
+    pub fn reverse(&self) -> VectorInt {
+        self.with_slice(|s| {
+            let out: Vec<i64> = s.iter().rev().cloned().collect();
+            VectorInt::new(out)
+        })
+    }
+}

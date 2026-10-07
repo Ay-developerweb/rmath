@@ -3,7 +3,7 @@
 use numpy::{PyArray1, PyReadonlyArrayDyn};
 use pyo3::prelude::*;
 
-use crate::vector::core::{Vector, Vector32};
+use crate::vector::core::{Vector, Vector32, VectorInt};
 
 #[pymethods]
 impl Vector {
@@ -140,5 +140,54 @@ impl Vector32 {
             }
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Expected a numpy array of float32 or float64"))
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    // ── NumPy Interop ───────────────────────────────────────────────────────
+
+    #[pyo3(signature = (dtype=None, copy=None))]
+    pub fn __array__<'py>(
+        &self,
+        py: Python<'py>,
+        dtype: Option<Bound<'py, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let np = py.import("numpy")?;
+        let list = self.to_list_internal();
+        let arr = np.call_method1("array", (list,))?;
+        if let Some(dt) = dtype {
+            let kwargs = pyo3::types::PyDict::new(py);
+            kwargs.set_item("dtype", dt)?;
+            if let Some(c) = copy {
+                kwargs.set_item("copy", c)?;
+            }
+            return arr.call_method("__array__", (), Some(&kwargs));
+        }
+        Ok(arr)
+    }
+
+    pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let np = py.import("numpy")?;
+        let list = self.to_list_internal();
+        np.call_method1("array", (list, "int64"))
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            match dtype.to_lowercase().as_str() {
+                "int64" | "i64" | "int" => Ok(self.clone().into_py(py)),
+                "float64" | "f64" | "float" | "double" => Ok(self.to_f64().into_py(py)),
+                "float32" | "f32" | "single" => Ok(self.to_f32().into_py(py)),
+                _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Unsupported dtype: '{}'. Choose 'int64', 'float64', or 'float32'",
+                    dtype
+                ))),
+            }
+        })
     }
 }

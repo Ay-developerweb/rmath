@@ -5,7 +5,7 @@ use pyo3::types::PyList;
 use std::sync::Arc;
 
 use crate::array::Array;
-use crate::vector::core::{Vector, Vector32};
+use crate::vector::core::{Vector, Vector32, VectorInt};
 use crate::vector::core::float_list_from;
 use crate::vector::core::{INLINE_MAX, SAFE_ALLOC_LIMIT, VectorStorage, VectorStorage32};
 use crate::vector::core::vector32::INLINE_MAX_F32;
@@ -277,5 +277,56 @@ impl Vector32 {
 
     pub fn to_f32(&self) -> Vector32 {
         self.clone()
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    // ── Functional ──────────────────────────────────────────────────────────
+
+    pub fn map(&self, f: &Bound<'_, PyAny>) -> PyResult<VectorInt> {
+        self.with_slice(|s| {
+            let out: Vec<i64> = s.iter()
+                .map(|&x| f.call1((x,))?.extract::<i64>())
+                .collect::<PyResult<Vec<i64>>>()?;
+            Ok(VectorInt::new(out))
+        })
+    }
+
+    pub fn zip_map(&self, other: &VectorInt, f: &Bound<'_, PyAny>) -> PyResult<VectorInt> {
+        self.with_slice(|a| {
+            other.with_slice(|b| {
+                let out: Vec<i64> = a.iter().zip(b.iter())
+                    .map(|(&x, &y)| f.call1((x, y))?.extract::<i64>())
+                    .collect::<PyResult<Vec<i64>>>()?;
+                Ok(VectorInt::new(out))
+            })
+        })
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    pub fn to_list(&self) -> Vec<i64> { self.to_list_internal() }
+
+    pub fn tolist(&self) -> Vec<i64> { self.to_list_internal() }
+}
+
+#[pymethods]
+impl VectorInt {
+    // ── Conversion ──────────────────────────────────────────────────────────
+
+    pub fn to_f64(&self) -> Vector {
+        self.with_slice(|s| {
+            let f64_vec: Vec<f64> = s.iter().map(|&x| x as f64).collect();
+            Vector::new(f64_vec)
+        })
+    }
+
+    pub fn to_f32(&self) -> Vector32 {
+        self.with_slice(|s| {
+            let f32_vec: Vec<f32> = s.iter().map(|&x| x as f32).collect();
+            Vector32::new(f32_vec)
+        })
     }
 }
