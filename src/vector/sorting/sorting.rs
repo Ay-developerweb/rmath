@@ -305,3 +305,25 @@ impl VectorInt {
         })
     }
 }
+
+#[pyfunction]
+#[pyo3(signature = (v, sorted = true))]
+pub fn unique(v: &Vector, sorted: Option<bool>) -> Vector {
+    v.unique(sorted)
+}
+
+#[pyfunction]
+#[pyo3(signature = (v, k, largest = true))]
+pub fn topk(v: &Vector, k: usize, largest: Option<bool>) -> PyResult<(Vector, Vec<usize>)> {
+    v.topk(k, largest)
+}
+
+#[pyfunction]
+pub fn sort(v: &Vector) -> Vector {
+    v.sort_asc()
+}
+
+#[pyfunction]
+pub fn argsort(v: &Vector) -> Vec<usize> {
+    v.argsort()
+}

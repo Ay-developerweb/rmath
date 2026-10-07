@@ -1832,3 +1832,65 @@ impl VectorInt {
 impl VectorInt {
     pub fn copy(&self) -> VectorInt { self.clone() }
 }
+
+// ---------------------------------------------------------------------------
+// Free-function arithmetic
+// ---------------------------------------------------------------------------
+
+/// Add a scalar to every element.
+#[pyfunction]
+pub fn add_scalar(v: &Vector, s: f64) -> Vector {
+    v.map_internal(move |x| x + s)
+}
+/// Subtract a scalar from every element.
+#[pyfunction]
+pub fn sub_scalar(v: &Vector, s: f64) -> Vector {
+    v.map_internal(move |x| x - s)
+}
+/// Multiply every element by a scalar.
+#[pyfunction]
+pub fn mul_scalar(v: &Vector, s: f64) -> Vector {
+    v.map_internal(move |x| x * s)
+}
+/// Divide every element by a scalar. Raises `ZeroDivisionError` on zero.
+#[pyfunction]
+pub fn div_scalar(v: &Vector, s: f64) -> PyResult<Vector> {
+    if s == 0.0 {
+        return Err(pyo3::exceptions::PyZeroDivisionError::new_err(
+            "division by zero",
+        ));
+    }
+    Ok(v.map_internal(move |x| x / s))
+}
+/// Element-wise power with a scalar exponent.
+#[pyfunction]
+pub fn pow_scalar(v: &Vector, e: f64) -> Vector {
+    v.pow_scalar(e)
+}
+/// Clamp each element to [lo, hi].
+#[pyfunction]
+pub fn clamp(v: &Vector, lo: f64, hi: f64) -> Vector {
+    v.clamp(lo, hi)
+}
+
+/// Element-wise addition of two vectors.
+#[pyfunction]
+pub fn add_vec(v1: &Vector, v2: &Vector) -> PyResult<Vector> {
+    v1.zip_map_internal(v2, move |a, b| a + b)
+}
+/// Element-wise subtraction of two vectors.
+#[pyfunction]
+pub fn sub_vec(v1: &Vector, v2: &Vector) -> PyResult<Vector> {
+    v1.zip_map_internal(v2, move |a, b| a - b)
+}
+/// Element-wise multiplication of two vectors.
+#[pyfunction]
+pub fn mul_vec(v1: &Vector, v2: &Vector) -> PyResult<Vector> {
+    v1.zip_map_internal(v2, move |a, b| a * b)
+}
+/// Element-wise division of two vectors.
+#[pyfunction]
+pub fn div_vec(v1: &Vector, v2: &Vector) -> PyResult<Vector> {
+    // Documents IEEE behaviour: 0-divisors yield INFINITY, not an error.
+    v1.zip_map_internal(v2, move |a, b| a / b)
+}

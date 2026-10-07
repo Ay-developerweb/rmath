@@ -191,3 +191,9 @@ impl VectorInt {
         })
     }
 }
+
+/// Create a Vector directly from a NumPy ndarray without Python iteration.
+#[pyfunction]
+pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    Vector::from_numpy(arr)
+}

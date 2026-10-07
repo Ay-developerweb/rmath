@@ -10,6 +10,11 @@ use std::sync::Arc;
 use crate::array::Array;
 use super::storage::VectorStorage;
 use super::{INLINE_MAX, PAR_THRESHOLD, SAFE_ALLOC_LIMIT};
+use ::rand::prelude::*;
+use ::rand::rngs::StdRng;
+use ::rand::SeedableRng;
+use ::rand_distr::{Distribution, StandardNormal};
+use super::vector_int::VectorInt;
 
 /// A high-performance, parallelized 1D numeric container.
 ///
@@ -274,7 +279,7 @@ impl Vector {
     ///     5
     #[staticmethod]
     pub fn random(n: usize) -> Self {
-        crate::vector::ops::vector_rand(n)
+        vector_rand(n)
     }
 
     /// Create a Vector of `n` standard-normal (Z ~ N(0,1)) samples.
@@ -285,7 +290,7 @@ impl Vector {
     ///     5
     #[staticmethod]
     pub fn randn(n: usize) -> Self {
-        crate::vector::ops::vector_randn(n)
+        vector_randn(n)
     }
 
     /// Create a reproducible uniform-random Vector using a fixed seed.
@@ -296,7 +301,7 @@ impl Vector {
     ///     Vector([0.52655741, 0.54272521, 0.6364651], dtype=float64)
     #[staticmethod]
     pub fn rand_seeded(n: usize, seed: u64) -> Self {
-        crate::vector::ops::vector_rand_seeded(n, seed)
+        vector_rand_seeded(n, seed)
     }
 
     /// Create a Vector with a range of values.
@@ -413,4 +418,211 @@ impl Vector {
         (n / 2.0) * (start + last)
     }
 
+}
+
+/// Create a Vector with `num` evenly spaced values from `start` to `stop`.
+///
+/// If `num` is 1, returns `[start]`. If `num` is 0, returns an empty vector.
+///
+/// Examples:
+///     >>> from rmath.vector import linspace
+///     >>> linspace(0, 1, 5)
+///     Vector([0.0, 0.25, 0.5, 0.75, 1.0])
+#[pyfunction]
+pub fn linspace(start: f64, stop: f64, num: usize) -> Vector {
+    Vector::linspace(start, stop, num)
+}
+
+/// Create a new Vector of length `n` filled with zeros.
+///
+/// Optimized for zero-allocation when `n <= 32`.
+/// If dtype="int64", returns a VectorInt instead.
+#[pyfunction]
+#[pyo3(signature = (n, dtype = None))]
+pub fn zeros(n: usize, dtype: Option<&str>) -> PyObject {
+    Python::with_gil(|py| {
+        match dtype {
+            Some("int64") | Some("int") | Some("i64") => VectorInt::zeros_internal(n).into_py(py),
+            _ => Vector::zeros_internal(n).into_py(py),
+        }
+    })
+}
+
+/// Create a new Vector of length `n` filled with ones.
+///
+/// Optimized for zero-allocation when `n <= 32`.
+/// If dtype="int64", returns a VectorInt instead.
+#[pyfunction]
+#[pyo3(signature = (n, dtype = None))]
+pub fn ones(n: usize, dtype: Option<&str>) -> PyObject {
+    Python::with_gil(|py| {
+        match dtype {
+            Some("int64") | Some("int") | Some("i64") => VectorInt::ones_internal(n).into_py(py),
+            _ => Vector::ones_internal(n).into_py(py),
+        }
+    })
+}
+
+/// Create a new Vector of length `n` filled with a specific value.
+///
+/// Optimized for zero-allocation when `n <= 32`.
+/// If val is an integer, returns VectorInt; if float, returns Vector.
+#[pyfunction]
+#[pyo3(signature = (n, val))]
+pub fn full(n: usize, val: &Bound<'_, PyAny>) -> PyObject {
+    Python::with_gil(|py| {
+        if let Ok(i) = val.extract::<i64>() {
+            VectorInt::full_internal(n, i).into_py(py)
+        } else if let Ok(f) = val.extract::<f64>() {
+            Vector::full_internal(n, f).into_py(py)
+        } else {
+            Vector::full_internal(n, 0.0).into_py(py)
+        }
+    })
+}
+
+#[pyfunction]
+#[pyo3(signature = (start_or_stop, stop = None, step = 1.0))]
+pub fn sum_range(start_or_stop: f64, stop: Option<f64>, step: f64) -> f64 {
+    Vector::sum_range(start_or_stop, stop, step)
+}
+
+// ---------------------------------------------------------------------------
+// Constructors
+// ---------------------------------------------------------------------------
+
+/// Create a Vector with a range of values.
+///
+/// Usage: `arange(stop)` or `arange(start, stop, step)`.
+///
+/// Examples:
+///     >>> from rmath.vector import arange
+///     >>> arange(1, 5)
+///     Vector([1.0, 2.0, 3.0, 4.0])
+#[pyfunction]
+#[pyo3(signature = (start, stop = None, step = None))]
+pub fn arange(
+    start: &Bound<'_, PyAny>,
+    stop: Option<&Bound<'_, PyAny>>,
+    step: Option<&Bound<'_, PyAny>>,
+) -> PyResult<PyObject> {
+    vector_range(start, stop, step)
+}
+
+#[pyfunction(name = "range")]
+#[pyo3(signature = (start, stop = None, step = None))]
+pub fn vector_range(
+    start: &Bound<'_, PyAny>,
+    stop: Option<&Bound<'_, PyAny>>,
+    step: Option<&Bound<'_, PyAny>>,
+) -> PyResult<PyObject> {
+    Python::with_gil(|py| {
+        // Detect if all arguments are integers
+        let all_int = start.extract::<i64>().is_ok()
+            && stop.as_ref().map_or(true, |s| s.extract::<i64>().is_ok())
+            && step.as_ref().map_or(true, |s| s.extract::<i64>().is_ok());
+
+        if all_int {
+            let s = start.extract::<i64>()?;
+            let e = match &stop {
+                Some(x) => x.extract::<i64>()?,
+                None => 0,
+            };
+            let st = match &step {
+                Some(x) => x.extract::<i64>()?,
+                None => 1,
+            };
+            if st == 0 {
+                return Err(pyo3::exceptions::PyValueError::new_err("step cannot be zero"));
+            }
+            let (start_val, stop_val) = if stop.is_some() { (s, e) } else { (0, s) };
+            let mut out = Vec::new();
+            let mut cur = start_val;
+            if st > 0 {
+                while cur < stop_val { out.push(cur); cur += st; }
+            } else {
+                while cur > stop_val { out.push(cur); cur += st; }
+            }
+            Ok(VectorInt::new(out).into_py(py))
+        } else {
+            let s = start.extract::<f64>()?;
+            let e = match &stop {
+                Some(x) => x.extract::<f64>()?,
+                None => 0.0,
+            };
+            let st = match &step {
+                Some(x) => x.extract::<f64>()?,
+                None => 1.0,
+            };
+            if st == 0.0 {
+                return Err(pyo3::exceptions::PyValueError::new_err("step cannot be zero"));
+            }
+            let (start_val, stop_val) = if stop.is_some() { (s, e) } else { (0.0, s) };
+            Ok(Vector::arange(start_val, Some(stop_val), st).into_py(py))
+        }
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Random constructors
+// ---------------------------------------------------------------------------
+
+/// Uniform random vector in [0, 1).
+///
+/// Examples:
+///     >>> from rmath.vector import rand
+///     >>> v = rand(100)
+#[pyfunction(name = "rand")]
+pub fn vector_rand(n: usize) -> Vector {
+    let data: Vec<f64> = if n >= 8192 {
+        (0..n)
+            .into_par_iter()
+            .map_init(|| ::rand::thread_rng(), |rng, _| rng.r#gen::<f64>())
+            .collect()
+    } else {
+        let mut rng = ::rand::thread_rng();
+        (0..n).map(|_| rng.r#gen::<f64>()).collect()
+    };
+    Vector::new(data)
+}
+
+/// Standard-normal random vector (mean=0, std=1).
+///
+/// Examples:
+///     >>> from rmath.vector import randn
+///     >>> v = randn(100)
+#[pyfunction(name = "randn")]
+pub fn vector_randn(n: usize) -> Vector {
+    let data: Vec<f64> = if n >= 8192 {
+        (0..n)
+            .into_par_iter()
+            .map_init(|| ::rand::thread_rng(), |rng, _| rng.sample(StandardNormal))
+            .collect()
+    } else {
+        let mut rng = ::rand::thread_rng();
+        let dist = StandardNormal;
+        (0..n).map(|_| dist.sample(&mut rng)).collect()
+    };
+    Vector::new(data)
+}
+
+/// Seeded uniform random vector — reproducible.
+/// Uses StdRng (ChaCha-based, available in rand 0.8 without extra features).
+#[pyfunction]
+pub fn rand_seeded(n: usize, seed: u64) -> Vector {
+    vector_rand_seeded(n, seed)
+}
+
+/// Seeded standard-normal random vector — reproducible.
+#[pyfunction]
+pub fn randn_seeded(n: usize, seed: u64) -> Vector {
+    let mut rng = StdRng::seed_from_u64(seed);
+    let dist = StandardNormal;
+    Vector::new((0..n).map(|_| dist.sample(&mut rng)).collect())
+}
+
+/// Internal — callable from core.rs without PyO3 overhead.
+pub fn vector_rand_seeded(n: usize, seed: u64) -> Vector {
+    let mut rng = StdRng::seed_from_u64(seed);
+    Vector::new((0..n).map(|_| rng.r#gen::<f64>()).collect())
 }

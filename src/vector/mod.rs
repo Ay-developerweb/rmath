@@ -1,5 +1,4 @@
 pub mod core;
-pub mod ops;
 pub mod complex;
 pub mod conversion;
 pub mod indexing;
@@ -10,7 +9,6 @@ pub mod sorting;
 pub mod simd_trig;
 
 pub use core::{Vector, Vector32, VectorInt, VectorIntIter, VectorIter};
-// pub(crate) use ops::{vector_rand, vector_randn, vector_rand_seeded};
 
 use pyo3::prelude::*;
 
@@ -70,91 +68,91 @@ Usage:
     m.add_class::<complex::ComplexVector>()?;
 
     // --- Constructors ---
-    m.add_function(wrap_pyfunction!(ops::zeros, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::ones, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::full, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::arange, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::vector_range, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::linspace, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::sum_range, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::vector_rand, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::vector_randn, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::rand_seeded, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::randn_seeded, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::from_numpy, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::zeros, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::ones, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::full, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::arange, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::vector_range, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::linspace, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::sum_range, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::vector_rand, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::vector_randn, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::rand_seeded, m)?)?;
+    m.add_function(wrap_pyfunction!(core::vector::randn_seeded, m)?)?;
+    m.add_function(wrap_pyfunction!(conversion::numpy::from_numpy, m)?)?;
 
     // --- Math ---
-    m.add_function(wrap_pyfunction!(ops::sin, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::cos, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::tan, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::asin, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::acos, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::atan, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::sinh, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::cosh, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::tanh, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::exp, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::exp2, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::expm1, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::log, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::log2, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::log10, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::log1p, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::sqrt, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::cbrt, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::abs, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::ceil, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::floor, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::round, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::trunc, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::fract, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::signum, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::recip, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::dot, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::sin, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::cos, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::tan, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::asin, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::acos, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::atan, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::sinh, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::cosh, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::tanh, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::exp, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::exp2, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::expm1, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::log, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::log2, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::log10, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::log1p, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::sqrt, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::cbrt, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::abs, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::ceil, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::floor, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::round, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::trunc, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::fract, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::signum, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::math::recip, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::dot, m)?)?;
 
     // --- Reducers ---
-    m.add_function(wrap_pyfunction!(ops::vsum, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::prod, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::mean, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::variance, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::pop_variance, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::std_dev, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::pop_std_dev, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::median, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::percentile, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::vmin, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::vmax, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::argmin, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::argmax, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::norm, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::norm_l1, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::norm_inf, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::norm_lp, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::vsum, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::prod, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::mean, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::variance, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::pop_variance, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::std_dev, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::pop_std_dev, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::median, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::percentile, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::vmin, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::vmax, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::argmin, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::argmax, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::norm, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::norm_l1, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::norm_inf, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::reductions::norm_lp, m)?)?;
 
     // --- Arithmetic ---
-    m.add_function(wrap_pyfunction!(ops::add_scalar, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::sub_scalar, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::mul_scalar, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::div_scalar, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::pow_scalar, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::clamp, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::add_vec, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::sub_vec, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::mul_vec, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::div_vec, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::add_scalar, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::sub_scalar, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::mul_scalar, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::div_scalar, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::pow_scalar, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::clamp, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::add_vec, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::sub_vec, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::mul_vec, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::arithmetic::div_vec, m)?)?;
 
     // --- Predicates ---
-    m.add_function(wrap_pyfunction!(ops::isnan, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::isfinite, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::isinf, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::is_integer, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::is_prime, m)?)?;
+    m.add_function(wrap_pyfunction!(predicates::isnan, m)?)?;
+    m.add_function(wrap_pyfunction!(predicates::isfinite, m)?)?;
+    m.add_function(wrap_pyfunction!(predicates::isinf, m)?)?;
+    m.add_function(wrap_pyfunction!(predicates::is_integer, m)?)?;
+    m.add_function(wrap_pyfunction!(predicates::is_prime, m)?)?;
 
     // --- Sorting and Selection ---
-    m.add_function(wrap_pyfunction!(ops::sort, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::argsort, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::unique, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::topk, m)?)?;
+    m.add_function(wrap_pyfunction!(sorting::sorting::sort, m)?)?;
+    m.add_function(wrap_pyfunction!(sorting::sorting::argsort, m)?)?;
+    m.add_function(wrap_pyfunction!(sorting::sorting::unique, m)?)?;
+    m.add_function(wrap_pyfunction!(sorting::sorting::topk, m)?)?;
 
     Ok(())
 }

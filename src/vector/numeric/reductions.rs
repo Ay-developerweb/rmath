@@ -1337,3 +1337,120 @@ impl VectorInt {
         })
     }
 }
+
+// ---------------------------------------------------------------------------
+// Free-function reducers
+// ---------------------------------------------------------------------------
+
+/// Calculate the sum of all elements in the vector.
+///
+/// Uses Kahan compensation for high precision and releases the GIL.
+#[pyfunction]
+pub fn vsum(v: &Vector) -> f64 {
+    v.sum()
+}
+/// Product of all elements. Returns `1.0` for an empty vector.
+#[pyfunction]
+pub fn prod(v: &Vector) -> f64 {
+    v.prod()
+}
+
+/// Calculate the arithmetic mean of a vector or sequence.
+#[pyfunction]
+pub fn mean(v: &Vector) -> PyResult<f64> {
+    let m = v.mean();
+    if m.is_nan() {
+        Err(pyo3::exceptions::PyValueError::new_err(
+            "mean of empty vector",
+        ))
+    } else {
+        Ok(m)
+    }
+}
+
+#[pyfunction]
+pub fn variance(v: &Vector) -> f64 {
+    v.variance()
+}
+#[pyfunction]
+pub fn pop_variance(v: &Vector) -> f64 {
+    v.pop_variance()
+}
+#[pyfunction]
+pub fn std_dev(v: &Vector) -> f64 {
+    v.std_dev()
+}
+#[pyfunction]
+pub fn pop_std_dev(v: &Vector) -> f64 {
+    v.pop_std_dev()
+}
+#[pyfunction]
+pub fn median(v: &Vector) -> f64 {
+    v.median()
+}
+#[pyfunction]
+pub fn percentile(v: &Vector, q: f64) -> PyResult<f64> {
+    v.percentile_internal(q)
+}
+
+#[pyfunction]
+pub fn vmin(v: &Vector) -> PyResult<f64> {
+    let m = v.min();
+    if m.is_nan() {
+        Err(pyo3::exceptions::PyValueError::new_err(
+            "min of empty vector",
+        ))
+    } else {
+        Ok(m)
+    }
+}
+
+#[pyfunction]
+pub fn vmax(v: &Vector) -> PyResult<f64> {
+    let m = v.max();
+    if m.is_nan() {
+        Err(pyo3::exceptions::PyValueError::new_err(
+            "max of empty vector",
+        ))
+    } else {
+        Ok(m)
+    }
+}
+
+#[pyfunction]
+pub fn argmin(v: &Vector) -> isize {
+    v.argmin()
+}
+#[pyfunction]
+pub fn argmax(v: &Vector) -> isize {
+    v.argmax()
+}
+/// Calculate the Euclidean (L2) norm: sqrt(sum(x²)).
+///
+/// Optimized with manual loop unrolling and parallelization.
+#[pyfunction]
+pub fn norm(v: &Vector) -> f64 {
+    v.norm()
+}
+#[pyfunction]
+pub fn norm_l1(v: &Vector) -> f64 {
+    v.norm_l1()
+}
+#[pyfunction]
+pub fn norm_inf(v: &Vector) -> f64 {
+    v.norm_inf()
+}
+#[pyfunction]
+pub fn norm_lp(v: &Vector, p: f64) -> PyResult<f64> {
+    if p <= 0.0 {
+        return Err(pyo3::exceptions::PyValueError::new_err("p must be > 0"));
+    }
+    Ok(v.norm_lp(p))
+}
+/// Calculate the dot product between two vectors.
+///
+/// Multi-threaded execution on Rayon thread pool for large vectors.
+#[pyfunction]
+pub fn dot(v1: &Vector, v2: &Vector) -> PyResult<f64> {
+    v1.dot(v2)
+}

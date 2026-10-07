@@ -424,19 +424,19 @@ impl Vector32 {
 
     #[staticmethod]
     pub fn random(n: usize) -> Self {
-        let v64 = crate::vector::ops::vector_rand(n);
+        let v64 = super::vector::vector_rand(n);
         v64.to_f32()
     }
 
     #[staticmethod]
     pub fn randn(n: usize) -> Self {
-        let v64 = crate::vector::ops::vector_randn(n);
+        let v64 = super::vector::vector_randn(n);
         v64.to_f32()
     }
 
     #[staticmethod]
     pub fn rand_seeded(n: usize, seed: u64) -> Self {
-        let v64 = crate::vector::ops::vector_rand_seeded(n, seed);
+        let v64 = super::vector::vector_rand_seeded(n, seed);
         v64.to_f32()
     }
 

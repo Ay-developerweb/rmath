@@ -259,3 +259,29 @@ impl VectorInt {
         self.with_slice(|s| s.iter().map(|&x| x < 0).collect())
     }
 }
+
+// ---------------------------------------------------------------------------
+// Free-function predicates
+// ---------------------------------------------------------------------------
+
+#[pyfunction]
+pub fn isnan(v: &Vector) -> Vec<bool> {
+    v.isnan()
+}
+#[pyfunction]
+pub fn isfinite(v: &Vector) -> Vec<bool> {
+    v.isfinite()
+}
+#[pyfunction]
+pub fn isinf(v: &Vector) -> Vec<bool> {
+    v.isinf()
+}
+#[pyfunction]
+pub fn is_integer(v: &Vector) -> Vec<bool> {
+    v.is_integer()
+}
+
+#[pyfunction]
+pub fn is_prime(v: &Vector) -> Vec<bool> {
+    v.is_prime()
+}

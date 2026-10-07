@@ -6,7 +6,7 @@ use rayon::prelude::*;
 use std::sync::Arc;
 
 mod storage;
-mod vector;
+pub mod vector;
 pub mod vector32;
 pub mod vector_int;
 

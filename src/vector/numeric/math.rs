@@ -263,3 +263,125 @@ impl VectorInt {
     pub fn recip(&self) -> Vector { self.to_f64().recip() }
     pub fn sigmoid(&self) -> Vector { self.to_f64().sigmoid() }
 }
+
+// ---------------------------------------------------------------------------
+// Free-function math wrappers (module-level functional style)
+// ---------------------------------------------------------------------------
+
+#[pyfunction]
+pub fn sin(v: &Vector) -> Vector {
+    v.sin()
+}
+#[pyfunction]
+pub fn cos(v: &Vector) -> Vector {
+    v.cos()
+}
+#[pyfunction]
+pub fn tan(v: &Vector) -> Vector {
+    v.tan()
+}
+/// Element-wise inverse sine.
+#[pyfunction]
+pub fn asin(v: &Vector) -> Vector {
+    v.asin()
+}
+/// Element-wise inverse cosine.
+#[pyfunction]
+pub fn acos(v: &Vector) -> Vector {
+    v.acos()
+}
+#[pyfunction]
+pub fn atan(v: &Vector) -> Vector {
+    v.atan()
+}
+/// Element-wise hyperbolic sine.
+#[pyfunction]
+pub fn sinh(v: &Vector) -> Vector {
+    v.sinh()
+}
+/// Element-wise hyperbolic cosine.
+#[pyfunction]
+pub fn cosh(v: &Vector) -> Vector {
+    v.cosh()
+}
+#[pyfunction]
+pub fn tanh(v: &Vector) -> Vector {
+    v.tanh()
+}
+#[pyfunction]
+pub fn exp(v: &Vector) -> Vector {
+    v.exp()
+}
+/// Element-wise base-2 exponential: 2^x.
+#[pyfunction]
+pub fn exp2(v: &Vector) -> Vector {
+    v.exp2()
+}
+/// Element-wise e^x - 1 (accurate near x=0).
+#[pyfunction]
+pub fn expm1(v: &Vector) -> Vector {
+    v.expm1()
+}
+#[pyfunction]
+pub fn log(v: &Vector) -> Vector {
+    v.log()
+}
+/// Element-wise base-2 logarithm.
+#[pyfunction]
+pub fn log2(v: &Vector) -> Vector {
+    v.log2()
+}
+/// Element-wise base-10 logarithm.
+#[pyfunction]
+pub fn log10(v: &Vector) -> Vector {
+    v.log10()
+}
+/// Element-wise ln(1 + x) (accurate near x=0).
+#[pyfunction]
+pub fn log1p(v: &Vector) -> Vector {
+    v.log1p()
+}
+#[pyfunction]
+pub fn sqrt(v: &Vector) -> Vector {
+    v.sqrt()
+}
+#[pyfunction]
+pub fn cbrt(v: &Vector) -> Vector {
+    v.cbrt()
+}
+/// Element-wise absolute value.
+#[pyfunction]
+pub fn abs(v: &Vector) -> Vector {
+    v.abs()
+}
+#[pyfunction]
+pub fn ceil(v: &Vector) -> Vector {
+    v.ceil()
+}
+#[pyfunction]
+pub fn floor(v: &Vector) -> Vector {
+    v.floor()
+}
+#[pyfunction]
+pub fn round(v: &Vector) -> Vector {
+    v.round()
+}
+#[pyfunction]
+pub fn trunc(v: &Vector) -> Vector {
+    v.trunc()
+}
+/// Element-wise fractional part: x - floor(x).
+#[pyfunction]
+pub fn fract(v: &Vector) -> Vector {
+    v.fract()
+}
+/// Element-wise signum: -1, 0, or +1.
+#[pyfunction]
+pub fn signum(v: &Vector) -> Vector {
+    v.signum()
+}
+/// Element-wise reciprocal: 1/x.
+#[pyfunction]
+pub fn recip(v: &Vector) -> Vector {
+    v.recip()
+}

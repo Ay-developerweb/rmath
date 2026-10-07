@@ -60,9 +60,6 @@ vector/
 ├── sorting/
 │   └── sorting.rs         sort, argsort, reverse, unique, topk.
 │
-├── ops.rs                 Module-level Python functions (constructors, reducers,
-│                          math wrappers) registered by mod.rs — the `rv.sin(v)`
-│                          free-function surface.
 ├── kernels.rs             Shared elementwise kernels (also used by array/).
 ├── simd_trig.rs           SIMD trig/exp/log batch kernels.
 └── complex.rs             ComplexVector.
