@@ -7,12 +7,10 @@ pub mod kernels;
 pub mod numeric;
 pub mod predicates;
 pub mod sorting;
-pub mod vector32;
 pub mod vector_int;
 pub mod simd_trig;
 
-pub use core::{Vector, VectorIter};
-pub use vector32::Vector32;
+pub use core::{Vector, Vector32, VectorIter};
 pub use vector_int::VectorInt;
 pub use vector_int::VectorIntIter;
 // pub(crate) use ops::{vector_rand, vector_randn, vector_rand_seeded};
@@ -67,7 +65,7 @@ Usage:
     // --- Classes ---
     m.add_class::<Vector>()?;
     m.add_class::<VectorIter>()?;
-    m.add_class::<vector32::Vector32>()?;
+    m.add_class::<Vector32>()?;
     m.add("Float32Vector", m.getattr("Vector32")?)?;
     m.add_class::<vector_int::VectorInt>()?;
     m.add_class::<vector_int::VectorIntIter>()?;

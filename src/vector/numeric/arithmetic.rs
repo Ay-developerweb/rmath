@@ -147,7 +147,7 @@ impl Vector {
             drop(slf_mut);
             return Ok(slf.clone());
         }
-        if let Ok(v32) = other.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let other_f64 = v32.to_f64();
             slf_mut.add_assign_vec(&other_f64)?;
             drop(slf_mut);
@@ -175,7 +175,7 @@ impl Vector {
             drop(slf_mut);
             return Ok(slf.clone());
         }
-        if let Ok(v32) = other.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let other_f64 = v32.to_f64();
             slf_mut.sub_assign_vec(&other_f64)?;
             drop(slf_mut);
@@ -203,7 +203,7 @@ impl Vector {
             drop(slf_mut);
             return Ok(slf.clone());
         }
-        if let Ok(v32) = other.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let other_f64 = v32.to_f64();
             slf_mut.mul_assign_vec(&other_f64)?;
             drop(slf_mut);
@@ -234,7 +234,7 @@ impl Vector {
             drop(slf_mut);
             return Ok(slf.clone());
         }
-        if let Ok(v32) = other.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let other_f64 = v32.to_f64();
             slf_mut.div_assign_vec(&other_f64)?;
             drop(slf_mut);
@@ -404,7 +404,7 @@ impl Vector {
             };
             return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
@@ -453,7 +453,7 @@ impl Vector {
             };
             return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
@@ -480,7 +480,7 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        if let Ok(v32) = lhs.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = lhs.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
@@ -523,7 +523,7 @@ impl Vector {
             };
             return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
@@ -576,7 +576,7 @@ impl Vector {
             };
             return res.map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
@@ -603,7 +603,7 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        if let Ok(v32) = lhs.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = lhs.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
@@ -663,7 +663,7 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a % b));
         }
-        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a % b));

@@ -13,7 +13,7 @@ use rayon::prelude::*;
 use numpy::{PyArray1, PyReadonlyArrayDyn};
 
 use super::core::Vector;
-use super::vector32::Vector32;
+use super::core::Vector32;
 
 const INLINE_MAX_I64: usize = 32;
 const PAR_THRESHOLD_I64: usize = 8_192;
@@ -629,7 +629,7 @@ impl VectorInt {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| (x / y).floor())?.into_py(py));
             }
-            if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+            if let Ok(v32) = other.extract::<PyRef<super::core::Vector32>>() {
                 let a = self.to_f64();
                 let b = v32.to_f64();
                 return Ok(a.zip_map_internal(&b, |x, y| (x / y).floor())?.into_py(py));
@@ -651,7 +651,7 @@ impl VectorInt {
                 let a = self.to_f64();
                 return Ok(v.zip_map_internal(&a, |x, y| (x / y).floor())?.into_py(py));
             }
-            if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+            if let Ok(v32) = other.extract::<PyRef<super::core::Vector32>>() {
                 let a = self.to_f64();
                 let b = v32.to_f64();
                 return Ok(b.zip_map_internal(&a, |x, y| (x / y).floor())?.into_py(py));
@@ -681,7 +681,7 @@ impl VectorInt {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x % y)?.into_py(py));
             }
-            if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+            if let Ok(v32) = other.extract::<PyRef<super::core::Vector32>>() {
                 let a = self.to_f64();
                 let b = v32.to_f64();
                 return Ok(a.zip_map_internal(&b, |x, y| x % y)?.into_py(py));
@@ -703,7 +703,7 @@ impl VectorInt {
                 let a = self.to_f64();
                 return Ok(v.zip_map_internal(&a, |x, y| x % y)?.into_py(py));
             }
-            if let Ok(v32) = other.extract::<PyRef<super::vector32::Vector32>>() {
+            if let Ok(v32) = other.extract::<PyRef<super::core::Vector32>>() {
                 let a = self.to_f64();
                 let b = v32.to_f64();
                 return Ok(b.zip_map_internal(&a, |x, y| x % y)?.into_py(py));

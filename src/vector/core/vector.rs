@@ -170,7 +170,7 @@ impl Vector {
         }
 
         // Fast path 4: If passing a Vector32
-        if let Ok(v32) = data.extract::<PyRef<crate::vector::vector32::Vector32>>() {
+        if let Ok(v32) = data.extract::<PyRef<crate::vector::core::Vector32>>() {
             return Ok(v32.to_f64());
         }
 
@@ -220,10 +220,10 @@ impl Vector {
     ///     >>> v = Vector([1.5, 2.5]).to_f32()
     ///     >>> v.dtype
     ///     'float32'
-    pub fn to_f32(&self) -> crate::vector::vector32::Vector32 {
+    pub fn to_f32(&self) -> crate::vector::core::Vector32 {
         self.with_slice(|s| {
             let f32_vec: Vec<f32> = s.iter().map(|&x| x as f32).collect();
-            crate::vector::vector32::Vector32::new(f32_vec)
+            crate::vector::core::Vector32::new(f32_vec)
         })
     }
 

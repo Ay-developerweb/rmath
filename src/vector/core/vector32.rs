@@ -13,8 +13,8 @@ use pyo3::types::PyList;
 use rayon::prelude::*;
 use numpy::{PyArray1, PyReadonlyArrayDyn};
 
-use super::kernels;
-use super::core::Vector;
+use crate::vector::kernels;
+use super::Vector;
 
 const INLINE_MAX_F32: usize = 64;
 const PAR_THRESHOLD_F32: usize = 16_384;
@@ -424,19 +424,19 @@ impl Vector32 {
 
     #[staticmethod]
     pub fn random(n: usize) -> Self {
-        let v64 = super::ops::vector_rand(n);
+        let v64 = crate::vector::ops::vector_rand(n);
         v64.to_f32()
     }
 
     #[staticmethod]
     pub fn randn(n: usize) -> Self {
-        let v64 = super::ops::vector_randn(n);
+        let v64 = crate::vector::ops::vector_randn(n);
         v64.to_f32()
     }
 
     #[staticmethod]
     pub fn rand_seeded(n: usize, seed: u64) -> Self {
-        let v64 = super::ops::vector_rand_seeded(n, seed);
+        let v64 = crate::vector::ops::vector_rand_seeded(n, seed);
         v64.to_f32()
     }
 
@@ -522,7 +522,7 @@ impl Vector32 {
                 "float64" | "f64" | "float" | "double" => Ok(self.to_f64().into_py(py)),
                 "int64" | "i64" | "int" => {
                     let int_vec: Vec<i64> = self.with_slice(|s| s.iter().map(|&x| x as i64).collect());
-                    Ok(super::vector_int::VectorInt::new(int_vec).into_py(py))
+                    Ok(crate::vector::vector_int::VectorInt::new(int_vec).into_py(py))
                 }
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
                     "Unsupported dtype: '{}'. Choose 'float64', 'float32', or 'int64'",
@@ -868,7 +868,7 @@ impl Vector32 {
 
     pub fn __add__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
-            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+            if let Ok(_a) = other.extract::<PyRef<crate::array::core::Array>>() {
                 return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
             }
             if let Ok(scalar) = other.extract::<f32>() {
@@ -884,7 +884,7 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x + y)?.into_py(py));
             }
-            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(self.zip_map_internal(&vi_f32, |x, y| x + y)?.into_py(py));
             }
@@ -898,7 +898,7 @@ impl Vector32 {
 
     pub fn __sub__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
-            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+            if let Ok(_a) = other.extract::<PyRef<crate::array::core::Array>>() {
                 return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
             }
             if let Ok(scalar) = other.extract::<f32>() {
@@ -914,7 +914,7 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x - y)?.into_py(py));
             }
-            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(self.zip_map_internal(&vi_f32, |x, y| x - y)?.into_py(py));
             }
@@ -937,7 +937,7 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(v.zip_map_internal(&a, |x, y| x - y)?.into_py(py));
             }
-            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(vi_f32.zip_map_internal(self, |x, y| x - y)?.into_py(py));
             }
@@ -947,7 +947,7 @@ impl Vector32 {
 
     pub fn __mul__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
-            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+            if let Ok(_a) = other.extract::<PyRef<crate::array::core::Array>>() {
                 return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
             }
             if let Ok(scalar) = other.extract::<f32>() {
@@ -963,7 +963,7 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x * y)?.into_py(py));
             }
-            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(self.zip_map_internal(&vi_f32, |x, y| x * y)?.into_py(py));
             }
@@ -977,7 +977,7 @@ impl Vector32 {
 
     pub fn __truediv__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
-            if let Ok(_a) = other.extract::<PyRef<super::super::array::core::Array>>() {
+            if let Ok(_a) = other.extract::<PyRef<crate::array::core::Array>>() {
                 return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
             }
             if let Ok(scalar) = other.extract::<f32>() {
@@ -993,7 +993,7 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(a.zip_map_internal(&v, |x, y| x / y)?.into_py(py));
             }
-            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(self.zip_map_internal(&vi_f32, |x, y| x / y)?.into_py(py));
             }
@@ -1016,7 +1016,7 @@ impl Vector32 {
                 let a = self.to_f64();
                 return Ok(v.zip_map_internal(&a, |x, y| x / y)?.into_py(py));
             }
-            if let Ok(vi) = other.extract::<PyRef<super::vector_int::VectorInt>>() {
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(vi_f32.zip_map_internal(self, |x, y| x / y)?.into_py(py));
             }
@@ -1056,7 +1056,7 @@ impl Vector32 {
         if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
             return self.zip_map_internal(&v, |a, b| (a / b).floor());
         }
-        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
             let vi_f32 = vi.to_f32();
             return self.zip_map_internal(&vi_f32, |a, b| (a / b).floor());
         }
@@ -1071,7 +1071,7 @@ impl Vector32 {
         if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
             return self.zip_map_internal(&v, |a, b| a % b);
         }
-        if let Ok(vi) = rhs.extract::<PyRef<super::vector_int::VectorInt>>() {
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
             let vi_f32 = vi.to_f32();
             return self.zip_map_internal(&vi_f32, |a, b| a % b);
         }

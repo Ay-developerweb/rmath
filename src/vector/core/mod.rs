@@ -7,9 +7,11 @@ use std::sync::Arc;
 
 mod storage;
 mod vector;
+pub mod vector32;
 
 pub use storage::VectorStorage;
 pub use vector::{Vector, VectorIter};
+pub use vector32::{Vector32, VectorStorage32, f32_to_sortable_u32};
 
 use super::predicates::{fast_filter_bool_mask, fast_filter_f64_mask};
 
