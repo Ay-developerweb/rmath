@@ -2,6 +2,7 @@ pub mod core;
 pub mod ops;
 pub mod complex;
 pub mod kernels;
+pub mod predicates;
 pub mod vector32;
 pub mod vector_int;
 pub mod simd_trig;
