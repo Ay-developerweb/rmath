@@ -2,7 +2,8 @@
 
 use pyo3::prelude::*;
 
-use crate::vector::core::Vector;
+use crate::vector::core::{Vector, Vector32};
+use crate::vector::kernels;
 use crate::vector::core::ELEM_PAR_THRESHOLD;
 
 #[pymethods]
@@ -180,4 +181,52 @@ impl Vector {
     pub fn lerp_scalar(&self, other: f64, t: f64) -> Self {
         self.map_internal(move |x| x + t * (other - x))
     }
+}
+
+#[pymethods]
+impl Vector32 {
+    // -----------------------------------------------------------------------
+    // Mathematical & Transcendental Functions
+    // -----------------------------------------------------------------------
+
+    pub fn abs(&self) -> Vector32 { self.map_internal(|x| x.abs()) }
+    pub fn sqrt(&self) -> Vector32 { self.map_internal(kernels::fast_sqrt_f32) }
+    pub fn cbrt(&self) -> Vector32 { self.map_internal(|x| x.cbrt()) }
+
+    pub fn sin(&self) -> Vector32 { self.map_internal(kernels::fast_sin_f32) }
+    pub fn cos(&self) -> Vector32 { self.map_internal(kernels::fast_cos_f32) }
+    pub fn tan(&self) -> Vector32 { self.map_internal(|x| x.tan()) }
+    pub fn asin(&self) -> Vector32 { self.map_internal(|x| x.asin()) }
+    pub fn acos(&self) -> Vector32 { self.map_internal(|x| x.acos()) }
+    pub fn atan(&self) -> Vector32 { self.map_internal(|x| x.atan()) }
+
+    pub fn sinh(&self) -> Vector32 { self.map_internal(|x| x.sinh()) }
+    pub fn cosh(&self) -> Vector32 { self.map_internal(|x| x.cosh()) }
+    pub fn tanh(&self) -> Vector32 { self.map_internal(kernels::fast_tanh_f32) }
+
+    pub fn exp(&self) -> Vector32 { self.map_internal(kernels::fast_exp_f32) }
+    pub fn exp2(&self) -> Vector32 { self.map_internal(|x| x.exp2()) }
+    pub fn expm1(&self) -> Vector32 { self.map_internal(|x| x.exp_m1()) }
+
+    pub fn log(&self) -> Vector32 { self.map_internal(kernels::fast_ln_f32) }
+    pub fn log2(&self) -> Vector32 { self.map_internal(|x| x.log2()) }
+    pub fn log10(&self) -> Vector32 { self.map_internal(|x| x.log10()) }
+    pub fn log1p(&self) -> Vector32 { self.map_internal(|x| x.ln_1p()) }
+
+    pub fn ceil(&self) -> Vector32 { self.map_internal(|x| x.ceil()) }
+    pub fn floor(&self) -> Vector32 { self.map_internal(|x| x.floor()) }
+    pub fn round(&self) -> Vector32 { self.map_internal(|x| x.round()) }
+    pub fn trunc(&self) -> Vector32 { self.map_internal(|x| x.trunc()) }
+    pub fn fract(&self) -> Vector32 { self.map_internal(|x| x.fract()) }
+    pub fn signum(&self) -> Vector32 { self.map_internal(|x| if x == 0.0 { 0.0 } else { x.signum() }) }
+    pub fn recip(&self) -> Vector32 { self.map_internal(|x| x.recip()) }
+
+    pub fn clamp(&self, lo: f32, hi: f32) -> Vector32 { self.map_internal(move |x| x.clamp(lo, hi)) }
+    pub fn clip(&self, lo: f32, hi: f32) -> Vector32 { self.clamp(lo, hi) }
+    pub fn hypot_scalar(&self, y: f32) -> Vector32 { self.map_internal(move |x| x.hypot(y)) }
+    pub fn atan2_scalar(&self, x: f32) -> Vector32 { self.map_internal(move |y| y.atan2(x)) }
+    pub fn lerp_scalar(&self, other: f32, t: f32) -> Vector32 { self.map_internal(move |x| x + t * (other - x)) }
+
+    pub fn sigmoid(&self) -> Vector32 { self.map_internal(|x| 1.0_f32 / (1.0_f32 + (-x).exp())) }
+
 }

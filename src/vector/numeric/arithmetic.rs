@@ -4,7 +4,8 @@ use numpy::PyArray1;
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
-use crate::vector::core::Vector;
+use crate::vector::core::{Vector, Vector32};
+use crate::vector::kernels;
 use crate::vector::core::ELEM_PAR_THRESHOLD;
 
 #[pymethods]
@@ -834,4 +835,517 @@ impl Vector {
         self.clone()
     }
 
+}
+
+#[pymethods]
+impl Vector32 {
+    // -----------------------------------------------------------------------
+    // In-Place Operations
+    // -----------------------------------------------------------------------
+
+    pub fn add_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
+        let mut slf_mut = slf.borrow_mut();
+        if let Ok(s) = other.extract::<f32>() {
+            slf_mut.with_mut_slice(|slice| {
+                for x in slice.iter_mut() { *x += s; }
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            let n = slf_mut.len_internal();
+            if n != v.len_internal() {
+                return Err(pyo3::exceptions::PyValueError::new_err("Vector lengths must match"));
+            }
+            slf_mut.with_mut_slice(|s1| {
+                v.with_slice(|s2| {
+                    for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a += b; }
+                });
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v64) = other.extract::<PyRef<Vector>>() {
+            let n = slf_mut.len_internal();
+            if n != v64.len_internal() {
+                return Err(pyo3::exceptions::PyValueError::new_err("Vector lengths must match"));
+            }
+            slf_mut.with_mut_slice(|s1| {
+                v64.with_slice(|s2| {
+                    for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a += b as f32; }
+                });
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector32, or Vector"))
+    }
+
+    pub fn sub_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
+        let mut slf_mut = slf.borrow_mut();
+        if let Ok(s) = other.extract::<f32>() {
+            slf_mut.with_mut_slice(|slice| {
+                for x in slice.iter_mut() { *x -= s; }
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            let n = slf_mut.len_internal();
+            if n != v.len_internal() {
+                return Err(pyo3::exceptions::PyValueError::new_err("Vector lengths must match"));
+            }
+            slf_mut.with_mut_slice(|s1| {
+                v.with_slice(|s2| {
+                    for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a -= b; }
+                });
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+    }
+
+    pub fn mul_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
+        let mut slf_mut = slf.borrow_mut();
+        if let Ok(s) = other.extract::<f32>() {
+            slf_mut.with_mut_slice(|slice| {
+                for x in slice.iter_mut() { *x *= s; }
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            let n = slf_mut.len_internal();
+            if n != v.len_internal() {
+                return Err(pyo3::exceptions::PyValueError::new_err("Vector lengths must match"));
+            }
+            slf_mut.with_mut_slice(|s1| {
+                v.with_slice(|s2| {
+                    for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a *= b; }
+                });
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+    }
+
+    pub fn div_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
+        let mut slf_mut = slf.borrow_mut();
+        if let Ok(s) = other.extract::<f32>() {
+            if s == 0.0 {
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+            }
+            slf_mut.with_mut_slice(|slice| {
+                for x in slice.iter_mut() { *x /= s; }
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            let n = slf_mut.len_internal();
+            if n != v.len_internal() {
+                return Err(pyo3::exceptions::PyValueError::new_err("Vector lengths must match"));
+            }
+            slf_mut.with_mut_slice(|s1| {
+                v.with_slice(|s2| {
+                    for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a /= b; }
+                });
+            });
+            drop(slf_mut);
+            return Ok(slf.clone());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+    }
+
+    pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: f32) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|slice| {
+            for x in slice.iter_mut() { *x += s; }
+        });
+        slf.clone()
+    }
+
+    pub fn sub_scalar_<'py>(slf: &Bound<'py, Self>, s: f32) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|slice| {
+            for x in slice.iter_mut() { *x -= s; }
+        });
+        slf.clone()
+    }
+
+    pub fn mul_scalar_<'py>(slf: &Bound<'py, Self>, s: f32) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|slice| {
+            for x in slice.iter_mut() { *x *= s; }
+        });
+        slf.clone()
+    }
+
+    pub fn div_scalar_<'py>(slf: &Bound<'py, Self>, s: f32) -> PyResult<Bound<'py, Self>> {
+        if s == 0.0 {
+            return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
+        }
+        slf.borrow_mut().with_mut_slice(|slice| {
+            for x in slice.iter_mut() { *x /= s; }
+        });
+        Ok(slf.clone())
+    }
+
+    pub fn sin_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|s| {
+            kernels::apply_kernel_inplace_f32(s, kernels::fast_sin_f32);
+        });
+        slf.clone()
+    }
+
+    pub fn cos_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|s| {
+            kernels::apply_kernel_inplace_f32(s, kernels::fast_cos_f32);
+        });
+        slf.clone()
+    }
+
+    pub fn exp_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|s| {
+            kernels::apply_kernel_inplace_f32(s, kernels::fast_exp_f32);
+        });
+        slf.clone()
+    }
+
+    pub fn sqrt_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|s| {
+            kernels::apply_kernel_inplace_f32(s, kernels::fast_sqrt_f32);
+        });
+        slf.clone()
+    }
+
+    pub fn abs_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|s| {
+            for x in s.iter_mut() { *x = x.abs(); }
+        });
+        slf.clone()
+    }
+
+    pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: f32, max: f32) -> Bound<'py, Self> {
+        slf.borrow_mut().with_mut_slice(|s| {
+            for x in s.iter_mut() { *x = x.clamp(min, max); }
+        });
+        slf.clone()
+    }
+
+    // In-Place Dunders
+    pub fn __iadd__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<f32>() {
+            self.with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            let n = self.len_internal();
+            if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
+            self.with_mut_slice(|s1| {
+                v.with_slice(|s2| { for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a += b; } });
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+    }
+
+    pub fn __isub__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<f32>() {
+            self.with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            let n = self.len_internal();
+            if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
+            self.with_mut_slice(|s1| {
+                v.with_slice(|s2| { for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a -= b; } });
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+    }
+
+    pub fn __imul__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<f32>() {
+            self.with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            let n = self.len_internal();
+            if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
+            self.with_mut_slice(|s1| {
+                v.with_slice(|s2| { for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a *= b; } });
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+    }
+
+    pub fn __itruediv__(&mut self, other: &Bound<'_, PyAny>) -> PyResult<()> {
+        if let Ok(s) = other.extract::<f32>() {
+            if s == 0.0 { return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero")); }
+            self.with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            return Ok(());
+        }
+        if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            let n = self.len_internal();
+            if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
+            self.with_mut_slice(|s1| {
+                v.with_slice(|s2| { for (a, &b) in s1.iter_mut().zip(s2.iter()) { *a /= b; } });
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+    }
+
+    // -----------------------------------------------------------------------
+    // Arithmetic Operators & Promotion
+    // -----------------------------------------------------------------------
+
+    pub fn __add__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<crate::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
+            if let Ok(scalar) = other.extract::<f32>() {
+                return Ok(self.map_internal(move |x| x + scalar).into_py(py));
+            }
+            if let Ok(scalar) = other.extract::<f64>() {
+                return Ok(self.to_f64().map_internal(move |x| x + scalar).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+                return Ok(self.zip_map_internal(&v, |a, b| a + b)?.into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(a.zip_map_internal(&v, |x, y| x + y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x + y)?.into_py(py));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for +"))
+        })
+    }
+
+    pub fn __radd__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.__add__(other)
+    }
+
+    pub fn __sub__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<crate::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
+            if let Ok(scalar) = other.extract::<f32>() {
+                return Ok(self.map_internal(move |x| x - scalar).into_py(py));
+            }
+            if let Ok(scalar) = other.extract::<f64>() {
+                return Ok(self.to_f64().map_internal(move |x| x - scalar).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+                return Ok(self.zip_map_internal(&v, |a, b| a - b)?.into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(a.zip_map_internal(&v, |x, y| x - y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x - y)?.into_py(py));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for -"))
+        })
+    }
+
+    pub fn __rsub__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(scalar) = other.extract::<f32>() {
+                return Ok(self.map_internal(move |x| scalar - x).into_py(py));
+            }
+            if let Ok(scalar) = other.extract::<f64>() {
+                return Ok(self.to_f64().map_internal(move |x| scalar - x).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+                return Ok(v.zip_map_internal(self, |a, b| a - b)?.into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(v.zip_map_internal(&a, |x, y| x - y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(vi_f32.zip_map_internal(self, |x, y| x - y)?.into_py(py));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for -"))
+        })
+    }
+
+    pub fn __mul__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<crate::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
+            if let Ok(scalar) = other.extract::<f32>() {
+                return Ok(self.map_internal(move |x| x * scalar).into_py(py));
+            }
+            if let Ok(scalar) = other.extract::<f64>() {
+                return Ok(self.to_f64().map_internal(move |x| x * scalar).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+                return Ok(self.zip_map_internal(&v, |a, b| a * b)?.into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(a.zip_map_internal(&v, |x, y| x * y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x * y)?.into_py(py));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for *"))
+        })
+    }
+
+    pub fn __rmul__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.__mul__(other)
+    }
+
+    pub fn __truediv__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(_a) = other.extract::<PyRef<crate::array::core::Array>>() {
+                return Ok(py.import("builtins")?.getattr("NotImplemented")?.into_any().unbind());
+            }
+            if let Ok(scalar) = other.extract::<f32>() {
+                return Ok(self.map_internal(move |x| x / scalar).into_py(py));
+            }
+            if let Ok(scalar) = other.extract::<f64>() {
+                return Ok(self.to_f64().map_internal(move |x| x / scalar).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+                return Ok(self.zip_map_internal(&v, |a, b| a / b)?.into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(a.zip_map_internal(&v, |x, y| x / y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x / y)?.into_py(py));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for /"))
+        })
+    }
+
+    pub fn __rtruediv__(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(scalar) = other.extract::<f32>() {
+                return Ok(self.map_internal(move |x| scalar / x).into_py(py));
+            }
+            if let Ok(scalar) = other.extract::<f64>() {
+                return Ok(self.to_f64().map_internal(move |x| scalar / x).into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+                return Ok(v.zip_map_internal(self, |a, b| a / b)?.into_py(py));
+            }
+            if let Ok(v) = other.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(v.zip_map_internal(&a, |x, y| x / y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(vi_f32.zip_map_internal(self, |x, y| x / y)?.into_py(py));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for /"))
+        })
+    }
+
+    pub fn __neg__(&self) -> Vector32 {
+        self.map_internal(|x| -x)
+    }
+
+    pub fn __pos__(&self) -> Vector32 {
+        self.clone()
+    }
+
+    pub fn __abs__(&self) -> Vector32 {
+        self.map_internal(|x| x.abs())
+    }
+
+    pub fn __pow__(&self, exp: &Bound<'_, PyAny>, _modulo: Option<&Bound<'_, PyAny>>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(s) = exp.extract::<f32>() {
+                return Ok(self.map_internal(move |x| x.powf(s)).into_py(py));
+            }
+            if let Ok(v) = exp.extract::<PyRef<Vector32>>() {
+                return Ok(self.zip_map_internal(&v, |a, b| a.powf(b))?.into_py(py));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+        })
+    }
+
+    pub fn __floordiv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector32> {
+        if let Ok(s) = rhs.extract::<f32>() {
+            if s == 0.0 { return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero")); }
+            return Ok(self.map_internal(move |x| (x / s).floor()));
+        }
+        if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
+            return self.zip_map_internal(&v, |a, b| (a / b).floor());
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
+            let vi_f32 = vi.to_f32();
+            return self.zip_map_internal(&vi_f32, |a, b| (a / b).floor());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector32, or VectorInt"))
+    }
+
+    pub fn __mod__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector32> {
+        if let Ok(s) = rhs.extract::<f32>() {
+            if s == 0.0 { return Err(pyo3::exceptions::PyZeroDivisionError::new_err("modulo by zero")); }
+            return Ok(self.map_internal(move |x| x % s));
+        }
+        if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
+            return self.zip_map_internal(&v, |a, b| a % b);
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::vector_int::VectorInt>>() {
+            let vi_f32 = vi.to_f32();
+            return self.zip_map_internal(&vi_f32, |a, b| a % b);
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector32, or VectorInt"))
+    }
+
+    // Named arithmetic methods
+    pub fn add(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__add__(other) }
+    pub fn sub(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__sub__(other) }
+    pub fn mul(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__mul__(other) }
+    pub fn div(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__truediv__(other) }
+
+    pub fn add_scalar(&self, s: f32) -> Vector32 { self.map_internal(move |x| x + s) }
+    pub fn sub_scalar(&self, s: f32) -> Vector32 { self.map_internal(move |x| x - s) }
+    pub fn mul_scalar(&self, s: f32) -> Vector32 { self.map_internal(move |x| x * s) }
+    pub fn div_scalar(&self, s: f32) -> PyResult<Vector32> {
+        if s == 0.0 { return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero")); }
+        Ok(self.map_internal(move |x| x / s))
+    }
+
+    pub fn add_vec(&self, other: &Vector32) -> PyResult<Vector32> { self.zip_map_internal(other, |a, b| a + b) }
+    pub fn sub_vec(&self, other: &Vector32) -> PyResult<Vector32> { self.zip_map_internal(other, |a, b| a - b) }
+    pub fn mul_vec(&self, other: &Vector32) -> PyResult<Vector32> { self.zip_map_internal(other, |a, b| a * b) }
+    pub fn div_vec(&self, other: &Vector32) -> PyResult<Vector32> { self.zip_map_internal(other, |a, b| a / b) }
+
+    pub fn pow(&self, exp: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__pow__(exp, None) }
+    pub fn pow_scalar(&self, exp: f32) -> Vector32 { self.map_internal(move |x| x.powf(exp)) }
+}
+
+#[pymethods]
+impl Vector32 {
+    #[pyo3(name = "copy")]
+    pub fn copy_py(&self) -> Self {
+        self.clone()
+    }
+
+    #[pyo3(name = "clone")]
+    pub fn clone_py(&self) -> Self {
+        self.clone()
+    }
 }

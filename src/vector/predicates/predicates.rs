@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use crate::vector::core::Vector;
+use crate::vector::core::{Vector, Vector32};
 use crate::vector::core::{PAR_THRESHOLD, VectorStorage};
 
 #[pymethods]
@@ -140,4 +140,44 @@ impl Vector {
         })
     }
 
+}
+
+#[pymethods]
+impl Vector32 {
+    // -----------------------------------------------------------------------
+    // Predicates & Masking
+    // -----------------------------------------------------------------------
+
+    pub fn any(&self) -> bool { self.with_slice(|s| s.iter().any(|&x| x != 0.0)) }
+    pub fn all(&self) -> bool { self.with_slice(|s| s.iter().all(|&x| x != 0.0)) }
+
+    pub fn isnan(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.is_nan()).collect()) }
+    pub fn isfinite(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.is_finite()).collect()) }
+    pub fn isinf(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.is_infinite()).collect()) }
+    pub fn is_integer(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.fract() == 0.0).collect()) }
+
+    pub fn is_prime(&self) -> Vec<bool> {
+        self.with_slice(|s| {
+            s.iter().map(|&x| {
+                let n = x.abs().round() as u64;
+                if n < 2 { return false; }
+                if n == 2 { return true; }
+                if n % 2 == 0 { return false; }
+                let limit = (n as f64).sqrt() as u64;
+                (3..=limit).step_by(2).all(|i| n % i != 0)
+            }).collect()
+        })
+    }
+
+    pub fn gt_mask(&self, threshold: f32) -> Vector32 {
+        self.map_internal(move |x| if x > threshold { 1.0 } else { 0.0 })
+    }
+
+    pub fn lt_mask(&self, threshold: f32) -> Vector32 {
+        self.map_internal(move |x| if x < threshold { 1.0 } else { 0.0 })
+    }
+
+    pub fn eq_mask(&self, value: f32) -> Vector32 {
+        self.map_internal(move |x| if x == value { 1.0 } else { 0.0 })
+    }
 }

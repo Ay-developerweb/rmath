@@ -5,7 +5,7 @@ use pyo3::types::PySlice;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use crate::vector::core::Vector;
+use crate::vector::core::{Vector, Vector32};
 use crate::vector::core::{ELEM_PAR_THRESHOLD, SAFE_ALLOC_LIMIT, VectorStorage};
 
 #[pymethods]
@@ -198,4 +198,71 @@ impl Vector {
         self.__repr__()
     }
 
+}
+
+#[pymethods]
+impl Vector32 {
+    pub fn __repr__(&self) -> String {
+        fn fmt_f32(x: f32) -> String {
+            if x == x.floor() && x.abs() < 1e7 {
+                format!("{:.1}", x)
+            } else {
+                let s = format!("{:.6}", x);
+                let s = s.trim_end_matches('0');
+                let s = s.trim_end_matches('.');
+                s.to_string()
+            }
+        }
+        let n = self.len_internal();
+        if n == 0 {
+            return "Vector([], dtype=float32)".to_string();
+        }
+        self.with_slice(|s| {
+            if n <= 8 {
+                let items: Vec<String> = s.iter().map(|x| fmt_f32(*x)).collect();
+                format!("Vector([{}], dtype=float32)", items.join(", "))
+            } else {
+                let head: Vec<String> = s[..4].iter().map(|x| fmt_f32(*x)).collect();
+                let tail: Vec<String> = s[n-4..].iter().map(|x| fmt_f32(*x)).collect();
+                format!("Vector([{}, ..., {}], shape=({},), dtype=float32)",
+                    head.join(", "), tail.join(", "), n)
+            }
+        })
+    }
+
+    pub fn __str__(&self) -> String {
+        self.__repr__()
+    }
+
+    pub fn __getitem__(&self, idx: isize) -> PyResult<f32> {
+        let n = self.len_internal() as isize;
+        let actual = if idx < 0 { idx + n } else { idx };
+        if actual < 0 || actual >= n {
+            return Err(pyo3::exceptions::PyIndexError::new_err("Vector32 index out of range"));
+        }
+        self.with_slice(|s| Ok(s[actual as usize]))
+    }
+
+    pub fn __setitem__(&mut self, idx: isize, val: f32) -> PyResult<()> {
+        let n = self.len_internal() as isize;
+        let actual = if idx < 0 { idx + n } else { idx };
+        if actual < 0 || actual >= n {
+            return Err(pyo3::exceptions::PyIndexError::new_err("Vector32 index out of range"));
+        }
+        self.with_mut_slice(|s| {
+            s[actual as usize] = val;
+        });
+        Ok(())
+    }
+}
+
+#[pymethods]
+impl Vector32 {
+    // -----------------------------------------------------------------------
+    // Python Special Methods
+    // -----------------------------------------------------------------------
+
+    pub fn __len__(&self) -> usize {
+        self.len_internal()
+    }
 }

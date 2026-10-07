@@ -5,9 +5,10 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use crate::vector::core::Vector;
+use crate::vector::core::{Vector, Vector32};
 use crate::vector::core::VectorStorage;
-use crate::vector::core::{PAR_THRESHOLD, f64_to_sortable_u64, fast_max_slice, fast_min_slice};
+use crate::vector::core::{PAR_THRESHOLD, f64_to_sortable_u64, f32_to_sortable_u32, fast_max_slice, fast_min_slice};
+use crate::vector::core::vector32::PAR_THRESHOLD_F32;
 
 #[pymethods]
 impl Vector {
@@ -938,5 +939,250 @@ impl Vector {
             ));
         }
         Ok(self.map_internal(move |x| x / s))
+    }
+}
+
+#[pymethods]
+impl Vector32 {
+    // -----------------------------------------------------------------------
+    // Cumulative & Sequence Operations
+    // -----------------------------------------------------------------------
+
+    pub fn cumsum(&self) -> Vector32 {
+        let mut acc = 0.0_f32;
+        let data: Vec<f32> = self.with_slice(|s| {
+            s.iter().map(|&x| { acc += x; acc }).collect()
+        });
+        Vector32::new(data)
+    }
+
+    pub fn cumprod(&self) -> Vector32 {
+        let mut acc = 1.0_f32;
+        let data: Vec<f32> = self.with_slice(|s| {
+            s.iter().map(|&x| { acc *= x; acc }).collect()
+        });
+        Vector32::new(data)
+    }
+
+    pub fn diff(&self) -> Vector32 {
+        let data: Vec<f32> = self.with_slice(|s| {
+            if s.len() < 2 { vec![] } else { s.windows(2).map(|w| w[1] - w[0]).collect() }
+        });
+        Vector32::new(data)
+    }
+}
+
+#[pymethods]
+impl Vector32 {
+    pub fn softmax(&self) -> Vector32 {
+        if self.is_empty() { return Vector32::zeros_internal(0); }
+        let max_val = self.max();
+        let exps = self.map_internal(move |x| (x - max_val).exp());
+        let sum_exps = exps.sum();
+        if sum_exps == 0.0 {
+            let n = self.len_internal();
+            Vector32::full_internal(n, 1.0_f32 / n as f32)
+        } else {
+            exps.map_internal(move |x| x / sum_exps)
+        }
+    }
+
+    pub fn standardize(&self) -> Vector32 {
+        let n = self.len_internal();
+        if n <= 1 { return self.clone(); }
+        let m = self.mean();
+        let s = self.std_dev();
+        if s == 0.0 { self.clone() } else { self.map_internal(move |x| (x - m) / s) }
+    }
+
+    // -----------------------------------------------------------------------
+    // Reductions & Statistics
+    // -----------------------------------------------------------------------
+
+    pub fn sum(&self) -> f32 {
+        self.with_slice(|s| {
+            if s.len() >= PAR_THRESHOLD_F32 {
+                s.par_iter().copied().sum()
+            } else {
+                s.iter().copied().sum()
+            }
+        })
+    }
+
+    pub fn vsum(&self) -> f32 { self.sum() }
+
+    pub fn prod(&self) -> f32 {
+        self.with_slice(|s| s.iter().product())
+    }
+
+    pub fn mean(&self) -> f32 {
+        let n = self.len_internal();
+        if n == 0 { return f32::NAN; }
+        self.sum() / n as f32
+    }
+
+    pub fn min(&self) -> f32 {
+        // NaN anywhere => result NaN.
+        self.with_slice(|s| {
+            let mut acc = f32::NAN;
+            let mut found = false;
+            for &b in s {
+                if b.is_nan() {
+                    return f32::NAN;
+                }
+                if !found {
+                    acc = b;
+                    found = true;
+                } else {
+                    acc = acc.min(b);
+                }
+            }
+            if found { acc } else { f32::NAN }
+        })
+    }
+
+    pub fn vmin(&self) -> f32 { self.min() }
+
+    pub fn max(&self) -> f32 {
+        self.with_slice(|s| {
+            let mut acc = f32::NAN;
+            let mut found = false;
+            for &b in s {
+                if b.is_nan() {
+                    return f32::NAN;
+                }
+                if !found {
+                    acc = b;
+                    found = true;
+                } else {
+                    acc = acc.max(b);
+                }
+            }
+            if found { acc } else { f32::NAN }
+        })
+    }
+
+    pub fn vmax(&self) -> f32 { self.max() }
+
+    pub fn argmin(&self) -> isize {
+        self.with_slice(|s| {
+            if s.is_empty() { return -1; }
+            let mut min_idx = 0;
+            let mut min_val = s[0];
+            let mut first_nan = usize::MAX;
+            for (i, &val) in s.iter().enumerate() {
+                if val.is_nan() {
+                    if first_nan == usize::MAX {
+                        first_nan = i;
+                    }
+                } else if val < min_val {
+                    min_val = val;
+                    min_idx = i;
+                }
+            }
+            if first_nan != usize::MAX { first_nan as isize } else { min_idx as isize }
+        })
+    }
+
+    pub fn argmax(&self) -> isize {
+        self.with_slice(|s| {
+            if s.is_empty() { return -1; }
+            let mut max_idx = 0;
+            let mut max_val = s[0];
+            let mut first_nan = usize::MAX;
+            for (i, &val) in s.iter().enumerate() {
+                if val.is_nan() {
+                    if first_nan == usize::MAX {
+                        first_nan = i;
+                    }
+                } else if val > max_val {
+                    max_val = val;
+                    max_idx = i;
+                }
+            }
+            if first_nan != usize::MAX { first_nan as isize } else { max_idx as isize }
+        })
+    }
+
+    pub fn variance(&self) -> f32 {
+        let n = self.len_internal();
+        if n < 2 { return f32::NAN; }
+        let m = self.mean();
+        let sum_sq: f32 = self.with_slice(|s| s.iter().map(|&x| (x - m) * (x - m)).sum());
+        sum_sq / (n - 1) as f32
+    }
+
+    pub fn pop_variance(&self) -> f32 {
+        let n = self.len_internal();
+        if n == 0 { return f32::NAN; }
+        let m = self.mean();
+        let sum_sq: f32 = self.with_slice(|s| s.iter().map(|&x| (x - m) * (x - m)).sum());
+        sum_sq / n as f32
+    }
+
+    pub fn std_dev(&self) -> f32 { self.variance().sqrt() }
+    pub fn pop_std_dev(&self) -> f32 { self.pop_variance().sqrt() }
+
+    pub fn median(&self) -> f32 {
+        let n = self.len_internal();
+        if n == 0 { return f32::NAN; }
+        let mut sorted = self.to_list();
+        sorted.sort_unstable_by_key(|&x| f32_to_sortable_u32(x));
+        if n % 2 == 1 {
+            sorted[n / 2]
+        } else {
+            (sorted[n / 2 - 1] + sorted[n / 2]) * 0.5_f32
+        }
+    }
+
+    pub fn percentile(&self, q: f32) -> PyResult<f32> {
+        if !(0.0..=100.0).contains(&q) {
+            return Err(pyo3::exceptions::PyValueError::new_err("q must be between 0 and 100"));
+        }
+        let n = self.len_internal();
+        if n == 0 { return Ok(f32::NAN); }
+        let mut sorted = self.to_list();
+        sorted.sort_unstable_by_key(|&x| f32_to_sortable_u32(x));
+        let pos = (q / 100.0) * (n - 1) as f32;
+        let lo = pos.floor() as usize;
+        let hi = pos.ceil() as usize;
+        let frac = pos - lo as f32;
+        Ok(sorted[lo] + frac * (sorted[hi] - sorted[lo]))
+    }
+
+    pub fn norm(&self) -> f32 {
+        self.dot(self).sqrt()
+    }
+
+    pub fn norm_l1(&self) -> f32 {
+        self.with_slice(|s| s.iter().map(|x| x.abs()).sum())
+    }
+
+    pub fn norm_inf(&self) -> f32 {
+        self.with_slice(|s| s.iter().map(|x| x.abs()).fold(0.0_f32, f32::max))
+    }
+
+    pub fn norm_lp(&self, p: f32) -> PyResult<f32> {
+        if p <= 0.0 {
+            return Err(pyo3::exceptions::PyValueError::new_err("p must be > 0"));
+        }
+        let sum_p: f32 = self.with_slice(|s| s.iter().map(|x| x.abs().powf(p)).sum());
+        Ok(sum_p.powf(1.0 / p))
+    }
+
+    pub fn dot(&self, other: &Vector32) -> f32 {
+        let n = self.len_internal();
+        if n != other.len_internal() {
+            return f32::NAN;
+        }
+        self.with_slice(|s1| {
+            other.with_slice(|s2| {
+                if n >= PAR_THRESHOLD_F32 {
+                    s1.par_iter().zip(s2.par_iter()).map(|(&a, &b)| a * b).sum()
+                } else {
+                    s1.iter().zip(s2.iter()).map(|(&a, &b)| a * b).sum()
+                }
+            })
+        })
     }
 }

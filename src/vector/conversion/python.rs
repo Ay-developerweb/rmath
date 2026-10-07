@@ -5,9 +5,10 @@ use pyo3::types::PyList;
 use std::sync::Arc;
 
 use crate::array::Array;
-use crate::vector::core::Vector;
+use crate::vector::core::{Vector, Vector32};
 use crate::vector::core::float_list_from;
-use crate::vector::core::{INLINE_MAX, SAFE_ALLOC_LIMIT, VectorStorage};
+use crate::vector::core::{INLINE_MAX, SAFE_ALLOC_LIMIT, VectorStorage, VectorStorage32};
+use crate::vector::core::vector32::INLINE_MAX_F32;
 
 #[pymethods]
 impl Vector {
@@ -184,4 +185,97 @@ impl Vector {
         self.with_slice(|s| s.to_vec())
     }
 
+}
+
+#[pymethods]
+impl Vector32 {
+    /// Copy underlying data to a plain Vec<f32> (useful for benchmarking / interop).
+    pub fn copy_to_vec(&self) -> Vec<f32> {
+        self.with_slice(|s| s.to_vec())
+    }
+
+    /// Return a LazyPipeline over this vector's data (promoted to f64 for pipeline compatibility).
+    pub fn lazy(&self) -> crate::scalar::LazyPipeline {
+        let data_f64: Vec<f64> = self.with_slice(|s| s.iter().map(|&x| x as f64).collect());
+        crate::scalar::from_shared_buffer(Arc::new(data_f64))
+    }
+}
+
+#[pymethods]
+impl Vector32 {
+    /// Apply a Python callable elementwise: ``out[i] = f(self[i])``.
+    ///
+    /// Slower than native kernels (re-enters Python per element) but flexible;
+    /// intended for small/medium vectors and ad-hoc transforms.
+    pub fn map(&self, _py: Python<'_>, f: &Bound<'_, PyAny>) -> PyResult<Vector32> {
+        let data: Vec<f32> = self.to_list();
+        let mut out = Vec::with_capacity(data.len());
+        for &x in &data {
+            out.push(f.call1((x as f64,))?.extract::<f64>()? as f32);
+        }
+        Ok(Vector32::new(out))
+    }
+
+    /// Apply a binary Python callable pairwise: ``out[i] = f(a[i], b[i])``.
+    ///
+    /// Accepts a Vector32, Vector, or any float sequence as ``other``. Raises
+    /// ``ValueError`` on length mismatch.
+    pub fn zip_map(
+        &self,
+        _py: Python<'_>,
+        other: &Bound<'_, PyAny>,
+        f: &Bound<'_, PyAny>,
+    ) -> PyResult<Vector32> {
+        let b: Vec<f32> = if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+            v.to_list()
+        } else if let Ok(seq) = other.extract::<Vec<f64>>() {
+            seq.iter().map(|&x| x as f32).collect()
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "Expected Vector32 or Sequence[float]",
+            ));
+        };
+        let a: Vec<f32> = self.to_list();
+        if a.len() != b.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Vectors must have the same length: {} vs {}",
+                a.len(),
+                b.len()
+            )));
+        }
+        let mut out = Vec::with_capacity(a.len());
+        for i in 0..a.len() {
+            out.push(f.call1((a[i] as f64, b[i] as f64))?.extract::<f64>()? as f32);
+        }
+        Ok(Vector32::new(out))
+    }
+}
+
+#[pymethods]
+impl Vector32 {
+    pub fn to_list(&self) -> Vec<f32> {
+        self.with_slice(|s| s.to_vec())
+    }
+
+    pub fn tolist(&self) -> Vec<f32> {
+        self.to_list()
+    }
+
+    pub fn into_array(&mut self) -> crate::array::Array {
+        let data_f64: Vec<f64> = self.with_slice(|s| s.iter().map(|&x| x as f64).collect());
+        let n = data_f64.len();
+        self.storage = VectorStorage32::Inline([0.0_f32; INLINE_MAX_F32], 0);
+        crate::array::Array::from_flat(data_f64, vec![n])
+    }
+
+    pub fn to_f64(&self) -> Vector {
+        self.with_slice(|s| {
+            let f64_vec: Vec<f64> = s.iter().map(|&x| x as f64).collect();
+            Vector::new(f64_vec)
+        })
+    }
+
+    pub fn to_f32(&self) -> Vector32 {
+        self.clone()
+    }
 }

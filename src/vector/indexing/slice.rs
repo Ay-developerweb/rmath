@@ -2,7 +2,7 @@
 
 use pyo3::prelude::*;
 
-use crate::vector::core::Vector;
+use crate::vector::core::{Vector, Vector32};
 
 #[pymethods]
 impl Vector {
@@ -49,5 +49,41 @@ impl Vector {
         let mut v = self.with_slice(|s| s.to_vec());
         other.with_slice(|s| v.extend_from_slice(s));
         Vector::new(v)
+    }
+}
+
+#[pymethods]
+impl Vector32 {
+    pub fn head(&self, n: usize) -> Vector32 {
+        let len = self.len_internal();
+        let count = n.min(len);
+        Vector32::new(self.with_slice(|s| s[..count].to_vec()))
+    }
+
+    pub fn tail(&self, n: usize) -> Vector32 {
+        let len = self.len_internal();
+        let count = n.min(len);
+        Vector32::new(self.with_slice(|s| s[len - count..].to_vec()))
+    }
+
+    pub fn chunks(&self, chunk_size: usize) -> PyResult<Vec<Vector32>> {
+        if chunk_size == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err("chunk_size must be > 0"));
+        }
+        Ok(self.with_slice(|s| {
+            s.chunks(chunk_size).map(|c| Vector32::new(c.to_vec())).collect()
+        }))
+    }
+
+    pub fn append(&self, val: f32) -> Vector32 {
+        let mut v = self.to_list();
+        v.push(val);
+        Vector32::new(v)
+    }
+
+    pub fn extend(&self, other: &Vector32) -> Vector32 {
+        let mut v = self.to_list();
+        other.with_slice(|s| v.extend_from_slice(s));
+        Vector32::new(v)
     }
 }

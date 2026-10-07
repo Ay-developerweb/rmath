@@ -4,8 +4,9 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 
 use crate::array::Array;
-use crate::vector::core::Vector;
-use crate::vector::core::{PAR_THRESHOLD, f64_to_sortable_u64};
+use crate::vector::core::{Vector, Vector32};
+use crate::vector::core::{PAR_THRESHOLD, f64_to_sortable_u64, f32_to_sortable_u32};
+use crate::vector::core::vector32::PAR_THRESHOLD_F32;
 
 #[pymethods]
 impl Vector {
@@ -145,3 +146,99 @@ impl Vector {
     }
 
 }
+
+#[pymethods]
+impl Vector32 {
+    pub fn sort(&self) -> Vector32 {
+        let mut out = self.to_list();
+        if out.len() >= PAR_THRESHOLD_F32 {
+            out.par_sort_unstable_by_key(|&x| f32_to_sortable_u32(x));
+        } else {
+            out.sort_unstable_by_key(|&x| f32_to_sortable_u32(x));
+        }
+        Vector32::new(out)
+    }
+
+    pub fn sort_desc(&self) -> Vector32 {
+        let mut out = self.to_list();
+        if out.len() >= PAR_THRESHOLD_F32 {
+            out.par_sort_unstable_by(|a, b| f32_to_sortable_u32(*b).cmp(&f32_to_sortable_u32(*a)));
+        } else {
+            out.sort_unstable_by(|a, b| f32_to_sortable_u32(*b).cmp(&f32_to_sortable_u32(*a)));
+        }
+        Vector32::new(out)
+    }
+
+    pub fn argsort(&self) -> Vec<usize> {
+        let n = self.len_internal();
+        let mut indices: Vec<usize> = (0..n).collect();
+        self.with_slice(|s| {
+            indices.sort_unstable_by_key(|&i| f32_to_sortable_u32(s[i]));
+        });
+        indices
+    }
+
+    pub fn reverse(&self) -> Vector32 {
+        let mut v = self.to_list();
+        v.reverse();
+        Vector32::new(v)
+    }
+
+    #[pyo3(signature = (sorted = None))]
+    pub fn unique(&self, sorted: Option<bool>) -> Vector32 {
+        let should_sort = sorted.unwrap_or(true);
+        if should_sort {
+            let mut data = self.to_list();
+            data.par_sort_unstable_by_key(|&x| f32_to_sortable_u32(x));
+            data.dedup_by(|a, b| a.to_bits() == b.to_bits());
+            Vector32::new(data)
+        } else {
+            let mut seen = std::collections::HashSet::new();
+            let mut out = Vec::new();
+            self.with_slice(|s| {
+                for &val in s {
+                    if seen.insert(val.to_bits()) {
+                        out.push(val);
+                    }
+                }
+            });
+            Vector32::new(out)
+        }
+    }
+
+    #[pyo3(signature = (k, largest = true))]
+    pub fn topk(&self, k: usize, largest: Option<bool>) -> PyResult<(Vector32, Vec<usize>)> {
+        let n = self.len_internal();
+        if k == 0 || n == 0 {
+            return Ok((Vector32::new(vec![]), vec![]));
+        }
+        let k_clamped = k.min(n);
+        let is_largest = largest.unwrap_or(true);
+        let mut idx_val: Vec<(usize, f32)> = self.with_slice(|s| {
+            s.iter().enumerate().map(|(i, &v)| (i, v)).collect()
+        });
+        if is_largest {
+            idx_val.select_nth_unstable_by(k_clamped - 1, |a, b| {
+                f32_to_sortable_u32(b.1).cmp(&f32_to_sortable_u32(a.1))
+            });
+            idx_val[..k_clamped].sort_unstable_by(|a, b| {
+                f32_to_sortable_u32(b.1).cmp(&f32_to_sortable_u32(a.1))
+            });
+        } else {
+            idx_val.select_nth_unstable_by(k_clamped - 1, |a, b| {
+                f32_to_sortable_u32(a.1).cmp(&f32_to_sortable_u32(b.1))
+            });
+            idx_val[..k_clamped].sort_unstable_by(|a, b| {
+                f32_to_sortable_u32(a.1).cmp(&f32_to_sortable_u32(b.1))
+            });
+        }
+        let top_vals: Vec<f32> = idx_val[..k_clamped].iter().map(|x| x.1).collect();
+        let top_indices: Vec<usize> = idx_val[..k_clamped].iter().map(|x| x.0).collect();
+        Ok((Vector32::new(top_vals), top_indices))
+    }
+}
+
+    // -----------------------------------------------------------------------
+    // Sorting, Dedup & Reordering
+    // -----------------------------------------------------------------------
+
