@@ -453,8 +453,13 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a + b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, Vector32, or VectorInt",
+            "Expected float, Vector, Vector32, VectorInt, or VectorInt32",
         ))
     }
 
@@ -502,7 +507,12 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
     pub fn __rsub__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -529,7 +539,12 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
+        if let Ok(vi) = lhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a - b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
     /// Multiplication operator: self * other.
@@ -572,7 +587,12 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a * b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
     pub fn __rmul__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -625,7 +645,12 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
     pub fn __rtruediv__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -652,7 +677,12 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
+        if let Ok(vi) = lhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| a / b)).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
     pub fn __rfloordiv__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -679,7 +709,12 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| (a / b).floor())).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
+        if let Ok(vi) = lhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| (a / b).floor())).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
     pub fn __rmod__(&self, lhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -706,7 +741,12 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| pymod_f64(a, b))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, or VectorInt"))
+        if let Ok(vi) = lhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || other.zip_map_internal(&this, move |a, b| pymod_f64(a, b))).map(|v| v.into_pyobject(py).unwrap().into_any().unbind());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
     pub fn __floordiv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector> {
@@ -725,13 +765,23 @@ impl Vector {
             let other = v.clone();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| (a / b).floor()));
         }
+        if let Ok(v32) = rhs.extract::<PyRef<crate::vector::core::Vector32>>() {
+            let this = self.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| (a / b).floor()));
+        }
         if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt>>() {
             let this = self.clone();
             let other = vi.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| (a / b).floor()));
         }
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| (a / b).floor()));
+        }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, or VectorInt",
+            "Expected float, Vector, Vector32, VectorInt, or VectorInt32",
         ))
     }
 
@@ -756,13 +806,18 @@ impl Vector {
             let other = vi.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| pymod_f64(a, b)));
         }
+        if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| pymod_f64(a, b)));
+        }
         if let Ok(v32) = rhs.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
             let other = v32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| pymod_f64(a, b)));
         }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float, Vector, Vector32, or VectorInt",
+            "Expected float, Vector, Vector32, VectorInt, or VectorInt32",
         ))
     }
 
@@ -796,13 +851,23 @@ impl Vector {
             }
             return py.allow_threads(move || Ok(this.map_internal(move |x| x.powf(s))));
         }
-        if let Ok(v) = exp.extract::<PyRef<Vector>>() {
+        if let Ok(v32) = exp.extract::<PyRef<crate::vector::core::Vector32>>() {
             let this = self.clone();
-            let other = v.clone();
+            let other = v32.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a.powf(b)));
+        }
+        if let Ok(vi) = exp.extract::<PyRef<crate::vector::core::VectorInt>>() {
+            let this = self.clone();
+            let other = vi.to_f64();
+            return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a.powf(b)));
+        }
+        if let Ok(vi32) = exp.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let this = self.clone();
+            let other = vi32.to_f64();
             return py.allow_threads(move || this.zip_map_internal(&other, move |a, b| a.powf(b)));
         }
         Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
+            "Expected float, Vector, Vector32, VectorInt, or VectorInt32",
         ))
     }
 
@@ -1222,6 +1287,10 @@ impl Vector32 {
                 let vi_f32 = vi.to_f32();
                 return Ok(self.zip_map_internal(&vi_f32, |x, y| x + y)?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x + y)?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for +"))
         })
     }
@@ -1252,6 +1321,10 @@ impl Vector32 {
                 let vi_f32 = vi.to_f32();
                 return Ok(self.zip_map_internal(&vi_f32, |x, y| x - y)?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x - y)?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for -"))
         })
     }
@@ -1272,6 +1345,10 @@ impl Vector32 {
                 return Ok(v.zip_map_internal(&a, |x, y| x - y)?.into_py(py));
             }
             if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(vi_f32.zip_map_internal(self, |x, y| x - y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(vi_f32.zip_map_internal(self, |x, y| x - y)?.into_py(py));
             }
@@ -1298,6 +1375,10 @@ impl Vector32 {
                 return Ok(a.zip_map_internal(&v, |x, y| x * y)?.into_py(py));
             }
             if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x * y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(self.zip_map_internal(&vi_f32, |x, y| x * y)?.into_py(py));
             }
@@ -1331,6 +1412,10 @@ impl Vector32 {
                 let vi_f32 = vi.to_f32();
                 return Ok(self.zip_map_internal(&vi_f32, |x, y| x / y)?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x / y)?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for /"))
         })
     }
@@ -1351,6 +1436,10 @@ impl Vector32 {
                 return Ok(v.zip_map_internal(&a, |x, y| x / y)?.into_py(py));
             }
             if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(vi_f32.zip_map_internal(self, |x, y| x / y)?.into_py(py));
+            }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
                 let vi_f32 = vi.to_f32();
                 return Ok(vi_f32.zip_map_internal(self, |x, y| x / y)?.into_py(py));
             }
@@ -1378,6 +1467,10 @@ impl Vector32 {
                 let vi_f32 = vi.to_f32();
                 return Ok(vi_f32.zip_map_internal(self, |x, y| (x / y).floor())?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(vi_f32.zip_map_internal(self, |x, y| (x / y).floor())?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for //"))
         })
     }
@@ -1402,6 +1495,10 @@ impl Vector32 {
                 let vi_f32 = vi.to_f32();
                 return Ok(vi_f32.zip_map_internal(self, |x, y| pymod_f32(x, y))?.into_py(py));
             }
+            if let Ok(vi) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(vi_f32.zip_map_internal(self, |x, y| pymod_f32(x, y))?.into_py(py));
+            }
             Err(pyo3::exceptions::PyTypeError::new_err("Unsupported operand type for %"))
         })
     }
@@ -1423,41 +1520,68 @@ impl Vector32 {
             if let Ok(s) = exp.extract::<f32>() {
                 return Ok(self.map_internal(move |x| x.powf(s)).into_py(py));
             }
-            if let Ok(v) = exp.extract::<PyRef<Vector32>>() {
-                return Ok(self.zip_map_internal(&v, |a, b| a.powf(b))?.into_py(py));
+            if let Ok(v) = exp.extract::<PyRef<Vector>>() {
+                let a = self.to_f64();
+                return Ok(a.zip_map_internal(&v, |x, y| x.powf(y))?.into_py(py));
             }
-            Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector32"))
+            if let Ok(vi) = exp.extract::<PyRef<crate::vector::core::VectorInt>>() {
+                let vi_f32 = vi.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x.powf(y))?.into_py(py));
+            }
+            if let Ok(vi32) = exp.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+                let vi_f32 = vi32.to_f32();
+                return Ok(self.zip_map_internal(&vi_f32, |x, y| x.powf(y))?.into_py(py));
+            }
+            Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
         })
     }
 
-    pub fn __floordiv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector32> {
+    pub fn __floordiv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
         if let Ok(s) = rhs.extract::<f32>() {
             if s == 0.0 { return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero")); }
-            return Ok(self.map_internal(move |x| (x / s).floor()));
+            return Ok(self.map_internal(move |x| (x / s).floor()).into_py(py));
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
-            return self.zip_map_internal(&v, |a, b| (a / b).floor());
+            return Ok(self.zip_map_internal(&v, |a, b| (a / b).floor())?.into_py(py));
+        }
+        if let Ok(v) = rhs.extract::<PyRef<crate::vector::core::Vector>>() {
+            let a = self.to_f64();
+            return Ok(a.zip_map_internal(&v, |x, y| (x / y).floor())?.into_py(py));
         }
         if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt>>() {
             let vi_f32 = vi.to_f32();
-            return self.zip_map_internal(&vi_f32, |a, b| (a / b).floor());
+            return Ok(self.zip_map_internal(&vi_f32, |a, b| (a / b).floor())?.into_py(py));
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector32, or VectorInt"))
+        if let Ok(vi32) = rhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let vi_f32 = vi32.to_f32();
+            return Ok(self.zip_map_internal(&vi_f32, |a, b| (a / b).floor())?.into_py(py));
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
-    pub fn __mod__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<Vector32> {
+    pub fn __mod__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
         if let Ok(s) = rhs.extract::<f32>() {
             if s == 0.0 { return Err(pyo3::exceptions::PyZeroDivisionError::new_err("modulo by zero")); }
-            return Ok(self.map_internal(move |x| pymod_f32(x, s)));
+            return Ok(self.map_internal(move |x| pymod_f32(x, s)).into_py(py));
         }
         if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
-            return self.zip_map_internal(&v, |a, b| pymod_f32(a, b));
+            return Ok(self.zip_map_internal(&v, |a, b| pymod_f32(a, b))?.into_py(py));
+        }
+        if let Ok(v) = rhs.extract::<PyRef<crate::vector::core::Vector>>() {
+            let a = self.to_f64();
+            return Ok(a.zip_map_internal(&v, |x, y| pymod_f64(x, y))?.into_py(py));
         }
         if let Ok(vi) = rhs.extract::<PyRef<crate::vector::core::VectorInt>>() {
             let vi_f32 = vi.to_f32();
-            return self.zip_map_internal(&vi_f32, |a, b| pymod_f32(a, b));
+            return Ok(self.zip_map_internal(&vi_f32, |a, b| pymod_f32(a, b))?.into_py(py));
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector32, or VectorInt"))
+        if let Ok(vi32) = rhs.extract::<PyRef<crate::vector::core::VectorInt32>>() {
+            let vi_f32 = vi32.to_f32();
+            return Ok(self.zip_map_internal(&vi_f32, |a, b| pymod_f32(a, b))?.into_py(py));
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, or VectorInt32"))
     }
 
     // Named arithmetic methods
@@ -1483,10 +1607,10 @@ impl Vector32 {
     pub fn pow_scalar(&self, exp: f32) -> Vector32 { self.map_internal(move |x| x.powf(exp)) }
 
     /// Floor division (alias of `__floordiv__`).
-    pub fn floordiv(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector32> { self.__floordiv__(other) }
+    pub fn floordiv(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__floordiv__(other) }
 
     /// Modulo (alias of `__mod__`).
-    pub fn modulo(&self, other: &Bound<'_, PyAny>) -> PyResult<Vector32> { self.__mod__(other) }
+    pub fn modulo(&self, other: &Bound<'_, PyAny>) -> PyResult<PyObject> { self.__mod__(other) }
 }
 
 #[pymethods]

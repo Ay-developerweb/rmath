@@ -80,9 +80,9 @@ def test_float_divmod_identity(cls):
 def test_reflected_float_scalar_ops(cls):
     v = cls([-3.0, 2.0])
     assert (5 // v).tolist() == [-2.0, 2.0]
-    assert (5 % v).tolist() == [-4.0, 1.0]
+    assert (5 % v).tolist() == [-1.0, 1.0]
     assert (5.0 // v).tolist() == [-2.0, 2.0]
-    assert (5.0 % v).tolist() == [-4.0, 1.0]
+    assert (5.0 % v).tolist() == [-1.0, 1.0]
 
 
 def test_scalar_mod_matches_python():
