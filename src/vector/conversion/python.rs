@@ -5,11 +5,12 @@ use pyo3::types::PyList;
 use std::sync::Arc;
 
 use crate::array::Array;
-use crate::vector::core::{Vector, Vector32, VectorInt};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
 use crate::vector::core::float_list_from;
 use crate::vector::core::{INLINE_MAX, SAFE_ALLOC_LIMIT, VectorStorage, VectorStorage32};
 use crate::vector::core::vector32::INLINE_MAX_F32;
 use crate::vector::core::vector_int::{VectorStorageInt, INLINE_MAX_I64};
+use crate::vector::core::vector_int32::{VectorStorageInt32, INLINE_MAX_I32};
 
 #[pymethods]
 impl Vector {
@@ -305,6 +306,31 @@ impl VectorInt {
         })
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Functional ──────────────────────────────────────────────────────────
+
+    pub fn map(&self, f: &Bound<'_, PyAny>) -> PyResult<VectorInt32> {
+        self.with_slice(|s| {
+            let out: Vec<i32> = s.iter()
+                .map(|&x| f.call1((x,))?.extract::<i32>())
+                .collect::<PyResult<Vec<i32>>>()?;
+            Ok(VectorInt32::new(out))
+        })
+    }
+
+    pub fn zip_map(&self, other: &VectorInt32, f: &Bound<'_, PyAny>) -> PyResult<VectorInt32> {
+        self.with_slice(|a| {
+            other.with_slice(|b| {
+                let out: Vec<i32> = a.iter().zip(b.iter())
+                    .map(|(&x, &y)| f.call1((x, y))?.extract::<i32>())
+                    .collect::<PyResult<Vec<i32>>>()?;
+                Ok(VectorInt32::new(out))
+            })
+        })
+    }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -312,6 +338,13 @@ impl VectorInt {
 
     pub fn tolist(&self) -> Vec<i64> { self.to_list_internal() }
 }
+#[pymethods]
+impl VectorInt32 {
+    pub fn to_list(&self) -> Vec<i32> { self.to_list_internal() }
+
+    pub fn tolist(&self) -> Vec<i32> { self.to_list_internal() }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -361,3 +394,52 @@ impl VectorInt {
         Array::from_flat(data, vec![n])
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Conversion ──────────────────────────────────────────────────────────
+
+    pub fn to_f64(&self) -> Vector {
+        self.with_slice(|s| {
+            let f64_vec: Vec<f64> = s.iter().map(|&x| x as f64).collect();
+            Vector::new(f64_vec)
+        })
+    }
+
+    pub fn to_f32(&self) -> Vector32 {
+        self.with_slice(|s| {
+            let f32_vec: Vec<f32> = s.iter().map(|&x| x as f32).collect();
+            Vector32::new(f32_vec)
+        })
+    }
+
+    /// Copy underlying data to a plain Vec<i32> (useful for benchmarking / interop).
+    pub fn copy_to_vec(&self) -> Vec<i32> {
+        self.with_slice(|s| s.to_vec())
+    }
+
+    /// Return a LazyPipeline over this vector's data (promoted to f64 for pipeline compatibility).
+    pub fn lazy(&self) -> crate::scalar::LazyPipeline {
+        let data_f64: Vec<f64> = self.with_slice(|s| s.iter().map(|&x| x as f64).collect());
+        crate::scalar::from_shared_buffer(Arc::new(data_f64))
+    }
+
+    /// Consume this VectorInt32 into an Array (promoted to float64).
+    ///
+    /// After this call, the VectorInt32 becomes empty (shape [0]).
+    pub fn into_array(&mut self) -> Array {
+        let data_i64 = match std::mem::replace(
+            &mut self.storage,
+            VectorStorageInt32::Inline([0; INLINE_MAX_I32], 0),
+        ) {
+            VectorStorageInt32::Heap(arc) => match Arc::try_unwrap(arc) {
+                Ok(vec) => vec,
+                Err(arc) => arc.to_vec(),
+            },
+            VectorStorageInt32::Inline(arr, n) => arr[..n].to_vec(),
+        };
+        let data: Vec<f64> = data_i64.into_iter().map(|x| x as f64).collect();
+        let n = data.len();
+        Array::from_flat(data, vec![n])
+    }
+}
+

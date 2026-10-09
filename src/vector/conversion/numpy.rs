@@ -3,7 +3,7 @@
 use numpy::{PyArray1, PyReadonlyArrayDyn};
 use pyo3::prelude::*;
 
-use crate::vector::core::{Vector, Vector32, VectorInt};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
 
 #[pymethods]
 impl Vector {
@@ -24,8 +24,12 @@ impl Vector {
                     let int_vec: Vec<i64> = self.with_slice(|s| s.iter().map(|&x| x as i64).collect());
                     Ok(crate::vector::core::VectorInt::new(int_vec).into_py(py))
                 }
+                "int32" | "i32" => {
+                    let int_vec: Vec<i32> = self.with_slice(|s| s.iter().map(|&x| x as i32).collect());
+                    Ok(crate::vector::core::VectorInt32::new(int_vec).into_py(py))
+                }
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'float64', 'float32', or 'int64'",
+                    "Unsupported dtype: '{}'. Choose 'float64', 'float32', 'int64', or 'int32'",
                     dtype
                 ))),
             }
@@ -84,8 +88,12 @@ impl Vector32 {
                     let int_vec: Vec<i64> = self.with_slice(|s| s.iter().map(|&x| x as i64).collect());
                     Ok(crate::vector::core::VectorInt::new(int_vec).into_py(py))
                 }
+                "int32" | "i32" => {
+                    let int_vec: Vec<i32> = self.with_slice(|s| s.iter().map(|&x| x as i32).collect());
+                    Ok(crate::vector::core::VectorInt32::new(int_vec).into_py(py))
+                }
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'float64', 'float32', or 'int64'",
+                    "Unsupported dtype: '{}'. Choose 'float64', 'float32', 'int64', or 'int32'",
                     dtype
                 ))),
             }
@@ -191,6 +199,62 @@ impl VectorInt {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected a numpy array of int64 or int32"))
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── NumPy Interop ───────────────────────────────────────────────────────
+
+    #[pyo3(signature = (dtype=None, copy=None))]
+    pub fn __array__<'py>(
+        &self,
+        py: Python<'py>,
+        dtype: Option<Bound<'py, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let np = py.import("numpy")?;
+        let list = self.to_list_internal();
+        let arr = np.call_method1("array", (list, "int32"))?;
+        if let Some(dt) = dtype {
+            let kwargs = pyo3::types::PyDict::new(py);
+            kwargs.set_item("dtype", dt)?;
+            if let Some(c) = copy {
+                kwargs.set_item("copy", c)?;
+            }
+            return arr.call_method("__array__", (), Some(&kwargs));
+        }
+        Ok(arr)
+    }
+
+    pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let np = py.import("numpy")?;
+        let list = self.to_list_internal();
+        np.call_method1("array", (list, "int32"))
+    }
+
+    /// Create a VectorInt32 directly from a NumPy ndarray without Python iteration.
+    #[staticmethod]
+    pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<i32>>() {
+            if let Ok(slice) = np_arr.as_slice() {
+                return Ok(VectorInt32::from_slice(slice));
+            }
+        }
+        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<i64>>() {
+            if let Ok(slice) = np_arr.as_slice() {
+                let mut out = Vec::with_capacity(slice.len());
+                for &x in slice {
+                    out.push(i32::try_from(x).map_err(|_| {
+                        pyo3::exceptions::PyOverflowError::new_err(format!(
+                            "int {} out of range for int32", x
+                        ))
+                    })?);
+                }
+                return Ok(VectorInt32::new(out));
+            }
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected a numpy array of int32 or int64"))
+    }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -198,16 +262,38 @@ impl VectorInt {
         Python::with_gil(|py| {
             match dtype.to_lowercase().as_str() {
                 "int64" | "i64" | "int" => Ok(self.clone().into_py(py)),
+                "int32" | "i32" => {
+                    let int_vec: Vec<i32> = self.with_slice(|s| s.iter().map(|&x| x as i32).collect());
+                    Ok(VectorInt32::new(int_vec).into_py(py))
+                }
                 "float64" | "f64" | "float" | "double" => Ok(self.to_f64().into_py(py)),
                 "float32" | "f32" | "single" => Ok(self.to_f32().into_py(py)),
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'int64', 'float64', or 'float32'",
+                    "Unsupported dtype: '{}'. Choose 'int64', 'int32', 'float64', or 'float32'",
                     dtype
                 ))),
             }
         })
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            match dtype.to_lowercase().as_str() {
+                "int32" | "i32" => Ok(self.clone().into_py(py)),
+                "int64" | "i64" | "int" => Ok(self.to_i64().into_py(py)),
+                "float64" | "f64" | "float" | "double" => Ok(self.to_f64().into_py(py)),
+                "float32" | "f32" | "single" => Ok(self.to_f32().into_py(py)),
+                _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Unsupported dtype: '{}'. Choose 'int32', 'int64', 'float64', or 'float32'",
+                    dtype
+                ))),
+            }
+        })
+    }
+}
+
 
 /// Create a Vector directly from a NumPy ndarray without Python iteration.
 #[pyfunction]

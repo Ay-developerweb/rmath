@@ -146,8 +146,24 @@ impl VectorInt {
 #[pymethods]
 impl VectorInt {
     #[new]
-    #[pyo3(signature = (data = None))]
-    pub fn py_new(_py: Python<'_>, data: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+    #[pyo3(signature = (data = None, dtype = None))]
+    pub fn py_new(_py: Python<'_>, data: Option<&Bound<'_, PyAny>>, dtype: Option<&str>) -> PyResult<Self> {
+        if let Some(dt) = dtype {
+            match dt.to_ascii_lowercase().as_str() {
+                "int64" | "i64" | "int" => {}
+                "int32" | "i32" => {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "dtype='int32' requires VectorInt32 (VectorInt only supports 'int64')",
+                    ))
+                }
+                other => {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "VectorInt only supports dtype='int64', got '{}'",
+                        other
+                    )))
+                }
+            }
+        }
         let Some(data) = data else {
             return Ok(VectorInt::new(Vec::new()));
         };
@@ -289,7 +305,7 @@ impl VectorInt {
     /// Create a VectorInt from any buffer-protocol compliant Python object.
     #[staticmethod]
     pub fn from_buffer(buffer: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Self::py_new(buffer.py(), Some(buffer))
+        Self::py_new(buffer.py(), Some(buffer), None)
     }
 
     /// Arithmetic sum of a range [start, stop) with `step`.

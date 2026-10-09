@@ -2,7 +2,7 @@
 
 use pyo3::prelude::*;
 
-use crate::vector::core::{Vector, Vector32, VectorInt};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
 use crate::vector::kernels;
 use crate::vector::core::ELEM_PAR_THRESHOLD;
 
@@ -269,6 +269,45 @@ impl VectorInt {
     pub fn atan2_scalar(&self, x: f64) -> Vector { self.to_f64().atan2_scalar(x) }
     pub fn lerp_scalar(&self, other: f64, t: f64) -> Vector { self.to_f64().lerp_scalar(other, t) }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Math / Trig (promote to Vector f64) ────────────────────────────────
+
+    pub fn sin(&self) -> Vector { self.to_f64().sin() }
+    pub fn cos(&self) -> Vector { self.to_f64().cos() }
+    pub fn tan(&self) -> Vector { self.to_f64().tan() }
+    pub fn asin(&self) -> Vector { self.to_f64().asin() }
+    pub fn acos(&self) -> Vector { self.to_f64().acos() }
+    pub fn atan(&self) -> Vector { self.to_f64().atan() }
+    pub fn sinh(&self) -> Vector { self.to_f64().sinh() }
+    pub fn cosh(&self) -> Vector { self.to_f64().cosh() }
+    pub fn tanh(&self) -> Vector { self.to_f64().tanh() }
+    pub fn exp(&self) -> Vector { self.to_f64().exp() }
+    pub fn exp2(&self) -> Vector { self.to_f64().exp2() }
+    pub fn expm1(&self) -> Vector { self.to_f64().expm1() }
+    pub fn log(&self) -> Vector { self.to_f64().log() }
+    pub fn log2(&self) -> Vector { self.to_f64().log2() }
+    pub fn log10(&self) -> Vector { self.to_f64().log10() }
+    pub fn log1p(&self) -> Vector { self.to_f64().log1p() }
+    pub fn sqrt(&self) -> Vector { self.to_f64().sqrt() }
+    pub fn cbrt(&self) -> Vector { self.to_f64().cbrt() }
+    pub fn abs(&self) -> Vector { self.to_f64().abs() }
+    pub fn ceil(&self) -> Vector { self.to_f64().ceil() }
+    pub fn floor(&self) -> Vector { self.to_f64().floor() }
+    pub fn round(&self) -> Vector { self.to_f64().round() }
+    pub fn trunc(&self) -> Vector { self.to_f64().trunc() }
+    pub fn fract(&self) -> Vector { self.to_f64().fract() }
+    pub fn signum(&self) -> Vector { self.to_f64().signum() }
+    pub fn recip(&self) -> Vector { self.to_f64().recip() }
+    pub fn sigmoid(&self) -> Vector { self.to_f64().sigmoid() }
+
+    pub fn clamp(&self, lo: f64, hi: f64) -> Vector { self.to_f64().clamp(lo, hi) }
+    pub fn clip(&self, lo: f64, hi: f64) -> Vector { self.to_f64().clip(lo, hi) }
+    pub fn hypot_scalar(&self, y: f64) -> Vector { self.to_f64().hypot_scalar(y) }
+    pub fn atan2_scalar(&self, x: f64) -> Vector { self.to_f64().atan2_scalar(x) }
+    pub fn lerp_scalar(&self, other: f64, t: f64) -> Vector { self.to_f64().lerp_scalar(other, t) }
+}
+
 
 // ---------------------------------------------------------------------------
 // Free-function math wrappers (module-level functional style)

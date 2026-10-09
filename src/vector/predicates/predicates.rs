@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use crate::vector::core::{Vector, Vector32, VectorInt};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
 use crate::vector::core::{PAR_THRESHOLD, VectorStorage};
 
 #[pymethods]
@@ -233,6 +233,42 @@ impl VectorInt {
         self.with_slice(|s| vec![false; s.len()])
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Predicates (integer-specific) ───────────────────────────────────────
+
+    pub fn is_prime(&self) -> Vec<bool> {
+        fn prime_check(n: i32) -> bool {
+            if n < 2 { return false; }
+            if n < 4 { return true; }
+            if n % 2 == 0 || n % 3 == 0 { return false; }
+            let mut i = 5;
+            while i * i <= n {
+                if n % i == 0 || n % (i + 2) == 0 { return false; }
+                i += 6;
+            }
+            true
+        }
+        self.with_slice(|s| s.iter().map(|&x| prime_check(x)).collect())
+    }
+
+    pub fn is_integer(&self) -> Vec<bool> {
+        self.with_slice(|s| vec![true; s.len()])
+    }
+
+    pub fn isfinite(&self) -> Vec<bool> {
+        self.with_slice(|s| vec![true; s.len()])
+    }
+
+    pub fn isinf(&self) -> Vec<bool> {
+        self.with_slice(|s| vec![false; s.len()])
+    }
+
+    pub fn isnan(&self) -> Vec<bool> {
+        self.with_slice(|s| vec![false; s.len()])
+    }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -250,6 +286,23 @@ impl VectorInt {
         self.with_slice(|s| s.iter().map(|&x| x < val).collect())
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Filtering & Masking ─────────────────────────────────────────────────
+
+    pub fn eq_mask(&self, val: i32) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|&x| x == val).collect())
+    }
+
+    pub fn gt_mask(&self, val: i32) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|&x| x > val).collect())
+    }
+
+    pub fn lt_mask(&self, val: i32) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|&x| x < val).collect())
+    }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -275,6 +328,31 @@ impl VectorInt {
         self.with_slice(|s| s.iter().map(|&x| x < 0).collect())
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Predicates ──────────────────────────────────────────────────────────
+
+    pub fn any(&self) -> bool {
+        self.with_slice(|s| s.iter().any(|&x| x != 0))
+    }
+
+    pub fn all(&self) -> bool {
+        self.with_slice(|s| s.iter().all(|&x| x != 0))
+    }
+
+    pub fn is_zero(&self) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|&x| x == 0).collect())
+    }
+
+    pub fn is_positive(&self) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|&x| x > 0).collect())
+    }
+
+    pub fn is_negative(&self) -> Vec<bool> {
+        self.with_slice(|s| s.iter().map(|&x| x < 0).collect())
+    }
+}
+
 
 // ---------------------------------------------------------------------------
 // Free-function predicates

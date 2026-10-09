@@ -5,11 +5,12 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use crate::vector::core::{Vector, Vector32, VectorInt};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
 use crate::vector::core::VectorStorage;
 use crate::vector::core::{PAR_THRESHOLD, f64_to_sortable_u64, f32_to_sortable_u32, fast_max_slice, fast_min_slice};
 use crate::vector::core::vector32::PAR_THRESHOLD_F32;
 use crate::vector::core::vector_int::PAR_THRESHOLD_I64;
+use crate::vector::core::vector_int32::PAR_THRESHOLD_I32;
 
 #[pymethods]
 impl Vector {
@@ -1214,6 +1215,14 @@ impl VectorInt {
     pub fn cumsum(&self) -> VectorInt { self.cumulative_sum() }
     pub fn cumprod(&self) -> VectorInt { self.cumulative_product() }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── cumsum/cumprod aliases ──────────────────────────────────────────────
+
+    pub fn cumsum(&self) -> VectorInt32 { self.cumulative_sum() }
+    pub fn cumprod(&self) -> VectorInt32 { self.cumulative_product() }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -1254,6 +1263,46 @@ impl VectorInt {
         }))
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Diff, Dot ───────────────────────────────────────────────────────────
+
+    #[pyo3(signature = (n = 1))]
+    pub fn diff(&self, n: usize) -> VectorInt32 {
+        self.with_slice(|s| {
+            let mut data = s.to_vec();
+            for _ in 0..n {
+                if data.len() <= 1 { break; }
+                let mut new_data = Vec::with_capacity(data.len() - 1);
+                for i in 1..data.len() {
+                    new_data.push(data[i] - data[i - 1]);
+                }
+                data = new_data;
+            }
+            VectorInt32::new(data)
+        })
+    }
+
+    pub fn dot(&self, other: &VectorInt32) -> PyResult<i32> {
+        let a_len = self.len_internal();
+        let b_len = other.len_internal();
+        if a_len != b_len {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Length mismatch: {} vs {}", a_len, b_len
+            )));
+        }
+        Ok(self.with_slice(|a| {
+            other.with_slice(|b| {
+                if a_len >= PAR_THRESHOLD_I32 {
+                    a.par_iter().zip(b.par_iter()).map(|(&x, &y)| x * y).sum()
+                } else {
+                    a.iter().zip(b.iter()).map(|(&x, &y)| x * y).sum()
+                }
+            })
+        }))
+    }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -1281,6 +1330,33 @@ impl VectorInt {
         })
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    pub fn cumulative_sum(&self) -> VectorInt32 {
+        self.with_slice(|s| {
+            let mut prefix = Vec::with_capacity(s.len());
+            let mut acc = 0_i32;
+            for &x in s {
+                acc += x;
+                prefix.push(acc);
+            }
+            VectorInt32::new(prefix)
+        })
+    }
+
+    pub fn cumulative_product(&self) -> VectorInt32 {
+        self.with_slice(|s| {
+            let mut prefix = Vec::with_capacity(s.len());
+            let mut acc = 1_i32;
+            for &x in s {
+                acc *= x;
+                prefix.push(acc);
+            }
+            VectorInt32::new(prefix)
+        })
+    }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -1370,6 +1446,95 @@ impl VectorInt {
         })
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Reductions ──────────────────────────────────────────────────────────
+
+    pub fn sum(&self) -> i32 {
+        self.with_slice(|s| {
+            if s.len() >= PAR_THRESHOLD_I32 {
+                s.par_iter().copied().sum()
+            } else {
+                s.iter().copied().sum()
+            }
+        })
+    }
+
+    pub fn prod(&self) -> i32 {
+        self.with_slice(|s| {
+            if s.len() >= PAR_THRESHOLD_I32 {
+                s.par_iter().copied().product()
+            } else {
+                s.iter().copied().product()
+            }
+        })
+    }
+
+    pub fn min(&self) -> PyResult<i32> {
+        if self.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err("min() called on empty VectorInt32"));
+        }
+        Ok(self.with_slice(|s| {
+            if s.len() >= PAR_THRESHOLD_I32 {
+                *s.par_iter().min().unwrap_or(&0)
+            } else {
+                *s.iter().min().unwrap_or(&0)
+            }
+        }))
+    }
+
+    pub fn max(&self) -> PyResult<i32> {
+        if self.is_empty() {
+            return Err(pyo3::exceptions::PyValueError::new_err("max() called on empty VectorInt32"));
+        }
+        Ok(self.with_slice(|s| {
+            if s.len() >= PAR_THRESHOLD_I32 {
+                *s.par_iter().max().unwrap_or(&0)
+            } else {
+                *s.iter().max().unwrap_or(&0)
+            }
+        }))
+    }
+
+    pub fn vsum(&self) -> i32 { self.sum() }
+
+    pub fn vmin(&self) -> PyResult<i32> { self.min() }
+
+    pub fn vmax(&self) -> PyResult<i32> { self.max() }
+
+    /// Softmax via float64 promotion.
+    #[pyo3(name = "softmax")]
+    pub fn softmax_py(&self, py: Python<'_>) -> Vector { self.to_f64().softmax_py(py) }
+
+    /// Standardize (zero-mean, unit-variance) via float64 promotion.
+    #[pyo3(name = "standardize")]
+    pub fn standardize_py(&self, py: Python<'_>) -> Vector { self.to_f64().standardize_py(py) }
+
+    pub fn argmin(&self) -> isize {
+        self.with_slice(|s| {
+            if s.is_empty() { return -1; }
+            let mut min_idx = 0;
+            let mut min_val = s[0];
+            for (i, &val) in s.iter().enumerate().skip(1) {
+                if val < min_val { min_val = val; min_idx = i; }
+            }
+            min_idx as isize
+        })
+    }
+
+    pub fn argmax(&self) -> isize {
+        self.with_slice(|s| {
+            if s.is_empty() { return -1; }
+            let mut max_idx = 0;
+            let mut max_val = s[0];
+            for (i, &val) in s.iter().enumerate().skip(1) {
+                if val > max_val { max_val = val; max_idx = i; }
+            }
+            max_idx as isize
+        })
+    }
+}
+
 
 // ---------------------------------------------------------------------------
 // Free-function reducers

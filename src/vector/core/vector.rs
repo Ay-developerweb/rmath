@@ -444,50 +444,86 @@ pub fn linspace(start: f64, stop: f64, num: usize) -> Vector {
     Vector::linspace(start, stop, num)
 }
 
+/// Element dtype for the module-level fill constructors.
+enum FillDType {
+    F64,
+    F32,
+    I64,
+    I32,
+}
+
+/// Parse a fill-constructor dtype argument. `None` means `"float64"`.
+/// Accepts the same aliases as `astype`; unknown strings raise `ValueError`
+/// instead of silently falling back to the default container.
+fn parse_fill_dtype(dtype: Option<&str>) -> PyResult<FillDType> {
+    match dtype {
+        None => Ok(FillDType::F64),
+        Some(s) => match s.to_ascii_lowercase().as_str() {
+            "float64" | "f64" | "float" | "double" => Ok(FillDType::F64),
+            "float32" | "f32" | "single" => Ok(FillDType::F32),
+            "int64" | "i64" | "int" => Ok(FillDType::I64),
+            "int32" | "i32" => Ok(FillDType::I32),
+            other => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Unsupported dtype: '{}'. Choose 'float64', 'float32', 'int64', or 'int32'",
+                other
+            ))),
+        },
+    }
+}
+
 /// Create a new Vector of length `n` filled with zeros.
 ///
 /// Optimized for zero-allocation when `n <= 32`.
-/// If dtype="int64", returns a VectorInt instead.
+/// `dtype` selects the container: `"float64"` (default), `"float32"`
+/// (returns `Vector32`), `"int64"` (returns `VectorInt`), or `"int32"`
+/// (returns `VectorInt32`). Unknown dtypes raise `ValueError`.
 #[pyfunction]
 #[pyo3(signature = (n, dtype = None))]
-pub fn zeros(n: usize, dtype: Option<&str>) -> PyObject {
-    Python::with_gil(|py| {
-        match dtype {
-            Some("int64") | Some("int") | Some("i64") => VectorInt::zeros_internal(n).into_py(py),
-            _ => Vector::zeros_internal(n).into_py(py),
-        }
-    })
+pub fn zeros(n: usize, dtype: Option<&str>) -> PyResult<PyObject> {
+    let kind = parse_fill_dtype(dtype)?;
+    Ok(Python::with_gil(|py| match kind {
+        FillDType::F64 => Vector::zeros_internal(n).into_py(py),
+        FillDType::F32 => crate::vector::core::Vector32::zeros_internal(n).into_py(py),
+        FillDType::I64 => crate::vector::core::VectorInt::zeros_internal(n).into_py(py),
+        FillDType::I32 => crate::vector::core::VectorInt32::zeros_internal(n).into_py(py),
+    }))
 }
 
 /// Create a new Vector of length `n` filled with ones.
 ///
 /// Optimized for zero-allocation when `n <= 32`.
-/// If dtype="int64", returns a VectorInt instead.
+/// `dtype` selects the container: `"float64"` (default), `"float32"`
+/// (returns `Vector32`), `"int64"` (returns `VectorInt`), or `"int32"`
+/// (returns `VectorInt32`). Unknown dtypes raise `ValueError`.
 #[pyfunction]
 #[pyo3(signature = (n, dtype = None))]
-pub fn ones(n: usize, dtype: Option<&str>) -> PyObject {
-    Python::with_gil(|py| {
-        match dtype {
-            Some("int64") | Some("int") | Some("i64") => VectorInt::ones_internal(n).into_py(py),
-            _ => Vector::ones_internal(n).into_py(py),
-        }
-    })
+pub fn ones(n: usize, dtype: Option<&str>) -> PyResult<PyObject> {
+    let kind = parse_fill_dtype(dtype)?;
+    Ok(Python::with_gil(|py| match kind {
+        FillDType::F64 => Vector::ones_internal(n).into_py(py),
+        FillDType::F32 => crate::vector::core::Vector32::full_internal(n, 1.0_f32).into_py(py),
+        FillDType::I64 => crate::vector::core::VectorInt::ones_internal(n).into_py(py),
+        FillDType::I32 => crate::vector::core::VectorInt32::ones_internal(n).into_py(py),
+    }))
 }
 
 /// Create a new Vector of length `n` filled with a specific value.
 ///
 /// Optimized for zero-allocation when `n <= 32`.
 /// If val is an integer, returns VectorInt; if float, returns Vector.
+/// Non-numeric values raise `TypeError`.
 #[pyfunction]
 #[pyo3(signature = (n, val))]
-pub fn full(n: usize, val: &Bound<'_, PyAny>) -> PyObject {
+pub fn full(n: usize, val: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     Python::with_gil(|py| {
         if let Ok(i) = val.extract::<i64>() {
-            VectorInt::full_internal(n, i).into_py(py)
+            Ok(VectorInt::full_internal(n, i).into_py(py))
         } else if let Ok(f) = val.extract::<f64>() {
-            Vector::full_internal(n, f).into_py(py)
+            Ok(Vector::full_internal(n, f).into_py(py))
         } else {
-            Vector::full_internal(n, 0.0).into_py(py)
+            Err(pyo3::exceptions::PyTypeError::new_err(
+                "full() val must be an int or float",
+            ))
         }
     })
 }

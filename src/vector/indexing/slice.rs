@@ -2,7 +2,7 @@
 
 use pyo3::prelude::*;
 
-use crate::vector::core::{Vector, Vector32, VectorInt};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
 
 #[pymethods]
 impl Vector {
@@ -134,3 +134,50 @@ impl VectorInt {
         VectorInt::new(v)
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Head / Tail ─────────────────────────────────────────────────────────
+
+    pub fn head(&self, n: usize) -> VectorInt32 {
+        self.with_slice(|s| {
+            let end = n.min(s.len());
+            VectorInt32::from_slice(&s[..end])
+        })
+    }
+
+    pub fn tail(&self, n: usize) -> VectorInt32 {
+        self.with_slice(|s| {
+            let start = s.len().saturating_sub(n);
+            VectorInt32::from_slice(&s[start..])
+        })
+    }
+
+    /// Split into chunks of size `chunk_size`.  Last chunk may be smaller.
+    pub fn chunks(&self, chunk_size: usize) -> PyResult<Vec<VectorInt32>> {
+        if chunk_size == 0 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "chunk_size must be > 0",
+            ));
+        }
+        Ok(self.with_slice(|s| {
+            s.chunks(chunk_size)
+                .map(|c| VectorInt32::from_slice(c))
+                .collect()
+        }))
+    }
+
+    /// Append a single value, returning a new VectorInt32.
+    pub fn append(&self, val: i32) -> VectorInt32 {
+        let mut v = self.with_slice(|s| s.to_vec());
+        v.push(val);
+        VectorInt32::new(v)
+    }
+
+    /// Concatenate another VectorInt32, returning a new VectorInt32.
+    pub fn extend(&self, other: &VectorInt32) -> VectorInt32 {
+        let mut v = self.with_slice(|s| s.to_vec());
+        other.with_slice(|s| v.extend_from_slice(s));
+        VectorInt32::new(v)
+    }
+}
+

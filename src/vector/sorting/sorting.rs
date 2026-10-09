@@ -4,7 +4,7 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 
 use crate::array::Array;
-use crate::vector::core::{Vector, Vector32, VectorInt};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
 use crate::vector::core::{PAR_THRESHOLD, f64_to_sortable_u64, f32_to_sortable_u32};
 use crate::vector::core::vector32::PAR_THRESHOLD_F32;
 
@@ -333,6 +333,33 @@ impl VectorInt {
         })
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Unique / TopK ───────────────────────────────────────────────────────
+
+    pub fn unique(&self) -> VectorInt32 {
+        self.with_slice(|s| {
+            let mut sorted = s.to_vec();
+            sorted.sort_unstable();
+            sorted.dedup();
+            VectorInt32::new(sorted)
+        })
+    }
+
+    pub fn topk(&self, k: usize) -> PyResult<(VectorInt32, Vec<usize>)> {
+        if k > self.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err("k exceeds vector length"));
+        }
+        self.with_slice(|s| {
+            let mut idx: Vec<usize> = (0..s.len()).collect();
+            idx.sort_unstable_by(|&a, &b| s[b].cmp(&s[a]));
+            let top_indices = idx[..k].to_vec();
+            let top_values: Vec<i32> = top_indices.iter().map(|&i| s[i]).collect();
+            Ok((VectorInt32::new(top_values), top_indices))
+        })
+    }
+}
+
 
 #[pymethods]
 impl VectorInt {
@@ -420,6 +447,93 @@ impl VectorInt {
         }))
     }
 }
+#[pymethods]
+impl VectorInt32 {
+    // ── Sorting ─────────────────────────────────────────────────────────────
+
+    pub fn sort(&self) -> VectorInt32 {
+        self.with_slice(|s| {
+            let mut out = s.to_vec();
+            out.sort_unstable();
+            VectorInt32::new(out)
+        })
+    }
+
+    pub fn sort_desc(&self) -> VectorInt32 {
+        self.with_slice(|s| {
+            let mut out = s.to_vec();
+            out.sort_unstable_by(|a, b| b.cmp(a));
+            VectorInt32::new(out)
+        })
+    }
+
+    pub fn argsort(&self) -> Vec<usize> {
+        self.with_slice(|s| {
+            let mut idx: Vec<usize> = (0..s.len()).collect();
+            idx.sort_unstable_by(|&a, &b| s[a].cmp(&s[b]));
+            idx
+        })
+    }
+
+    pub fn reverse(&self) -> VectorInt32 {
+        self.with_slice(|s| {
+            let out: Vec<i32> = s.iter().rev().cloned().collect();
+            VectorInt32::new(out)
+        })
+    }
+
+    /// Binary search insertion indices for `values` in this sorted vector
+    /// (np.searchsorted semantics, side='left').
+    /// Adaptive: per-query binary search for small q, sort+merge for large q.
+    pub fn searchsorted(&self, py: Python<'_>, values: &Bound<'_, PyAny>) -> PyResult<Vec<usize>> {
+        let queries: Vec<i32> = if let Ok(v) = values.extract::<PyRef<VectorInt32>>() {
+            v.with_slice(|s| s.to_vec())
+        } else if let Ok(v) = values.extract::<Vec<i32>>() {
+            v
+        } else if let Ok(x) = values.extract::<i32>() {
+            vec![x]
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "searchsorted expects VectorInt32, list of ints, or scalar",
+            ));
+        };
+        let this = self.clone();
+        Ok(py.allow_threads(move || {
+            this.with_slice(|data| {
+                let n = data.len();
+                let q = queries.len();
+                if q == 0 {
+                    return vec![];
+                }
+                if n == 0 {
+                    return vec![0; q];
+                }
+                // Adaptive: if q * log2(n) < n, binary search wins; otherwise sort+merge
+                let log_n = (64 - n.leading_zeros()) as usize;
+                if q * log_n < n {
+                    queries
+                        .iter()
+                        .map(|&v| data.partition_point(|&x| x < v))
+                        .collect()
+                } else {
+                    let mut order: Vec<usize> = (0..q).collect();
+                    order.sort_unstable_by_key(|&i| queries[i]);
+                    let mut results = vec![0usize; q];
+                    let mut cursor = 0usize;
+                    for &qi in &order {
+                        let val = queries[qi];
+                        while cursor < n && data[cursor] < val {
+                            cursor += 1;
+                        }
+                        results[qi] = cursor;
+                    }
+                    results
+                }
+            })
+        }))
+    }
+}
+
 
 #[pyfunction]
 #[pyo3(signature = (v, sorted = true))]
