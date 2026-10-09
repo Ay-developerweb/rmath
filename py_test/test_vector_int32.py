@@ -297,7 +297,7 @@ def test_predicates():
 def test_sorting():
     v = VectorInt32([3, 1, 2])
     assert v.sort().tolist() == [1, 2, 3]
-    assert v.argsort().tolist() == [1, 2, 0]
+    assert list(v.argsort()) == [1, 2, 0]
 
 def test_indexing():
     v = VectorInt32([10, 20, 30])
