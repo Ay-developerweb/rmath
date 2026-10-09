@@ -5,7 +5,7 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32, VectorStorage32};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32, VectorBool, VectorStorage32};
 use crate::vector::core::vector_int::PAR_THRESHOLD_I64;
 use crate::vector::core::vector_int32::PAR_THRESHOLD_I32;
 use crate::vector::core::{PAR_THRESHOLD, VectorStorage};
@@ -59,24 +59,25 @@ pub fn fast_filter_f64_mask(src: &[f64], mask: &[f64]) -> Vec<f64> {
     }
 }
 
-/// Fast parallel unrolled filtering by boolean mask (true = keep)
+/// Fast parallel unrolled filtering by boolean mask (true = keep), generic
+/// over the element type.
 #[inline]
-pub fn fast_filter_bool_mask(src: &[f64], mask: &[bool]) -> Vec<f64> {
+pub fn fast_filter_bools<T: Copy + Send + Sync>(src: &[T], mask: &[bool]) -> Vec<T> {
     let n = src.len();
     if n >= 250_000 {
         let num_threads = rayon::current_num_threads();
         let chunk_size = (n + num_threads - 1) / num_threads;
-        let chunks: Vec<Vec<f64>> = src.par_chunks(chunk_size)
+        let chunks: Vec<Vec<T>> = src.par_chunks(chunk_size)
             .zip(mask.par_chunks(chunk_size))
             .map(|(sc, mc)| {
                 let len = sc.len();
-                let mut out: Vec<f64> = Vec::with_capacity(len);
+                let mut out: Vec<T> = Vec::with_capacity(len);
                 let mut count = 0;
-                let ptr: *mut f64 = out.as_mut_ptr();
+                let ptr: *mut T = out.as_mut_ptr();
                 unsafe {
                     for i in 0..len {
                         if *mc.get_unchecked(i) {
-                            *ptr.add(count) = *sc.get_unchecked(i);
+                            ptr.add(count).write(*sc.get_unchecked(i));
                             count += 1;
                         }
                     }
@@ -92,19 +93,147 @@ pub fn fast_filter_bool_mask(src: &[f64], mask: &[bool]) -> Vec<f64> {
         }
         res
     } else {
-        let mut out: Vec<f64> = Vec::with_capacity(n);
+        let mut out: Vec<T> = Vec::with_capacity(n);
         let mut count = 0;
-        let ptr: *mut f64 = out.as_mut_ptr();
+        let ptr: *mut T = out.as_mut_ptr();
         unsafe {
             for i in 0..n {
                 if *mask.get_unchecked(i) {
-                    *ptr.add(count) = *src.get_unchecked(i);
+                    ptr.add(count).write(*src.get_unchecked(i));
                     count += 1;
                 }
             }
             out.set_len(count);
         }
         out
+    }
+}
+
+/// Fast parallel unrolled filtering by boolean mask (true = keep)
+#[inline]
+pub fn fast_filter_bool_mask(src: &[f64], mask: &[bool]) -> Vec<f64> {
+    fast_filter_bools(src, mask)
+}
+
+/// Single-threaded word-driven filter core: zero words are skipped without
+/// touching `src`, all-one words are copied as a contiguous block, mixed
+/// words fall back to per-bit selection. `src.len()` need not be a multiple
+/// of 64; tail bits past the end are guaranteed zero by `VectorBool`.
+#[inline]
+fn filter_words<T: Copy>(src: &[T], words: &[u64]) -> Vec<T> {
+    let n = src.len();
+    let mut out: Vec<T> = Vec::with_capacity(n);
+    for (wi, &w) in words.iter().enumerate() {
+        if w == 0 {
+            continue;
+        }
+        let base = wi << 6;
+        if base >= n {
+            break;
+        }
+        if w == u64::MAX && base + 64 <= n {
+            out.extend_from_slice(&src[base..base + 64]);
+            continue;
+        }
+        let mut ww = w;
+        while ww != 0 {
+            let p = base + ww.trailing_zeros() as usize;
+            if p >= n {
+                break;
+            }
+            out.push(src[p]);
+            ww &= ww - 1;
+        }
+    }
+    out
+}
+
+/// Filter `src` by a `VectorBool` bit mask (1 bit per element).
+/// Parallelized for large vectors (same 250k threshold as the sibling kernels).
+#[inline]
+pub fn fast_filter_bits<T: Copy + Send + Sync>(src: &[T], words: &[u64], len: usize) -> Vec<T> {
+    if len >= 250_000 && words.len() > 1 {
+        let nt = rayon::current_num_threads();
+        let wpc = ((words.len() + nt - 1) / nt).max(1);
+        let parts: Vec<Vec<T>> = words
+            .par_chunks(wpc)
+            .enumerate()
+            .map(|(i, wc)| {
+                let start = (i * wpc) << 6;
+                if start >= len {
+                    return Vec::new();
+                }
+                let end = (start + (wc.len() << 6)).min(len);
+                filter_words(&src[start..end], wc)
+            })
+            .collect();
+        let total: usize = parts.iter().map(|p| p.len()).sum();
+        let mut res = Vec::with_capacity(total);
+        for mut p in parts {
+            res.append(&mut p);
+        }
+        res
+    } else {
+        filter_words(src, words)
+    }
+}
+
+/// Word-driven elementwise select: mask bit set -> a[i], else b[i].
+#[inline]
+fn select_words<T: Copy>(a: &[T], b: &[T], words: &[u64]) -> Vec<T> {
+    let n = a.len();
+    let mut out: Vec<T> = Vec::with_capacity(n);
+    for (wi, &w) in words.iter().enumerate() {
+        let base = wi << 6;
+        if base >= n {
+            break;
+        }
+        let take = (n - base).min(64);
+        if w == u64::MAX && take == 64 {
+            out.extend_from_slice(&a[base..base + 64]);
+        } else if w == 0 {
+            out.extend_from_slice(&b[base..base + take]);
+        } else {
+            for k in 0..take {
+                out.push(if (w >> k) & 1 == 1 { a[base + k] } else { b[base + k] });
+            }
+        }
+    }
+    out
+}
+
+/// `where(mask, self, other)` driven by a `VectorBool`.
+/// Parallelized for large vectors.
+#[inline]
+pub fn select_bits<T: Copy + Send + Sync>(
+    a: &[T],
+    b: &[T],
+    words: &[u64],
+    len: usize,
+) -> Vec<T> {
+    if len >= 250_000 && words.len() > 1 {
+        let nt = rayon::current_num_threads();
+        let wpc = ((words.len() + nt - 1) / nt).max(1);
+        let parts: Vec<Vec<T>> = words
+            .par_chunks(wpc)
+            .enumerate()
+            .map(|(i, wc)| {
+                let start = (i * wpc) << 6;
+                if start >= len {
+                    return Vec::new();
+                }
+                let end = (start + (wc.len() << 6)).min(len);
+                select_words(&a[start..end], &b[start..end], wc)
+            })
+            .collect();
+        let total: usize = parts.iter().map(|p| p.len()).sum();
+        let mut res = Vec::with_capacity(total);
+        for mut p in parts {
+            res.append(&mut p);
+        }
+        res
+    } else {
+        select_words(a, b, words)
     }
 }
 
@@ -213,9 +342,50 @@ impl Vector {
     }
 
     /// Elementwise selection: where mask[i] → self[i], else other[i].
-    pub fn where_(&self, mask: Vec<bool>, other: &Vector) -> PyResult<Vector> {
+    /// Accepts a `VectorBool`, numpy boolean array, or list of bools.
+    pub fn where_(&self, mask: &Bound<'_, PyAny>, other: &Vector) -> PyResult<Vector> {
         let n = self.len_internal();
-        if mask.len() != n || other.len_internal() != n {
+        if other.len_internal() != n {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "mask and other must have the same length as self",
+            ));
+        }
+        // VectorBool: word-driven select
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mask and other must have the same length as self",
+                ));
+            }
+            let words = vb.words().to_vec();
+            return self.with_slice(|s1| {
+                other.with_slice(|s2| Ok(Vector::new(select_bits(s1, s2, &words, n))))
+            });
+        }
+        // numpy boolean array
+        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = npb.as_slice() {
+                if slice.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "mask and other must have the same length as self",
+                    ));
+                }
+                return self.with_slice(|s1| {
+                    other.with_slice(|s2| {
+                        let data: Vec<f64> = s1
+                            .iter()
+                            .zip(s2.iter())
+                            .zip(slice.iter())
+                            .map(|((&a, &b), &m)| if m { a } else { b })
+                            .collect();
+                        Ok(Vector::new(data))
+                    })
+                });
+            }
+        }
+        // Python list of bools (and other sequences)
+        let bools: Vec<bool> = mask.extract()?;
+        if bools.len() != n {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "mask and other must have the same length as self",
             ));
@@ -224,7 +394,7 @@ impl Vector {
             other.with_slice(|s2| {
                 s1.iter()
                     .zip(s2.iter())
-                    .zip(mask.iter())
+                    .zip(bools.iter())
                     .map(|((&a, &b), &m)| if m { a } else { b })
                     .collect()
             })
@@ -238,7 +408,8 @@ impl Vector {
 impl Vector {
     /// Return elements where mask[i] is True.
     ///
-    /// The mask can be a `Vector` (where non-zero means True) or a Python list of bools.
+    /// The mask can be a `VectorBool` (bit-packed, fastest), a `Vector`
+    /// (non-zero means True), a numpy boolean array, or a Python list of bools.
     /// Parallelized for large vectors via chunked filtering.
     ///
     /// Examples:
@@ -246,7 +417,22 @@ impl Vector {
     ///     >>> v.filter_by_mask([True, False, True, False])
     pub fn filter_by_mask(&self, py: Python<'_>, mask: &Bound<'_, PyAny>) -> PyResult<Vector> {
         let n = self.len_internal();
-        // Fast path 1: Vector mask (stays in Rust, no Python extraction)
+        // Fast path 1: VectorBool bit mask (word-driven, no per-element unpack)
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mask length must match vector length",
+                ));
+            }
+            let this = self.clone();
+            let words = vb.words().to_vec();
+            return py.allow_threads(move || {
+                Ok(this.with_slice(|s| {
+                    Vector::new(fast_filter_bits(s, &words, n))
+                }))
+            });
+        }
+        // Fast path 2: Vector mask (stays in Rust, no Python extraction)
         if let Ok(vmask) = mask.extract::<PyRef<Vector>>() {
             if vmask.len_internal() != n {
                 return Err(pyo3::exceptions::PyValueError::new_err(
@@ -844,6 +1030,15 @@ impl Vector32 {
 
     pub fn filter_by_mask(&self, mask: &Bound<'_, PyAny>) -> PyResult<Vector32> {
         let n = self.len_internal();
+        // Fast path: VectorBool bit mask (word-driven)
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+            }
+            let this = self.clone();
+            let words = vb.words().to_vec();
+            return Ok(this.with_slice(|s| Vector32::new(fast_filter_bits(s, &words, n))));
+        }
         if let Ok(vmask) = mask.extract::<PyRef<Vector32>>() {
             if vmask.len_internal() != n {
                 return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
@@ -858,6 +1053,18 @@ impl Vector32 {
             });
             return Ok(Vector32::new(out));
         }
+        // numpy boolean array
+        if let Ok(np_bool) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = np_bool.as_slice() {
+                if slice.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+                }
+                let this = self.clone();
+                return Ok(this.with_slice(|s| {
+                    Vector32::new(fast_filter_bools(s, slice))
+                }));
+            }
+        }
         let bool_mask: Vec<bool> = mask.extract()?;
         if bool_mask.len() != n {
             return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
@@ -871,14 +1078,41 @@ impl Vector32 {
         Ok(Vector32::new(out))
     }
 
-    pub fn where_(&self, mask: Vec<bool>, other: &Vector32) -> PyResult<Vector32> {
+    pub fn where_(&self, mask: &Bound<'_, PyAny>, other: &Vector32) -> PyResult<Vector32> {
         let n = self.len_internal();
-        if mask.len() != n || other.len_internal() != n {
+        if other.len_internal() != n {
+            return Err(pyo3::exceptions::PyValueError::new_err("lengths must match"));
+        }
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err("lengths must match"));
+            }
+            let words = vb.words().to_vec();
+            return self.with_slice(|s1| {
+                other.with_slice(|s2| Ok(Vector32::new(select_bits(s1, s2, &words, n))))
+            });
+        }
+        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = npb.as_slice() {
+                if slice.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err("lengths must match"));
+                }
+                return self.with_slice(|s1| {
+                    other.with_slice(|s2| {
+                        let data: Vec<f32> = s1.iter().zip(s2.iter()).zip(slice.iter())
+                            .map(|((&a, &b), &m)| if m { a } else { b }).collect();
+                        Ok(Vector32::new(data))
+                    })
+                });
+            }
+        }
+        let bools: Vec<bool> = mask.extract()?;
+        if bools.len() != n {
             return Err(pyo3::exceptions::PyValueError::new_err("lengths must match"));
         }
         let data = self.with_slice(|s1| {
             other.with_slice(|s2| {
-                s1.iter().zip(s2.iter()).zip(mask.iter()).map(|((&a, &b), &m)| if m { a } else { b }).collect()
+                s1.iter().zip(s2.iter()).zip(bools.iter()).map(|((&a, &b), &m)| if m { a } else { b }).collect()
             })
         });
         Ok(Vector32::new(data))
@@ -1389,14 +1623,42 @@ impl VectorInt32 {
 
 #[pymethods]
 impl VectorInt {
-    pub fn where_(&self, mask: Vec<bool>, other: &VectorInt) -> PyResult<VectorInt> {
+    pub fn where_(&self, mask: &Bound<'_, PyAny>, other: &VectorInt) -> PyResult<VectorInt> {
         let s_len = self.len_internal();
-        if mask.len() != s_len || other.len_internal() != s_len {
+        if other.len_internal() != s_len {
+            return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
+        }
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != s_len {
+                return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
+            }
+            let words = vb.words().to_vec();
+            return self.with_slice(|s| {
+                other.with_slice(|o| Ok(VectorInt::new(select_bits(s, o, &words, s_len))))
+            });
+        }
+        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = npb.as_slice() {
+                if slice.len() != s_len {
+                    return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
+                }
+                return self.with_slice(|s| {
+                    other.with_slice(|o| {
+                        let out: Vec<i64> = s.iter().zip(o.iter()).zip(slice.iter())
+                            .map(|((&s_val, &o_val), &m)| if m { s_val } else { o_val })
+                            .collect();
+                        Ok(VectorInt::new(out))
+                    })
+                });
+            }
+        }
+        let bools: Vec<bool> = mask.extract()?;
+        if bools.len() != s_len {
             return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
         }
         Ok(self.with_slice(|s| {
             other.with_slice(|o| {
-                let out: Vec<i64> = s.iter().zip(o.iter()).zip(mask.iter())
+                let out: Vec<i64> = s.iter().zip(o.iter()).zip(bools.iter())
                     .map(|((&s_val, &o_val), &m)| if m { s_val } else { o_val })
                     .collect();
                 VectorInt::new(out)
@@ -1406,14 +1668,42 @@ impl VectorInt {
 }
 #[pymethods]
 impl VectorInt32 {
-    pub fn where_(&self, mask: Vec<bool>, other: &VectorInt32) -> PyResult<VectorInt32> {
+    pub fn where_(&self, mask: &Bound<'_, PyAny>, other: &VectorInt32) -> PyResult<VectorInt32> {
         let s_len = self.len_internal();
-        if mask.len() != s_len || other.len_internal() != s_len {
+        if other.len_internal() != s_len {
+            return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
+        }
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != s_len {
+                return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
+            }
+            let words = vb.words().to_vec();
+            return self.with_slice(|s| {
+                other.with_slice(|o| Ok(VectorInt32::new(select_bits(s, o, &words, s_len))))
+            });
+        }
+        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = npb.as_slice() {
+                if slice.len() != s_len {
+                    return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
+                }
+                return self.with_slice(|s| {
+                    other.with_slice(|o| {
+                        let out: Vec<i32> = s.iter().zip(o.iter()).zip(slice.iter())
+                            .map(|((&s_val, &o_val), &m)| if m { s_val } else { o_val })
+                            .collect();
+                        Ok(VectorInt32::new(out))
+                    })
+                });
+            }
+        }
+        let bools: Vec<bool> = mask.extract()?;
+        if bools.len() != s_len {
             return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
         }
         Ok(self.with_slice(|s| {
             other.with_slice(|o| {
-                let out: Vec<i32> = s.iter().zip(o.iter()).zip(mask.iter())
+                let out: Vec<i32> = s.iter().zip(o.iter()).zip(bools.iter())
                     .map(|((&s_val, &o_val), &m)| if m { s_val } else { o_val })
                     .collect();
                 VectorInt32::new(out)
@@ -1439,14 +1729,43 @@ impl VectorInt {
         })
     }
 
-    pub fn filter_by_mask(&self, mask: Vec<bool>) -> VectorInt {
-        self.with_slice(|s| {
-            let out: Vec<i64> = s.iter().zip(mask.iter())
+    pub fn filter_by_mask(&self, mask: &Bound<'_, PyAny>) -> PyResult<VectorInt> {
+        let n = self.len_internal();
+        // VectorBool bit mask (word-driven)
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mask length must match vector length",
+                ));
+            }
+            let words = vb.words().to_vec();
+            return Ok(self.with_slice(|s| VectorInt::new(fast_filter_bits(s, &words, n))));
+        }
+        // numpy boolean array
+        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = npb.as_slice() {
+                if slice.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "mask length must match vector length",
+                    ));
+                }
+                return Ok(self.with_slice(|s| VectorInt::new(fast_filter_bools(s, slice))));
+            }
+        }
+        // Python list of bools (and other sequences)
+        let bool_mask: Vec<bool> = mask.extract()?;
+        if bool_mask.len() != n {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "mask length must match vector length",
+            ));
+        }
+        Ok(self.with_slice(|s| {
+            let out: Vec<i64> = s.iter().zip(bool_mask.iter())
                 .filter(|(_, &m)| m)
                 .map(|(&x, _)| x)
                 .collect();
             VectorInt::new(out)
-        })
+        }))
     }
 }
 #[pymethods]
@@ -1465,14 +1784,43 @@ impl VectorInt32 {
         })
     }
 
-    pub fn filter_by_mask(&self, mask: Vec<bool>) -> VectorInt32 {
-        self.with_slice(|s| {
-            let out: Vec<i32> = s.iter().zip(mask.iter())
+    pub fn filter_by_mask(&self, mask: &Bound<'_, PyAny>) -> PyResult<VectorInt32> {
+        let n = self.len_internal();
+        // VectorBool bit mask (word-driven)
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mask length must match vector length",
+                ));
+            }
+            let words = vb.words().to_vec();
+            return Ok(self.with_slice(|s| VectorInt32::new(fast_filter_bits(s, &words, n))));
+        }
+        // numpy boolean array
+        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = npb.as_slice() {
+                if slice.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "mask length must match vector length",
+                    ));
+                }
+                return Ok(self.with_slice(|s| VectorInt32::new(fast_filter_bools(s, slice))));
+            }
+        }
+        // Python list of bools (and other sequences)
+        let bool_mask: Vec<bool> = mask.extract()?;
+        if bool_mask.len() != n {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "mask length must match vector length",
+            ));
+        }
+        Ok(self.with_slice(|s| {
+            let out: Vec<i32> = s.iter().zip(bool_mask.iter())
                 .filter(|(_, &m)| m)
                 .map(|(&x, _)| x)
                 .collect();
             VectorInt32::new(out)
-        })
+        }))
     }
 }
 

@@ -5,8 +5,52 @@ use pyo3::types::PySlice;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
+use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32, VectorBool};
 use crate::vector::core::{ELEM_PAR_THRESHOLD, SAFE_ALLOC_LIMIT, VectorStorage};
+
+/// Extract a numeric scatter value (int or float) as f64.
+fn num_f64(value: &Bound<'_, PyAny>) -> PyResult<f64> {
+    if let Ok(f) = value.extract::<f64>() {
+        Ok(f)
+    } else if let Ok(i) = value.extract::<i64>() {
+        Ok(i as f64)
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected number"))
+    }
+}
+
+/// Scatter `val` into all positions selected by `pred` (materializing
+/// Virtual/Projected storage first, honoring the memory guard).
+fn scatter_f64(
+    vec: &mut Vector,
+    mut pred: impl FnMut(usize) -> bool,
+    val: f64,
+) -> PyResult<()> {
+    match &vec.storage {
+        VectorStorage::VirtualRange { count, .. } if *count > SAFE_ALLOC_LIMIT => {
+            return Err(pyo3::exceptions::PyMemoryError::new_err(format!(
+                "MEMORY PROTECTION: Cannot mutate a virtual range of {} elements. Too large for RAM.",
+                count
+            )));
+        }
+        VectorStorage::Projected { count, .. } if *count > SAFE_ALLOC_LIMIT => {
+            return Err(pyo3::exceptions::PyMemoryError::new_err(format!(
+                "MEMORY PROTECTION: Cannot mutate a projected vector of {} elements. Too large for RAM.",
+                count
+            )));
+        }
+        _ => {}
+    }
+    let len = vec.len_internal();
+    vec.ensure_mut_slice(|s| {
+        for i in 0..len {
+            if pred(i) {
+                s[i] = val;
+            }
+        }
+    });
+    Ok(())
+}
 
 #[pymethods]
 impl Vector {
@@ -96,52 +140,74 @@ impl Vector {
                 let data: Vec<f64> = (start..stop).step_by(step.max(1)).map(|i| self.get_internal(i)).collect();
                 return Ok(Vector::new(data).into_pyobject(py)?.into_any().unbind());
             }
-            Err(pyo3::exceptions::PyTypeError::new_err("__getitem__ requires int or slice"))
+            // Mask gather: VectorBool / numpy bool / list of bools / numeric
+            // vector (non-zero = select) — same semantics as filter_by_mask.
+            let filtered = self.filter_by_mask(py, index)?;
+            return Ok(filtered.into_pyobject(py)?.into_any().unbind());
         })
     }
 
-    pub fn __setitem__(&mut self, index: isize, value: f64) -> PyResult<()> {
+    pub fn __setitem__(&mut self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let len = self.len_internal() as isize;
-        let idx = if index < 0 { index + len } else { index };
-        if idx < 0 || idx >= len {
-            return Err(pyo3::exceptions::PyIndexError::new_err(
-                "index out of range",
-            ));
-        }
-        match &mut self.storage {
-            VectorStorage::Inline(arr, _) => {
-                arr[idx as usize] = value;
+
+        if let Ok(idx) = key.extract::<isize>() {
+            let val = num_f64(value)?;
+            let actual = if idx < 0 { idx + len } else { idx };
+            if actual < 0 || actual >= len {
+                return Err(pyo3::exceptions::PyIndexError::new_err(
+                    "index out of range",
+                ));
             }
-            VectorStorage::Heap(arc) => {
-                Arc::make_mut(arc)[idx as usize] = value;
-            }
-            VectorStorage::VirtualRange { start, step, count } => {
-                if *count > SAFE_ALLOC_LIMIT {
+            match &self.storage {
+                VectorStorage::VirtualRange { count, .. } if *count > SAFE_ALLOC_LIMIT => {
                     return Err(pyo3::exceptions::PyMemoryError::new_err(format!(
                         "MEMORY PROTECTION: Cannot mutate a virtual range of {} elements. Too large for RAM.", count
                     )));
                 }
-                let s = *start;
-                let st = *step;
-                let c = *count;
-                let data: Vec<f64> = (0..c).map(|i| s + i as f64 * st).collect();
-                self.storage = VectorStorage::Heap(Arc::new(data));
-                self.__setitem__(index, value)?
-            }
-            VectorStorage::Projected { mapping, count } => {
-                if *count > SAFE_ALLOC_LIMIT {
+                VectorStorage::Projected { count, .. } if *count > SAFE_ALLOC_LIMIT => {
                     return Err(pyo3::exceptions::PyMemoryError::new_err(format!(
                         "MEMORY PROTECTION: Cannot mutate a projected vector of {} elements. Too large for RAM.", count
                     )));
                 }
-                let m = Arc::clone(mapping);
-                let c = *count;
-                let data: Vec<f64> = (0..c).map(|i| m(i)).collect();
-                self.storage = VectorStorage::Heap(Arc::new(data));
-                self.__setitem__(index, value)?
+                _ => {}
+            }
+            self.ensure_mut_slice(|s| s[actual as usize] = val);
+            return Ok(());
+        }
+
+        // Mask scatter: VectorBool / numpy bool / list of bools
+        if let Ok(vb) = key.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() as isize != len {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mask length must match vector length",
+                ));
+            }
+            let val = num_f64(value)?;
+            return scatter_f64(self, |i| vb.get_bit(i), val);
+        }
+        if let Ok(npb) = key.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(sl) = npb.as_slice() {
+                if sl.len() as isize != len {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "mask length must match vector length",
+                    ));
+                }
+                let val = num_f64(value)?;
+                return scatter_f64(self, |i| sl[i], val);
             }
         }
-        Ok(())
+        if let Ok(mb) = key.extract::<Vec<bool>>() {
+            if mb.len() as isize != len {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "mask length must match vector length",
+                ));
+            }
+            let val = num_f64(value)?;
+            return scatter_f64(self, |i| mb[i], val);
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err(
+            "Index must be int or mask",
+        ))
     }
 
     /// Standard string representation — NumPy-style with dtype, shape, and head/tail truncation.
@@ -234,25 +300,103 @@ impl Vector32 {
         self.__repr__()
     }
 
-    pub fn __getitem__(&self, idx: isize) -> PyResult<f32> {
-        let n = self.len_internal() as isize;
-        let actual = if idx < 0 { idx + n } else { idx };
-        if actual < 0 || actual >= n {
-            return Err(pyo3::exceptions::PyIndexError::new_err("Vector32 index out of range"));
-        }
-        self.with_slice(|s| Ok(s[actual as usize]))
+    pub fn __getitem__(&self, key: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(idx) = key.extract::<isize>() {
+                let n = self.len_internal() as isize;
+                let actual = if idx < 0 { idx + n } else { idx };
+                if actual < 0 || actual >= n {
+                    return Err(pyo3::exceptions::PyIndexError::new_err("Vector32 index out of range"));
+                }
+                return Ok(self.with_slice(|s| s[actual as usize]).into_pyobject(py)?.into_any().unbind());
+            }
+            if let Ok(sl) = key.downcast::<PySlice>() {
+                let len = self.len_internal();
+                let indices = sl.indices(len as isize)?;
+                let start = indices.start;
+                let stop = indices.stop;
+                let step = indices.step as usize;
+                let diff = indices.stop - indices.start;
+                let count = if diff <= 0 { 0 } else { (diff + indices.step - 1) / indices.step } as usize;
+                if count > SAFE_ALLOC_LIMIT {
+                    return Err(pyo3::exceptions::PyMemoryError::new_err(format!(
+                        "MEMORY PROTECTION: slice of {} elements too large for RAM.", count
+                    )));
+                }
+                return self.with_slice(|s| {
+                    let out: Vec<f32> = (start..stop).step_by(step.max(1)).map(|i| s[i as usize]).collect();
+                    Ok(Vector32::new(out).into_pyobject(py)?.into_any().unbind())
+                });
+            }
+            // Mask gather: VectorBool / numpy bool / list / numeric vector
+            let filtered = self.filter_by_mask(key)?;
+            return Ok(filtered.into_pyobject(py)?.into_any().unbind());
+        })
     }
 
-    pub fn __setitem__(&mut self, idx: isize, val: f32) -> PyResult<()> {
-        let n = self.len_internal() as isize;
-        let actual = if idx < 0 { idx + n } else { idx };
-        if actual < 0 || actual >= n {
-            return Err(pyo3::exceptions::PyIndexError::new_err("Vector32 index out of range"));
+    pub fn __setitem__(&mut self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let len = self.len_internal() as isize;
+        let val = if let Ok(f) = value.extract::<f64>() {
+            f as f32
+        } else if let Ok(i) = value.extract::<i64>() {
+            i as f32
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err("Expected number"));
+        };
+
+        if let Ok(idx) = key.extract::<isize>() {
+            let actual = if idx < 0 { idx + len } else { idx };
+            if actual < 0 || actual >= len {
+                return Err(pyo3::exceptions::PyIndexError::new_err("Vector32 index out of range"));
+            }
+            self.with_mut_slice(|s| {
+                s[actual as usize] = val;
+            });
+            return Ok(());
         }
-        self.with_mut_slice(|s| {
-            s[actual as usize] = val;
-        });
-        Ok(())
+
+        if let Ok(vb) = key.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() as isize != len {
+                return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+            }
+            self.with_mut_slice(|s| {
+                for i in 0..len as usize {
+                    if vb.get_bit(i) {
+                        s[i] = val;
+                    }
+                }
+            });
+            return Ok(());
+        }
+        if let Ok(npb) = key.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(sl) = npb.as_slice() {
+                if sl.len() as isize != len {
+                    return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+                }
+                self.with_mut_slice(|s| {
+                    for i in 0..len as usize {
+                        if sl[i] {
+                            s[i] = val;
+                        }
+                    }
+                });
+                return Ok(());
+            }
+        }
+        if let Ok(mb) = key.extract::<Vec<bool>>() {
+            if mb.len() as isize != len {
+                return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+            }
+            self.with_mut_slice(|s| {
+                for i in 0..len as usize {
+                    if mb[i] {
+                        s[i] = val;
+                    }
+                }
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Index must be int or mask"))
     }
 }
 
@@ -289,8 +433,8 @@ impl VectorInt {
     // ── Setitem ─────────────────────────────────────────────────────────────
 
     pub fn __setitem__(&mut self, key: &Bound<'_, PyAny>, val: &Bound<'_, PyAny>) -> PyResult<()> {
+        let len = self.len_internal() as isize;
         if let Ok(idx) = key.extract::<isize>() {
-            let len = self.len_internal() as isize;
             let actual = if idx < 0 { len + idx } else { idx };
             if actual < 0 || actual >= len {
                 return Err(pyo3::exceptions::PyIndexError::new_err("Index out of range"));
@@ -305,7 +449,46 @@ impl VectorInt {
             self.with_mut_slice(|s| { s[actual as usize] = ival; });
             return Ok(());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Index must be int"))
+        // Mask scatter: VectorBool / numpy bool / list of bools
+        if let Ok(vb) = key.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() as isize != len {
+                return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+            }
+            let ival = extract_i64(val)?;
+            self.with_mut_slice(|s| {
+                for i in 0..len as usize {
+                    if vb.get_bit(i) { s[i] = ival; }
+                }
+            });
+            return Ok(());
+        }
+        if let Ok(npb) = key.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(sl) = npb.as_slice() {
+                if sl.len() as isize != len {
+                    return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+                }
+                let ival = extract_i64(val)?;
+                self.with_mut_slice(|s| {
+                    for i in 0..len as usize {
+                        if sl[i] { s[i] = ival; }
+                    }
+                });
+                return Ok(());
+            }
+        }
+        if let Ok(mb) = key.extract::<Vec<bool>>() {
+            if mb.len() as isize != len {
+                return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+            }
+            let ival = extract_i64(val)?;
+            self.with_mut_slice(|s| {
+                for i in 0..len as usize {
+                    if mb[i] { s[i] = ival; }
+                }
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Index must be int or mask"))
     }
 }
 #[pymethods]
@@ -319,8 +502,8 @@ impl VectorInt32 {
     // ── Setitem ─────────────────────────────────────────────────────────────
 
     pub fn __setitem__(&mut self, key: &Bound<'_, PyAny>, val: &Bound<'_, PyAny>) -> PyResult<()> {
+        let len = self.len_internal() as isize;
         if let Ok(idx) = key.extract::<isize>() {
-            let len = self.len_internal() as isize;
             let actual = if idx < 0 { len + idx } else { idx };
             if actual < 0 || actual >= len {
                 return Err(pyo3::exceptions::PyIndexError::new_err("Index out of range"));
@@ -335,7 +518,66 @@ impl VectorInt32 {
             self.with_mut_slice(|s| { s[actual as usize] = ival; });
             return Ok(());
         }
-        Err(pyo3::exceptions::PyTypeError::new_err("Index must be int"))
+        // Mask scatter: VectorBool / numpy bool / list of bools
+        if let Ok(vb) = key.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() as isize != len {
+                return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+            }
+            let ival = extract_i32(val)?;
+            self.with_mut_slice(|s| {
+                for i in 0..len as usize {
+                    if vb.get_bit(i) { s[i] = ival; }
+                }
+            });
+            return Ok(());
+        }
+        if let Ok(npb) = key.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(sl) = npb.as_slice() {
+                if sl.len() as isize != len {
+                    return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+                }
+                let ival = extract_i32(val)?;
+                self.with_mut_slice(|s| {
+                    for i in 0..len as usize {
+                        if sl[i] { s[i] = ival; }
+                    }
+                });
+                return Ok(());
+            }
+        }
+        if let Ok(mb) = key.extract::<Vec<bool>>() {
+            if mb.len() as isize != len {
+                return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
+            }
+            let ival = extract_i32(val)?;
+            self.with_mut_slice(|s| {
+                for i in 0..len as usize {
+                    if mb[i] { s[i] = ival; }
+                }
+            });
+            return Ok(());
+        }
+        Err(pyo3::exceptions::PyTypeError::new_err("Index must be int or mask"))
+    }
+}
+
+fn extract_i64(val: &Bound<'_, PyAny>) -> PyResult<i64> {
+    if let Ok(i) = val.extract::<i64>() {
+        Ok(i)
+    } else if let Ok(f) = val.extract::<f64>() {
+        Ok(f as i64)
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected int or float"))
+    }
+}
+
+fn extract_i32(val: &Bound<'_, PyAny>) -> PyResult<i32> {
+    if let Ok(i) = val.extract::<i32>() {
+        Ok(i)
+    } else if let Ok(f) = val.extract::<f64>() {
+        Ok(f as i32)
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err("Expected int or float"))
     }
 }
 
@@ -368,7 +610,9 @@ impl VectorInt {
                     Ok(VectorInt::new(out).into_py(py))
                 });
             }
-            Err(pyo3::exceptions::PyTypeError::new_err("Index must be int or slice"))
+            // Mask gather: VectorBool / numpy bool / list / numeric vector
+            let filtered = self.filter_by_mask(key)?;
+            Ok(filtered.into_pyobject(py)?.into_any().unbind())
         })
     }
 }
@@ -400,7 +644,9 @@ impl VectorInt32 {
                     Ok(VectorInt32::new(out).into_py(py))
                 });
             }
-            Err(pyo3::exceptions::PyTypeError::new_err("Index must be int or slice"))
+            // Mask gather: VectorBool / numpy bool / list / numeric vector
+            let filtered = self.filter_by_mask(key)?;
+            Ok(filtered.into_pyobject(py)?.into_any().unbind())
         })
     }
 }

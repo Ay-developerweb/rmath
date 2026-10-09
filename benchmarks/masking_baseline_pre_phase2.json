@@ -1,0 +1,257 @@
+{
+ "meta": {
+  "when": "2026-10-09 (reconstructed from captured run output)",
+  "N": 1000000,
+  "N_big": 5000000,
+  "warmup": 2,
+  "runs": 5,
+  "python": "3.13.5",
+  "numpy": "2.5.2",
+  "note": "pre-Phase-2 (post-Phase-1 VectorBool) masking baseline"
+ },
+ "rows": [
+  {
+   "section": "mask build",
+   "name": "v > t [1%]",
+   "rmath_ms": 1.8252,
+   "numpy_ms": 0.3934,
+   "np_tolist_ms": 6.5387,
+   "ratio": 4.64,
+   "note": null
+  },
+  {
+   "section": "mask build",
+   "name": "v > t [50%]",
+   "rmath_ms": 1.8747,
+   "numpy_ms": 0.3842,
+   "np_tolist_ms": 6.4264,
+   "ratio": 4.88,
+   "note": null
+  },
+  {
+   "section": "mask build",
+   "name": "v > t [99%]",
+   "rmath_ms": 1.8007,
+   "numpy_ms": 0.3743,
+   "np_tolist_ms": 6.6014,
+   "ratio": 4.81,
+   "note": null
+  },
+  {
+   "section": "mask build",
+   "name": "(v>a)&(v<b) [~32%]",
+   "rmath_ms": 4.0718,
+   "numpy_ms": 1.5176,
+   "np_tolist_ms": 7.5987,
+   "ratio": 2.68,
+   "note": null
+  },
+  {
+   "section": "filter (fused)",
+   "name": "filter_gt [1%]",
+   "rmath_ms": 0.6286,
+   "numpy_ms": 0.8174,
+   "np_tolist_ms": 0.9748,
+   "ratio": 0.77,
+   "note": null
+  },
+  {
+   "section": "filter (fused)",
+   "name": "filter_gt [50%]",
+   "rmath_ms": 3.1098,
+   "numpy_ms": 6.6831,
+   "np_tolist_ms": 18.2496,
+   "ratio": 0.47,
+   "note": null
+  },
+  {
+   "section": "filter (fused)",
+   "name": "filter_gt [99%]",
+   "rmath_ms": 5.6381,
+   "numpy_ms": 4.254,
+   "np_tolist_ms": 38.0447,
+   "ratio": 1.33,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "cmp+filter_by_mask(VB) [1%]",
+   "rmath_ms": 121.1744,
+   "numpy_ms": 0.8165,
+   "np_tolist_ms": 0.9876,
+   "ratio": 148.41,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(VB) [1%]",
+   "rmath_ms": 108.7788,
+   "numpy_ms": 0.3636,
+   "np_tolist_ms": null,
+   "ratio": 299.18,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(np) [1%]",
+   "rmath_ms": 0.423,
+   "numpy_ms": 0.3936,
+   "np_tolist_ms": null,
+   "ratio": 1.07,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "cmp+filter_by_mask(VB) [50%]",
+   "rmath_ms": 124.0978,
+   "numpy_ms": 6.8106,
+   "np_tolist_ms": 16.6151,
+   "ratio": 18.22,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(VB) [50%]",
+   "rmath_ms": 118.6702,
+   "numpy_ms": 6.2744,
+   "np_tolist_ms": null,
+   "ratio": 18.91,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(np) [50%]",
+   "rmath_ms": 3.1808,
+   "numpy_ms": 7.4025,
+   "np_tolist_ms": null,
+   "ratio": 0.43,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "cmp+filter_by_mask(VB) [99%]",
+   "rmath_ms": 131.9963,
+   "numpy_ms": 3.2945,
+   "np_tolist_ms": 25.3777,
+   "ratio": 40.07,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(VB) [99%]",
+   "rmath_ms": 113.784,
+   "numpy_ms": 2.921,
+   "np_tolist_ms": null,
+   "ratio": 38.95,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(np) [99%]",
+   "rmath_ms": 4.302,
+   "numpy_ms": 2.8059,
+   "np_tolist_ms": null,
+   "ratio": 1.53,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(list) [50%]",
+   "rmath_ms": 9.9028,
+   "numpy_ms": 6.3877,
+   "np_tolist_ms": null,
+   "ratio": 1.55,
+   "note": null
+  },
+  {
+   "section": "mask chain",
+   "name": "cmp& + filter_by_mask [32%]",
+   "rmath_ms": 118.3092,
+   "numpy_ms": 4.4683,
+   "np_tolist_ms": null,
+   "ratio": 26.48,
+   "note": null
+  },
+  {
+   "section": "pipeline ops",
+   "name": "multi_filter_where (2 cond)",
+   "rmath_ms": 16.8823,
+   "numpy_ms": 9.9818,
+   "np_tolist_ms": null,
+   "ratio": 1.69,
+   "note": null
+  },
+  {
+   "section": "pipeline ops",
+   "name": "filter_where segment",
+   "rmath_ms": 5.2838,
+   "numpy_ms": 6.9279,
+   "np_tolist_ms": null,
+   "ratio": 0.76,
+   "note": null
+  },
+  {
+   "section": "pipeline ops",
+   "name": "where_ (list mask)",
+   "rmath_ms": 9.351,
+   "numpy_ms": 2.7659,
+   "np_tolist_ms": null,
+   "ratio": 3.38,
+   "note": null
+  },
+  {
+   "section": "pipeline ops",
+   "name": "where_ (VectorBool)",
+   "rmath_ms": 123.8241,
+   "numpy_ms": 3.2496,
+   "np_tolist_ms": null,
+   "ratio": 38.1,
+   "note": null
+  },
+  {
+   "section": "bool indexing",
+   "name": "v[mask] gather [50%]",
+   "rmath_ms": null,
+   "numpy_ms": 6.3447,
+   "np_tolist_ms": null,
+   "ratio": null,
+   "note": "TYPEERROR"
+  },
+  {
+   "section": "bool indexing",
+   "name": "v[mask] scatter [50%]",
+   "rmath_ms": null,
+   "numpy_ms": 8.5029,
+   "np_tolist_ms": null,
+   "ratio": null,
+   "note": "TYPEERROR"
+  },
+  {
+   "section": "N=5e6",
+   "name": "filter_gt fused",
+   "rmath_ms": 12.5402,
+   "numpy_ms": 35.1076,
+   "np_tolist_ms": null,
+   "ratio": 0.36,
+   "note": null
+  },
+  {
+   "section": "N=5e6",
+   "name": "cmp+filter_by_mask(VB)",
+   "rmath_ms": 792.3238,
+   "numpy_ms": 45.3012,
+   "np_tolist_ms": null,
+   "ratio": 17.49,
+   "note": null
+  },
+  {
+   "section": "N=5e6",
+   "name": "multi_filter_where (2 cond)",
+   "rmath_ms": 57.2156,
+   "numpy_ms": 218.7502,
+   "np_tolist_ms": null,
+   "ratio": 0.26,
+   "note": null
+  }
+ ]
+}

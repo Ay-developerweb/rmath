@@ -6,11 +6,13 @@ use rayon::prelude::*;
 use std::sync::Arc;
 
 mod storage;
+pub mod bool_vector;
 pub mod vector;
 pub mod vector32;
 pub mod vector_int;
 pub mod vector_int32;
 
+pub use bool_vector::VectorBool;
 pub use storage::VectorStorage;
 pub use vector::{Vector, VectorIter};
 pub use vector32::{Vector32, Vector32Iter, VectorStorage32, f32_to_sortable_u32};

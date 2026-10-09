@@ -149,35 +149,35 @@ def test_cmp_junk_raises():
         VectorInt([1]) != "x"
 
 
-# ── 3. ==/!= elementwise masks (stopgap before BoolVector branch) ─────────
+# ── 3. ==/!= elementwise masks (VectorBool since the VectorBool branch) ────
 
 
 def test_int_eq_ne_elementwise():
     a, b = VectorInt([1, 2]), VectorInt([1, 3])
-    assert (a == b) == [True, False]
-    assert (a == a) == [True, True]  # identity-based __eq__ returned False
-    assert (a != b) == [False, True]
-    assert (a != a) == [False, False]
+    assert (a == b).tolist() == [True, False]
+    assert (a == a).tolist() == [True, True]  # identity-based __eq__ returned False
+    assert (a != b).tolist() == [False, True]
+    assert (a != a).tolist() == [False, False]
 
     a32, b32 = VectorInt32([1, 2]), VectorInt32([1, 3])
-    assert (a32 == b32) == [True, False]
-    assert (a32 == a32) == [True, True]
-    assert (a32 != b32) == [False, True]
+    assert (a32 == b32).tolist() == [True, False]
+    assert (a32 == a32).tolist() == [True, True]
+    assert (a32 != b32).tolist() == [False, True]
 
 
 def test_float_ne_elementwise():
-    assert (Vector([1.0, 2.0]) != Vector([1.0, 3.0])) == [False, True]
-    assert (Vector([1.0, 2.0]) != Vector([1.0, 2.0])) == [False, False]
-    assert (Vector32([1.0, 2.0]) != Vector32([1.0, 3.0])) == [False, True]
-    assert (Vector32([1.0]) == Vector32([1.0])) == [True]  # __eq__ was missing
+    assert (Vector([1.0, 2.0]) != Vector([1.0, 3.0])).tolist() == [False, True]
+    assert (Vector([1.0, 2.0]) != Vector([1.0, 2.0])).tolist() == [False, False]
+    assert (Vector32([1.0, 2.0]) != Vector32([1.0, 3.0])).tolist() == [False, True]
+    assert (Vector32([1.0]) == Vector32([1.0])).tolist() == [True]  # __eq__ was missing
 
 
 def test_eq_scalar_and_numpy():
-    assert (VectorInt([1, 2]) == 2) == [False, True]
-    assert (VectorInt([1, 2]) == 2.0) == [False, True]
-    assert (Vector([1.0, 2.0]) != 1.0) == [False, True]
-    assert (VectorInt([1, 2]) == np.array([1, 2])) == [True, True]
-    assert (Vector([1.0, 2.0]) == np.array([1.0, 2.0])) == [True, True]
+    assert (VectorInt([1, 2]) == 2).tolist() == [False, True]
+    assert (VectorInt([1, 2]) == 2.0).tolist() == [False, True]
+    assert (Vector([1.0, 2.0]) != 1.0).tolist() == [False, True]
+    assert (VectorInt([1, 2]) == np.array([1, 2])).tolist() == [True, True]
+    assert (Vector([1.0, 2.0]) == np.array([1.0, 2.0])).tolist() == [True, True]
 
 
 # ── 4. vector ** vector (int classes lacked exp arms; f64/f32 self-class too)
