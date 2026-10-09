@@ -58,7 +58,7 @@ POW_PAIRS = [
 def test_pow_float_left_mixed(l, r):
     va, vb = l(A), r(B)
     base_dt = np.float64 if l is Vector else np.float32
-    exp_dt = {Vector32: np.float32, VectorInt: np.int64, VectorInt32: np.int32}[r]
+    exp_dt = {Vector: np.float64, Vector32: np.float32, VectorInt: np.int64, VectorInt32: np.int32}[r]
     with np.errstate(all="ignore"):
         want = np.power(np.array(A, base_dt), np.array(B, exp_dt))
     got = (va ** vb).tolist()  # must not raise

@@ -2582,6 +2582,11 @@ impl VectorInt {
             slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
             return Ok(());
         }
+        if let Ok(s) = other.extract::<f64>() {
+            let c = s as i64;
+            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += c; } });
+            return Ok(());
+        }
         if other.as_ptr() == slf.as_ptr() {
             slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x += *x; } });
             return Ok(());
@@ -2675,6 +2680,11 @@ impl VectorInt {
             slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
             return Ok(());
         }
+        if let Ok(s) = other.extract::<f64>() {
+            let c = s as i64;
+            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= c; } });
+            return Ok(());
+        }
         if other.as_ptr() == slf.as_ptr() {
             slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x -= *x; } });
             return Ok(());
@@ -2766,6 +2776,11 @@ impl VectorInt {
     pub fn __imul__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<i64>() {
             slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
+            return Ok(());
+        }
+        if let Ok(s) = other.extract::<f64>() {
+            let c = s as i64;
+            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= c; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
@@ -2862,6 +2877,14 @@ impl VectorInt {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
             slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            return Ok(());
+        }
+        if let Ok(s) = other.extract::<f64>() {
+            let d = s as i64;
+            if d == 0 {
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
+            }
+            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= d; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
@@ -3708,6 +3731,11 @@ impl VectorInt32 {
             slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
             return Ok(());
         }
+        if let Ok(s) = other.extract::<f64>() {
+            let c = s as i32;
+            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += c; } });
+            return Ok(());
+        }
         if other.as_ptr() == slf.as_ptr() {
             slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x += *x; } });
             return Ok(());
@@ -3800,6 +3828,11 @@ impl VectorInt32 {
             slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
             return Ok(());
         }
+        if let Ok(s) = other.extract::<f64>() {
+            let c = s as i32;
+            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= c; } });
+            return Ok(());
+        }
         if other.as_ptr() == slf.as_ptr() {
             slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x = 0; } });
             return Ok(());
@@ -3890,6 +3923,11 @@ impl VectorInt32 {
     pub fn __imul__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<i32>() {
             slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
+            return Ok(());
+        }
+        if let Ok(s) = other.extract::<f64>() {
+            let c = s as i32;
+            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= c; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
@@ -3985,6 +4023,14 @@ impl VectorInt32 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
             slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            return Ok(());
+        }
+        if let Ok(s) = other.extract::<f64>() {
+            let d = s as i32;
+            if d == 0 {
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
+            }
+            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= d; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {

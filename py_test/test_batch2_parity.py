@@ -24,6 +24,14 @@ NPF = {
     "%": "mod",
     "**": "power",
 }
+CMP_DUNDER = {
+    "<": "__lt__",
+    "<=": "__le__",
+    ">": "__gt__",
+    ">=": "__ge__",
+    "==": "__eq__",
+    "!=": "__ne__",
+}
 
 
 def rel_tol_for(cls):
@@ -35,7 +43,7 @@ def rel_tol_for(cls):
 
 @pytest.mark.parametrize("cls,data,dt", CLS_DATA)
 @pytest.mark.parametrize("op", OPS)
-def test_numpy_as_right_operand(cls, data, op):
+def test_numpy_as_right_operand(cls, data, dt, op):
     v = cls(data)
     na = np.array(data, dt)
     exp = np.array([3, 4, 5, 6], np.int64) if op == "**" else na + 1
@@ -50,7 +58,7 @@ def test_numpy_as_right_operand(cls, data, op):
 
 @pytest.mark.parametrize("cls,data,dt", CLS_DATA)
 @pytest.mark.parametrize("op", OPS)
-def test_numpy_as_left_operand(cls, data, op):
+def test_numpy_as_left_operand(cls, data, dt, op):
     v = cls(data)
     na = np.array(data, dt)
     if op == "**":
@@ -83,12 +91,12 @@ CMPS = ["<", "<=", ">", ">=", "==", "!="]
 
 @pytest.mark.parametrize("cls,data,dt", CLS_DATA)
 @pytest.mark.parametrize("op", CMPS)
-def test_cmp_vs_numpy_scalar(cls, data, op):
+def test_cmp_vs_numpy_scalar(cls, data, dt, op):
     v = cls(data)
     na = np.array(data, dt)
     for s in (0, 2, -2.5):
         with np.errstate(all="ignore"):
-            want = getattr(na, "__%s__" % op)(s)
+            want = getattr(na, CMP_DUNDER[op])(s)
         got = eval("v %s s" % op)
         assert np.asarray(got, dtype=bool).tolist() == want.tolist(), (
             f"{cls.__name__} {op} {s}: got {got}, numpy {want.tolist()}"
@@ -102,7 +110,7 @@ def test_cmp_cross_class_vs_numpy(cls_a, data_a, dt_a, cls_b, data_b, dt_b, op):
     va, vb = cls_a(data_a), cls_b(data_b)
     na, nb = np.array(data_a, dt_a), np.array(data_b, dt_b)
     with np.errstate(all="ignore"):
-        want = getattr(na, "__%s__" % op)(nb)
+        want = getattr(na, CMP_DUNDER[op])(nb)
     got = eval("va %s vb" % op)
     assert np.asarray(got, dtype=bool).tolist() == want.tolist(), (
         f"{cls_a.__name__} {op} {cls_b.__name__}: got {got}, numpy {want.tolist()}"
@@ -111,12 +119,12 @@ def test_cmp_cross_class_vs_numpy(cls_a, data_a, dt_a, cls_b, data_b, dt_b, op):
 
 @pytest.mark.parametrize("cls,data,dt", CLS_DATA)
 @pytest.mark.parametrize("op", CMPS)
-def test_cmp_list_and_numpy_operand(cls, data, op):
+def test_cmp_list_and_numpy_operand(cls, data, dt, op):
     v = cls(data)
     na = np.array(data, dt)
     other = [x for x in data]
     with np.errstate(all="ignore"):
-        want = getattr(na, "__%s__" % op)(np.array(other, dt))
+        want = getattr(na, CMP_DUNDER[op])(np.array(other, dt))
     got = eval("v %s other" % op)
     assert np.asarray(got, dtype=bool).tolist() == want.tolist()
 

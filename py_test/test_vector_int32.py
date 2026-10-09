@@ -260,10 +260,10 @@ def test_i64_inplace_add_i32_allowed():
     a += VectorInt32([10, 20])
     assert a.tolist() == [11, 22]
 
-def test_i32_inplace_add_i64_rejected():
+def test_i32_inplace_add_i64_truncates():
     a = VectorInt32([1, 2])
-    with pytest.raises(TypeError):
-        a += VectorInt([10, 20])
+    a += VectorInt([10, 20])  # cross-class in-place allowed (numpy same-kind cast)
+    assert a.tolist() == [11, 22]
 
 def test_i32_inplace_same_class():
     a = VectorInt32([1, 2])

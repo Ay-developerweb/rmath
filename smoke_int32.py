@@ -19,11 +19,12 @@ assert VectorInt32.zeros(3).tolist() == [0, 0, 0]
 a = VectorInt([1, 2])
 a += VectorInt32([10, 20])
 assert a.tolist() == [11, 22]
-try:
-    b = VectorInt32([1, 2])
-    b += VectorInt([10, 20])
-    raise SystemExit('FAIL: i32 += i64 should raise TypeError')
-except TypeError:
-    pass
+# cross-class in-place is allowed (numpy same-kind casting): i64 -> i32 truncates
+b = VectorInt32([1, 2])
+b += VectorInt([10, 20])
+assert b.tolist() == [11, 22]
+b = VectorInt32([1, 2])
+b += VectorInt([2**40, 0])  # 2**40 low 32 bits == 0 -> truncates to 0
+assert b.tolist() == [1, 2]
 
 print('SMOKE OK')
