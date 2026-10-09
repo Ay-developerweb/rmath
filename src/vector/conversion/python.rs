@@ -75,32 +75,31 @@ impl Vector {
 
     /// Elementwise equality → Python list of bool.
     pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
-        if let Ok(s) = other.extract::<f64>() {
-            return Ok(self.with_slice(|sl| sl.iter().map(|&x| x == s).collect()));
-        }
-        if let Ok(v) = other.extract::<PyRef<Vector>>() {
-            let n = self.len_internal();
-            if n != v.len_internal() {
-                return Err(pyo3::exceptions::PyValueError::new_err("length mismatch"));
-            }
-            return Ok(self.with_slice(|s1| {
-                v.with_slice(|s2| s1.iter().zip(s2.iter()).map(|(a, b)| a == b).collect())
-            }));
-        }
-        // Duck-typed sequence branch (plain Python lists/tuples), matching the
-        // extract_to_vector chain used across the functional API.
-        if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let n = self.len_internal();
-            if n != seq.len() {
-                return Err(pyo3::exceptions::PyValueError::new_err("length mismatch"));
-            }
-            return Ok(self.with_slice(|s1| {
-                s1.iter().zip(seq.iter()).map(|(a, b)| a == b).collect()
-            }));
-        }
-        Err(pyo3::exceptions::PyTypeError::new_err(
-            "Expected float or Vector",
-        ))
+        cmp_f64(self, other, |a, b| a == b)
+    }
+
+    /// Elementwise ``self < other`` → list of bool.
+    pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(self, other, |a, b| a < b)
+    }
+    /// Elementwise ``self <= other`` → list of bool.
+    pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(self, other, |a, b| a <= b)
+    }
+    /// Elementwise ``self > other`` → list of bool.
+    pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(self, other, |a, b| a > b)
+    }
+    /// Elementwise ``self >= other`` → list of bool.
+    pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(self, other, |a, b| a >= b)
+    }
+    /// Elementwise ``self != other`` → list of bool.
+    ///
+    /// Explicit because Python's derived ``__ne__`` (``not __eq__``) on a
+    /// list-returning ``__eq__`` would always be False.
+    pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(self, other, |a, b| a != b)
     }
 
 }
@@ -440,6 +439,187 @@ impl VectorInt32 {
         let data: Vec<f64> = data_i64.into_iter().map(|x| x as f64).collect();
         let n = data.len();
         Array::from_flat(data, vec![n])
+    }
+}
+
+// ── Elementwise ordered comparisons ────────────────────────────────────────
+//
+// `< <= > >= == !=` compare elementwise and return a Python list of bool.
+// Any operand involving a float promotes to f64 (numpy semantics); int-int
+// operands compare in i64 (exact, lossless). Length mismatch raises
+// ``ValueError("length mismatch")``, junk operands raise ``TypeError`` —
+// mirroring the pre-existing ``Vector.__eq__``.
+
+fn zip_cmp_f64(a: &Vector, b: &Vector, f: impl Fn(f64, f64) -> bool) -> PyResult<Vec<bool>> {
+    if a.len_internal() != b.len_internal() {
+        return Err(pyo3::exceptions::PyValueError::new_err("length mismatch"));
+    }
+    Ok(a.with_slice(|s1| {
+        b.with_slice(|s2| s1.iter().zip(s2.iter()).map(|(x, y)| f(*x, *y)).collect())
+    }))
+}
+
+fn cmp_f64(
+    this: &Vector,
+    other: &Bound<'_, PyAny>,
+    f: impl Fn(f64, f64) -> bool + Copy,
+) -> PyResult<Vec<bool>> {
+    if let Ok(s) = other.extract::<f64>() {
+        return Ok(this.with_slice(|sl| sl.iter().map(|&x| f(x, s)).collect()));
+    }
+    if let Ok(v) = other.extract::<PyRef<Vector>>() {
+        return zip_cmp_f64(this, &v, f);
+    }
+    if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+        let b = v.to_f64();
+        return zip_cmp_f64(this, &b, f);
+    }
+    if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
+        let b = v.to_f64();
+        return zip_cmp_f64(this, &b, f);
+    }
+    if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
+        let b = v.to_f64();
+        return zip_cmp_f64(this, &b, f);
+    }
+    if let Ok(seq) = other.extract::<Vec<f64>>() {
+        let b = Vector::new(seq);
+        return zip_cmp_f64(this, &b, f);
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
+}
+
+fn zip_cmp_int(a: &VectorInt, b: &VectorInt, f: impl Fn(i64, i64) -> bool) -> PyResult<Vec<bool>> {
+    if a.len_internal() != b.len_internal() {
+        return Err(pyo3::exceptions::PyValueError::new_err("length mismatch"));
+    }
+    Ok(a.with_slice(|s1| {
+        b.with_slice(|s2| s1.iter().zip(s2.iter()).map(|(x, y)| f(*x, *y)).collect())
+    }))
+}
+
+fn cmp_int(
+    this: &VectorInt,
+    other: &Bound<'_, PyAny>,
+    fi: impl Fn(i64, i64) -> bool + Copy,
+    ff: impl Fn(f64, f64) -> bool + Copy,
+) -> PyResult<Vec<bool>> {
+    if let Ok(s) = other.extract::<i64>() {
+        return Ok(this.with_slice(|sl| sl.iter().map(|&x| fi(x, s)).collect()));
+    }
+    if let Ok(s) = other.extract::<f64>() {
+        let a = this.to_f64();
+        return Ok(a.with_slice(|sl| sl.iter().map(|&x| ff(x, s)).collect()));
+    }
+    if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
+        return zip_cmp_int(this, &v, fi);
+    }
+    if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
+        let b = v.to_i64();
+        return zip_cmp_int(this, &b, fi);
+    }
+    if let Ok(v) = other.extract::<PyRef<Vector>>() {
+        let b = v.to_f64();
+        return zip_cmp_f64(&this.to_f64(), &b, ff);
+    }
+    if let Ok(v) = other.extract::<PyRef<Vector32>>() {
+        let b = v.to_f64();
+        return zip_cmp_f64(&this.to_f64(), &b, ff);
+    }
+    if let Ok(seq) = other.extract::<Vec<i64>>() {
+        let b = VectorInt::new(seq);
+        return zip_cmp_int(this, &b, fi);
+    }
+    if let Ok(seq) = other.extract::<Vec<f64>>() {
+        let b = Vector::new(seq);
+        return zip_cmp_f64(&this.to_f64(), &b, ff);
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err(
+        "Expected int, float, or VectorInt",
+    ))
+}
+
+#[pymethods]
+impl Vector32 {
+    /// Elementwise ``self < other`` → list of bool.
+    pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(&self.to_f64(), other, |a, b| a < b)
+    }
+    /// Elementwise ``self <= other`` → list of bool.
+    pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(&self.to_f64(), other, |a, b| a <= b)
+    }
+    /// Elementwise ``self > other`` → list of bool.
+    pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(&self.to_f64(), other, |a, b| a > b)
+    }
+    /// Elementwise ``self >= other`` → list of bool.
+    pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(&self.to_f64(), other, |a, b| a >= b)
+    }
+    /// Elementwise ``self == other`` → list of bool.
+    pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(&self.to_f64(), other, |a, b| a == b)
+    }
+    /// Elementwise ``self != other`` → list of bool.
+    pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_f64(&self.to_f64(), other, |a, b| a != b)
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    /// Elementwise ``self < other`` → list of bool.
+    pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(self, other, |a, b| a < b, |a, b| a < b)
+    }
+    /// Elementwise ``self <= other`` → list of bool.
+    pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(self, other, |a, b| a <= b, |a, b| a <= b)
+    }
+    /// Elementwise ``self > other`` → list of bool.
+    pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(self, other, |a, b| a > b, |a, b| a > b)
+    }
+    /// Elementwise ``self >= other`` → list of bool.
+    pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(self, other, |a, b| a >= b, |a, b| a >= b)
+    }
+    /// Elementwise ``self == other`` → list of bool.
+    pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(self, other, |a, b| a == b, |a, b| a == b)
+    }
+    /// Elementwise ``self != other`` → list of bool.
+    pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(self, other, |a, b| a != b, |a, b| a != b)
+    }
+}
+
+#[pymethods]
+impl VectorInt32 {
+    /// Elementwise ``self < other`` → list of bool.
+    pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(&self.to_i64(), other, |a, b| a < b, |a, b| a < b)
+    }
+    /// Elementwise ``self <= other`` → list of bool.
+    pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(&self.to_i64(), other, |a, b| a <= b, |a, b| a <= b)
+    }
+    /// Elementwise ``self > other`` → list of bool.
+    pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(&self.to_i64(), other, |a, b| a > b, |a, b| a > b)
+    }
+    /// Elementwise ``self >= other`` → list of bool.
+    pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(&self.to_i64(), other, |a, b| a >= b, |a, b| a >= b)
+    }
+    /// Elementwise ``self == other`` → list of bool.
+    pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(&self.to_i64(), other, |a, b| a == b, |a, b| a == b)
+    }
+    /// Elementwise ``self != other`` → list of bool.
+    pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<Vec<bool>> {
+        cmp_int(&self.to_i64(), other, |a, b| a != b, |a, b| a != b)
     }
 }
 
