@@ -268,32 +268,32 @@ impl VectorInt32 {
 impl VectorInt {
     // ── Filtering & Masking ─────────────────────────────────────────────────
 
-    pub fn eq_mask(&self, val: i64) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x == val).collect())
+    pub fn eq_mask(&self, val: i64) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] == val))
     }
 
-    pub fn gt_mask(&self, val: i64) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x > val).collect())
+    pub fn gt_mask(&self, val: i64) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] > val))
     }
 
-    pub fn lt_mask(&self, val: i64) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x < val).collect())
+    pub fn lt_mask(&self, val: i64) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] < val))
     }
 }
 #[pymethods]
 impl VectorInt32 {
     // ── Filtering & Masking ─────────────────────────────────────────────────
 
-    pub fn eq_mask(&self, val: i32) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x == val).collect())
+    pub fn eq_mask(&self, val: i32) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] == val))
     }
 
-    pub fn gt_mask(&self, val: i32) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x > val).collect())
+    pub fn gt_mask(&self, val: i32) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] > val))
     }
 
-    pub fn lt_mask(&self, val: i32) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x < val).collect())
+    pub fn lt_mask(&self, val: i32) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] < val))
     }
 }
 

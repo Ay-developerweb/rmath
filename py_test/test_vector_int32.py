@@ -292,7 +292,7 @@ def test_predicates():
     assert v.all() is True
     assert v.any() is True
     assert v.is_zero().tolist() == [False, False, False]
-    assert v.gt_mask(1) == [False, True, True]
+    assert v.gt_mask(1).tolist() == [False, True, True]
 
 def test_sorting():
     v = VectorInt32([3, 1, 2])
