@@ -335,6 +335,116 @@ const fn build_lut4() -> [[u32; 8]; 16] {
 }
 static LUT4: [[u32; 8]; 16] = build_lut4();
 
+/// Fused compare+compress (v[v>t] / v[v<t]) without materialising a mask:
+/// load 4 f64, ordered-compare, movemask, LUT4 permute-store, advance by
+/// popcount. Ordered compares make NaN fail both directions (matches numpy
+/// and the previous `val > t` scalar loops). Overwrites at most `x.len()`
+/// slots, so the caller may hand any buffer with capacity >= x.len().
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,popcnt")]
+unsafe fn fused_cmp_f64_avx2_local<const OP: i32>(
+    x: &[f64],
+    t: f64,
+    out: *mut f64,
+) -> usize {
+    use std::arch::x86_64::*;
+    let tv = _mm256_set1_pd(t);
+    let n4 = x.len() / 4 * 4;
+    let mut k = 0usize;
+    let mut i = 0;
+    while i < n4 {
+        let v = _mm256_loadu_pd(x.as_ptr().add(i));
+        let m = _mm256_movemask_pd(_mm256_cmp_pd::<OP>(v, tv)) as usize;
+        let idx = _mm256_loadu_si256(LUT4.get_unchecked(m).as_ptr() as *const __m256i);
+        let c = _mm256_permutevar8x32_epi32(_mm256_castpd_si256(v), idx);
+        _mm256_storeu_pd(out.add(k), _mm256_castsi256_pd(c));
+        k += (m as u32).count_ones() as usize;
+        i += 4;
+    }
+    for j in n4..x.len() {
+        let v = *x.get_unchecked(j);
+        *out.add(k) = v;
+        k += if std::arch::x86_64::_CMP_GT_OQ == OP {
+            (v > t) as usize
+        } else {
+            (v < t) as usize
+        };
+    }
+    k
+}
+
+/// Non-AVX2 fallback: write-then-advance (buffer >= x.len() so it never
+/// overruns; k <= i at every step).
+#[inline]
+unsafe fn scalar_cmp_f64(x: &[f64], t: f64, out: *mut f64, gt: bool) -> usize {
+    let mut k = 0;
+    if gt {
+        for i in 0..x.len() {
+            let v = *x.get_unchecked(i);
+            *out.add(k) = v;
+            k += (v > t) as usize;
+        }
+    } else {
+        for i in 0..x.len() {
+            let v = *x.get_unchecked(i);
+            *out.add(k) = v;
+            k += (v < t) as usize;
+        }
+    }
+    k
+}
+
+/// Shared body for the fused threshold filters: per-chunk fused compress
+/// (AVX2) or scalar write-then-advance, parts+concat above 250k.
+fn filter_cmp_f64(s: &[f64], t: f64, gt: bool) -> Vec<f64> {
+    let n = s.len();
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = false;
+    #[cfg(target_arch = "x86_64")]
+    unsafe fn dispatch(sc: &[f64], t: f64, out: *mut f64, gt: bool, avx2: bool) -> usize {
+        use std::arch::x86_64::*;
+        if avx2 && gt {
+            fused_cmp_f64_avx2_local::<_CMP_GT_OQ>(sc, t, out)
+        } else if avx2 {
+            fused_cmp_f64_avx2_local::<_CMP_LT_OQ>(sc, t, out)
+        } else {
+            scalar_cmp_f64(sc, t, out, gt)
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    unsafe fn dispatch(sc: &[f64], t: f64, out: *mut f64, gt: bool, _avx2: bool) -> usize {
+        scalar_cmp_f64(sc, t, out, gt)
+    }
+    // Serial fused beats parts+concat parallel below ~2M (concat traffic +
+    // per-chunk alloc outweigh thread gains; researcher's gate).
+    if n >= 2_000_000 {
+        let num_threads = rayon::current_num_threads();
+        let chunk_size = (n + num_threads - 1) / num_threads;
+        let chunks: Vec<Vec<f64>> = s
+            .par_chunks(chunk_size.max(1))
+            .map(|sc| {
+                let mut out: Vec<f64> = Vec::with_capacity(sc.len());
+                let k = unsafe { dispatch(sc, t, out.as_mut_ptr(), gt, avx2) };
+                unsafe { out.set_len(k) };
+                out
+            })
+            .collect();
+        let total: usize = chunks.iter().map(|c| c.len()).sum();
+        let mut res: Vec<f64> = Vec::with_capacity(total);
+        for mut c in chunks {
+            res.append(&mut c);
+        }
+        res
+    } else {
+        let mut out: Vec<f64> = Vec::with_capacity(n);
+        let k = unsafe { dispatch(s, t, out.as_mut_ptr(), gt, avx2) };
+        unsafe { out.set_len(k) };
+        out
+    }
+}
+
 /// Raw pointer wrapper: each rayon task writes a disjoint output range.
 #[derive(Clone, Copy)]
 struct SendPtr<T>(*mut T);
@@ -790,104 +900,12 @@ unsafe fn select_f32_avx2_local(w: &[u64], a: &[f32], b: &[f32], out: *mut f32) 
 impl Vector {
     /// Return elements greater than threshold.
     pub fn filter_gt(&self, threshold: f64) -> Vector {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            if n >= 250_000 {
-                let num_threads = rayon::current_num_threads();
-                let chunk_size = (n + num_threads - 1) / num_threads;
-                let chunks: Vec<Vec<f64>> = s.par_chunks(chunk_size.max(1))
-                    .map(|sc| {
-                        let len = sc.len();
-                        let mut out: Vec<f64> = Vec::with_capacity(len);
-                        let mut count = 0;
-                        let ptr: *mut f64 = out.as_mut_ptr();
-                        unsafe {
-                            for i in 0..len {
-                                let val = *sc.get_unchecked(i);
-                                if val > threshold {
-                                    *ptr.add(count) = val;
-                                    count += 1;
-                                }
-                            }
-                            out.set_len(count);
-                        }
-                        out
-                    })
-                    .collect();
-                let total: usize = chunks.iter().map(|c| c.len()).sum();
-                let mut res = Vec::with_capacity(total);
-                for mut c in chunks {
-                    res.append(&mut c);
-                }
-                Vector::new(res)
-            } else {
-                let mut out: Vec<f64> = Vec::with_capacity(n);
-                let mut count = 0;
-                let ptr: *mut f64 = out.as_mut_ptr();
-                unsafe {
-                    for i in 0..n {
-                        let val = *s.get_unchecked(i);
-                        if val > threshold {
-                            *ptr.add(count) = val;
-                            count += 1;
-                        }
-                    }
-                    out.set_len(count);
-                }
-                Vector::new(out)
-            }
-        })
+        self.with_slice(|s| Vector::new(filter_cmp_f64(s, threshold, true)))
     }
 
     /// Return elements less than threshold.
     pub fn filter_lt(&self, threshold: f64) -> Vector {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            if n >= 250_000 {
-                let num_threads = rayon::current_num_threads();
-                let chunk_size = (n + num_threads - 1) / num_threads;
-                let chunks: Vec<Vec<f64>> = s.par_chunks(chunk_size.max(1))
-                    .map(|sc| {
-                        let len = sc.len();
-                        let mut out: Vec<f64> = Vec::with_capacity(len);
-                        let mut count = 0;
-                        let ptr: *mut f64 = out.as_mut_ptr();
-                        unsafe {
-                            for i in 0..len {
-                                let val = *sc.get_unchecked(i);
-                                if val < threshold {
-                                    *ptr.add(count) = val;
-                                    count += 1;
-                                }
-                            }
-                            out.set_len(count);
-                        }
-                        out
-                    })
-                    .collect();
-                let total: usize = chunks.iter().map(|c| c.len()).sum();
-                let mut res = Vec::with_capacity(total);
-                for mut c in chunks {
-                    res.append(&mut c);
-                }
-                Vector::new(res)
-            } else {
-                let mut out: Vec<f64> = Vec::with_capacity(n);
-                let mut count = 0;
-                let ptr: *mut f64 = out.as_mut_ptr();
-                unsafe {
-                    for i in 0..n {
-                        let val = *s.get_unchecked(i);
-                        if val < threshold {
-                            *ptr.add(count) = val;
-                            count += 1;
-                        }
-                    }
-                    out.set_len(count);
-                }
-                Vector::new(out)
-            }
-        })
+        self.with_slice(|s| Vector::new(filter_cmp_f64(s, threshold, false)))
     }
 
     /// Elementwise selection: where mask[i] → self[i], else other[i].
