@@ -167,12 +167,17 @@ pub fn fast_filter_bits<T: Copy + Send + Sync>(src: &[T], words: &[u64], len: us
     let cnt = popcount_words(words);
     let dense = cnt * 4 >= len;
     if len >= 250_000 && words.len() > 1 && dense {
-        let counts: Vec<usize> = words.par_chunks(PAR_SEL_WORDS).map(popcount_words).collect();
-        let mut offs = Vec::with_capacity(counts.len());
+        let nchunks = words.len().div_ceil(PAR_SEL_WORDS);
+        let mut counts = UsizeScratch::take(nchunks);
+        counts
+            .par_iter_mut()
+            .zip(words.par_chunks(PAR_SEL_WORDS))
+            .for_each(|(c, w)| *c = popcount_words(w));
+        let mut offs = UsizeScratch::take(nchunks);
         let mut tot = 0usize;
-        for &c in &counts {
-            offs.push(tot);
-            tot += c;
+        for i in 0..nchunks {
+            offs[i] = tot;
+            tot += counts[i];
         }
         let mut out: Vec<T> = Vec::with_capacity(tot);
         let base = SendPtr(out.as_mut_ptr());
@@ -207,12 +212,17 @@ pub fn fast_filter_f64_bits(src: &[f64], words: &[u64], len: usize) -> Vec<f64> 
     #[cfg(not(target_arch = "x86_64"))]
     let avx2 = false;
     if len >= 250_000 && words.len() > 1 && dense {
-        let counts: Vec<usize> = words.par_chunks(PAR_SEL_WORDS).map(popcount_words).collect();
-        let mut offs = Vec::with_capacity(counts.len());
+        let nchunks = words.len().div_ceil(PAR_SEL_WORDS);
+        let mut counts = UsizeScratch::take(nchunks);
+        counts
+            .par_iter_mut()
+            .zip(words.par_chunks(PAR_SEL_WORDS))
+            .for_each(|(c, w)| *c = popcount_words(w));
+        let mut offs = UsizeScratch::take(nchunks);
         let mut tot = 0usize;
-        for &c in &counts {
-            offs.push(tot);
-            tot += c;
+        for i in 0..nchunks {
+            offs[i] = tot;
+            tot += counts[i];
         }
         let mut out: Vec<f64> = Vec::with_capacity(tot);
         let base = SendPtr(out.as_mut_ptr());
@@ -346,6 +356,7 @@ unsafe fn fused_cmp_f64_avx2_local<const OP: i32>(
     x: &[f64],
     t: f64,
     out: *mut f64,
+    cap: usize,
 ) -> usize {
     use std::arch::x86_64::*;
     let tv = _mm256_set1_pd(t);
@@ -354,21 +365,56 @@ unsafe fn fused_cmp_f64_avx2_local<const OP: i32>(
     let mut i = 0;
     while i < n4 {
         let v = _mm256_loadu_pd(x.as_ptr().add(i));
-        let m = _mm256_movemask_pd(_mm256_cmp_pd::<OP>(v, tv)) as usize;
-        let idx = _mm256_loadu_si256(LUT4.get_unchecked(m).as_ptr() as *const __m256i);
-        let c = _mm256_permutevar8x32_epi32(_mm256_castpd_si256(v), idx);
-        _mm256_storeu_pd(out.add(k), _mm256_castsi256_pd(c));
-        k += (m as u32).count_ones() as usize;
+        let m = _mm256_movemask_pd(_mm256_cmp_pd::<OP>(v, tv)) as u32;
+        if k + 4 <= cap {
+            let idx =
+                _mm256_loadu_si256(LUT4.get_unchecked(m as usize).as_ptr() as *const __m256i);
+            let c = _mm256_permutevar8x32_epi32(_mm256_castpd_si256(v), idx);
+            _mm256_storeu_pd(out.add(k), _mm256_castsi256_pd(c));
+            k += m.count_ones() as usize;
+            i += 4;
+        } else {
+            // near this chunk's exact region end: select-only writes (never
+            // store past cap — a vector store would clobber the neighbour)
+            for j in i..x.len() {
+                let v = *x.get_unchecked(j);
+                if if OP == _CMP_GT_OQ { v > t } else { v < t } {
+                    *out.add(k) = v;
+                    k += 1;
+                }
+            }
+            return k;
+        }
+    }
+    for j in n4..x.len() {
+        let v = *x.get_unchecked(j);
+        if if OP == _CMP_GT_OQ { v > t } else { v < t } {
+            *out.add(k) = v;
+            k += 1;
+        }
+    }
+    k
+}
+
+/// Count-only pass for the fused compare (no stores): per-chunk selected
+/// count so the fill pass can use exact offsets into one output buffer.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,popcnt")]
+unsafe fn count_cmp_f64_avx2_local<const OP: i32>(x: &[f64], t: f64) -> usize {
+    use std::arch::x86_64::*;
+    let tv = _mm256_set1_pd(t);
+    let n4 = x.len() / 4 * 4;
+    let mut k = 0usize;
+    let mut i = 0;
+    while i < n4 {
+        let v = _mm256_loadu_pd(x.as_ptr().add(i));
+        let m = _mm256_movemask_pd(_mm256_cmp_pd::<OP>(v, tv)) as u32;
+        k += m.count_ones() as usize;
         i += 4;
     }
     for j in n4..x.len() {
         let v = *x.get_unchecked(j);
-        *out.add(k) = v;
-        k += if std::arch::x86_64::_CMP_GT_OQ == OP {
-            (v > t) as usize
-        } else {
-            (v < t) as usize
-        };
+        k += if OP == _CMP_GT_OQ { (v > t) as usize } else { (v < t) as usize };
     }
     k
 }
@@ -403,47 +449,146 @@ fn filter_cmp_f64(s: &[f64], t: f64, gt: bool) -> Vec<f64> {
     #[cfg(not(target_arch = "x86_64"))]
     let avx2 = false;
     #[cfg(target_arch = "x86_64")]
-    unsafe fn dispatch(sc: &[f64], t: f64, out: *mut f64, gt: bool, avx2: bool) -> usize {
+    unsafe fn dispatch(
+        sc: &[f64],
+        t: f64,
+        out: *mut f64,
+        gt: bool,
+        avx2: bool,
+        cap: usize,
+    ) -> usize {
         use std::arch::x86_64::*;
         if avx2 && gt {
-            fused_cmp_f64_avx2_local::<_CMP_GT_OQ>(sc, t, out)
+            fused_cmp_f64_avx2_local::<_CMP_GT_OQ>(sc, t, out, cap)
         } else if avx2 {
-            fused_cmp_f64_avx2_local::<_CMP_LT_OQ>(sc, t, out)
+            fused_cmp_f64_avx2_local::<_CMP_LT_OQ>(sc, t, out, cap)
         } else {
             scalar_cmp_f64(sc, t, out, gt)
         }
     }
     #[cfg(not(target_arch = "x86_64"))]
-    unsafe fn dispatch(sc: &[f64], t: f64, out: *mut f64, gt: bool, _avx2: bool) -> usize {
+    unsafe fn dispatch(
+        sc: &[f64],
+        t: f64,
+        out: *mut f64,
+        gt: bool,
+        _avx2: bool,
+        cap: usize,
+    ) -> usize {
         scalar_cmp_f64(sc, t, out, gt)
     }
-    // Serial fused beats parts+concat parallel below ~2M (concat traffic +
-    // per-chunk alloc outweigh thread gains; researcher's gate).
+    #[cfg(target_arch = "x86_64")]
+    unsafe fn count_dispatch(sc: &[f64], t: f64, gt: bool, avx2: bool) -> usize {
+        use std::arch::x86_64::*;
+        if avx2 && gt {
+            count_cmp_f64_avx2_local::<_CMP_GT_OQ>(sc, t)
+        } else if avx2 {
+            count_cmp_f64_avx2_local::<_CMP_LT_OQ>(sc, t)
+        } else {
+            let mut k = 0;
+            for &v in sc {
+                k += if gt { (v > t) as usize } else { (v < t) as usize };
+            }
+            k
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    unsafe fn count_dispatch(sc: &[f64], t: f64, gt: bool, _avx2: bool) -> usize {
+        let mut k = 0;
+        for &v in sc {
+            k += if gt { (v > t) as usize } else { (v < t) as usize };
+        }
+        k
+    }
+    // Serial fused beats parallel below ~2M. At/above: count-then-fill —
+    // one count pass (compare+popcount, no stores), exact per-chunk offsets,
+    // ONE output buffer. No parts+concat: the old shape copied the entire
+    // output a second time during append (99%-density rows hit parity).
     if n >= 2_000_000 {
         let num_threads = rayon::current_num_threads();
-        let chunk_size = (n + num_threads - 1) / num_threads;
-        let chunks: Vec<Vec<f64>> = s
-            .par_chunks(chunk_size.max(1))
-            .map(|sc| {
-                let mut out: Vec<f64> = Vec::with_capacity(sc.len());
-                let k = unsafe { dispatch(sc, t, out.as_mut_ptr(), gt, avx2) };
-                unsafe { out.set_len(k) };
-                out
-            })
-            .collect();
-        let total: usize = chunks.iter().map(|c| c.len()).sum();
-        let mut res: Vec<f64> = Vec::with_capacity(total);
-        for mut c in chunks {
-            res.append(&mut c);
+        let chunk_size = ((n + num_threads - 1) / num_threads).max(4096);
+        let nchunks = n.div_ceil(chunk_size);
+        let mut counts = UsizeScratch::take(nchunks);
+        counts
+            .par_iter_mut()
+            .enumerate()
+            .for_each(|(ci, c)| {
+                let s0 = ci * chunk_size;
+                let e0 = (s0 + chunk_size).min(n);
+                *c = unsafe { count_dispatch(&s[s0..e0], t, gt, avx2) };
+            });
+        let mut offs = UsizeScratch::take(nchunks);
+        let mut tot = 0usize;
+        for i in 0..nchunks {
+            offs[i] = tot;
+            tot += counts[i];
         }
-        res
+        let mut out: Vec<f64> = Vec::with_capacity(tot);
+        let base = SendPtr(out.as_mut_ptr());
+        s.par_chunks(chunk_size).enumerate().for_each(|(ci, sc)| {
+            unsafe {
+                dispatch(sc, t, base.add(offs[ci]), gt, avx2, counts[ci]);
+            }
+        });
+        unsafe { out.set_len(tot) };
+        out
     } else {
         let mut out: Vec<f64> = Vec::with_capacity(n);
-        let k = unsafe { dispatch(s, t, out.as_mut_ptr(), gt, avx2) };
+        let k = unsafe { dispatch(s, t, out.as_mut_ptr(), gt, avx2, n) };
         unsafe { out.set_len(k) };
         out
     }
 }
+
+/// Per-thread pool of reusable Vecs (mask words, counts, offsets).
+/// Hot loops stop re-allocating + re-zeroing the big temporaries; a guard
+/// takes a buffer on construction and returns it to the thread's pool on
+/// drop. Nested take() (counts+offs alive at once) pulls a second buffer
+/// from the pool or allocates fresh. Re-entrancy-safe: pool access is
+/// try_borrow, fallback is a plain Vec that is simply dropped.
+macro_rules! scratch_pool {
+    ($guard:ident, $tls:ident, $t:ty) => {
+        thread_local! {
+            static $tls: std::cell::RefCell<Vec<Vec<$t>>> = std::cell::RefCell::new(Vec::new());
+        }
+        pub(crate) struct $guard {
+            buf: Vec<$t>,
+        }
+        impl $guard {
+            fn take(len: usize) -> Self {
+                let mut buf = $tls.with(|s| s.borrow_mut().pop()).unwrap_or_default();
+                buf.clear();
+                buf.resize(len, 0);
+                Self { buf }
+            }
+        }
+        impl Drop for $guard {
+            fn drop(&mut self) {
+                self.buf.clear();
+                $tls.with(|s| {
+                    if let Ok(mut pool) = s.try_borrow_mut() {
+                        if pool.len() < 4 {
+                            pool.push(std::mem::take(&mut self.buf));
+                        }
+                    }
+                });
+            }
+        }
+        impl std::ops::Deref for $guard {
+            type Target = Vec<$t>;
+            fn deref(&self) -> &Vec<$t> {
+                &self.buf
+            }
+        }
+        impl std::ops::DerefMut for $guard {
+            fn deref_mut(&mut self) -> &mut Vec<$t> {
+                &mut self.buf
+            }
+        }
+    };
+}
+scratch_pool!(U64Scratch, TLS_U64, u64);
+scratch_pool!(UsizeScratch, TLS_USIZE, usize);
 
 /// Raw pointer wrapper: each rayon task writes a disjoint output range.
 #[derive(Clone, Copy)]
@@ -498,12 +643,14 @@ fn cond_words<T, P>(
     conds: &[(Arc<Vec<T>>, u8, T)],
     use_any: bool,
     pred: P,
-) -> Vec<u64>
+) -> U64Scratch
 where
     T: Copy + Sync + Send,
     P: Fn(u8, T, T) -> bool + Sync + Send,
 {
-    let mut acc = vec![0u64; n.div_ceil(64)];
+    // pooled buffer: reuse across calls on this thread (the first condition
+    // overwrites every word, so the zero-fill is for safety not correctness)
+    let mut acc = U64Scratch::take(n.div_ceil(64));
     for (ci, (data, op, thresh)) in conds.iter().enumerate() {
         let is_first = ci == 0;
         let op = *op;
