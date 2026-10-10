@@ -6,6 +6,9 @@ use std::sync::Arc;
 
 use crate::array::Array;
 use crate::vector::core::{Vector, Vector32, VectorBool, VectorInt, VectorInt32};
+use crate::vector::core::bool_vector::{
+    Cmp, pack_f32_scalar, pack_f32_zip, pack_f64_scalar, pack_f64_zip, pack_pred,
+};
 use crate::vector::core::float_list_from;
 use crate::vector::core::{INLINE_MAX, SAFE_ALLOC_LIMIT, VectorStorage, VectorStorage32};
 use crate::vector::core::vector32::INLINE_MAX_F32;
@@ -75,31 +78,31 @@ impl Vector {
 
     /// Elementwise equality → VectorBool mask.
     pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f64(self, other, |a, b| a == b).map(Into::into)
+        cmp_f64(self, other, Cmp::Eq).map(Into::into)
     }
 
     /// Elementwise ``self < other`` → VectorBool mask.
     pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f64(self, other, |a, b| a < b).map(Into::into)
+        cmp_f64(self, other, Cmp::Lt).map(Into::into)
     }
     /// Elementwise ``self <= other`` → VectorBool mask.
     pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f64(self, other, |a, b| a <= b).map(Into::into)
+        cmp_f64(self, other, Cmp::Le).map(Into::into)
     }
     /// Elementwise ``self > other`` → VectorBool mask.
     pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f64(self, other, |a, b| a > b).map(Into::into)
+        cmp_f64(self, other, Cmp::Gt).map(Into::into)
     }
     /// Elementwise ``self >= other`` → VectorBool mask.
     pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f64(self, other, |a, b| a >= b).map(Into::into)
+        cmp_f64(self, other, Cmp::Ge).map(Into::into)
     }
     /// Elementwise ``self != other`` → VectorBool mask.
     ///
     /// Explicit because Python's derived ``__ne__`` (``not __eq__``) on a
     /// mask-returning ``__eq__`` would always be a single negated bit.
     pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f64(self, other, |a, b| a != b).map(Into::into)
+        cmp_f64(self, other, Cmp::Ne).map(Into::into)
     }
 
 }
@@ -463,44 +466,40 @@ fn check_len(a: usize, b: usize) -> PyResult<()> {
     Ok(())
 }
 
-#[inline]
-fn zip2<T: Copy, U: Copy>(s1: &[T], s2: &[U], f: impl Fn(T, U) -> bool) -> Vec<bool> {
-    s1.iter().zip(s2.iter()).map(|(&x, &y)| f(x, y)).collect()
-}
 
 fn cmp_f64(
     this: &Vector,
     other: &Bound<'_, PyAny>,
-    f: impl Fn(f64, f64) -> bool + Copy,
-) -> PyResult<Vec<bool>> {
+    op: Cmp,
+) -> PyResult<VectorBool> {
     if let Ok(s) = other.extract::<f64>() {
-        return Ok(this.with_slice(|sl| sl.iter().map(|&x| f(x, s)).collect()));
+        return Ok(this.with_slice(|sl| pack_f64_scalar(sl, op, s)));
     }
     if let Ok(v) = other.extract::<PyRef<Vector>>() {
         check_len(this.len_internal(), v.len_internal())?;
-        return Ok(this.with_slice(|s1| v.with_slice(|s2| zip2(s1, s2, f))));
+        return Ok(this.with_slice(|s1| v.with_slice(|s2| pack_f64_zip(s1, s2, op))));
     }
     if let Ok(v) = other.extract::<PyRef<Vector32>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| f(x, y as f64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i], s2[i] as f64)))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| f(x, y as f64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i], s2[i] as f64)))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| f(x, y as f64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i], s2[i] as f64)))
         }));
     }
     if let Ok(seq) = other.extract::<Vec<f64>>() {
         check_len(this.len_internal(), seq.len())?;
-        return Ok(this.with_slice(|s1| zip2(s1, seq.as_slice(), f)));
+        return Ok(this.with_slice(|s1| pack_f64_zip(s1, seq.as_slice(), op)));
     }
     Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
 }
@@ -508,38 +507,38 @@ fn cmp_f64(
 fn cmp_f32(
     this: &Vector32,
     other: &Bound<'_, PyAny>,
-    f: impl Fn(f64, f64) -> bool + Copy,
-) -> PyResult<Vec<bool>> {
+    op: Cmp,
+) -> PyResult<VectorBool> {
     if let Ok(s) = other.extract::<f64>() {
-        return Ok(this.with_slice(|sl| sl.iter().map(|&x| f(x as f64, s)).collect()));
+        return Ok(this.with_slice(|sl| pack_f32_scalar(sl, op, s)));
     }
     if let Ok(v) = other.extract::<PyRef<Vector32>>() {
         check_len(this.len_internal(), v.len_internal())?;
-        return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| f(x as f64, y as f64)))
-        }));
+        return Ok(this.with_slice(|s1| v.with_slice(|s2| pack_f32_zip(s1, s2, op))));
     }
     if let Ok(v) = other.extract::<PyRef<Vector>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| f(x as f64, y)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i])))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| f(x as f64, y as f64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i] as f64)))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| f(x as f64, y as f64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i] as f64)))
         }));
     }
     if let Ok(seq) = other.extract::<Vec<f64>>() {
         check_len(this.len_internal(), seq.len())?;
-        return Ok(this.with_slice(|s1| zip2(s1, seq.as_slice(), |x, y| f(x as f64, y))));
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| op.f64(s1[i] as f64, seq[i]))
+        }));
     }
     Err(pyo3::exceptions::PyTypeError::new_err("Expected float or Vector"))
 }
@@ -547,44 +546,51 @@ fn cmp_f32(
 fn cmp_int(
     this: &VectorInt,
     other: &Bound<'_, PyAny>,
-    fi: impl Fn(i64, i64) -> bool + Copy,
-    ff: impl Fn(f64, f64) -> bool + Copy,
-) -> PyResult<Vec<bool>> {
+    op: Cmp,
+) -> PyResult<VectorBool> {
     if let Ok(s) = other.extract::<i64>() {
-        return Ok(this.with_slice(|sl| sl.iter().map(|&x| fi(x, s)).collect()));
+        return Ok(this.with_slice(|sl| pack_pred(sl.len(), |i| op.i64(sl[i], s))));
     }
     if let Ok(s) = other.extract::<f64>() {
-        return Ok(this.with_slice(|sl| sl.iter().map(|&x| ff(x as f64, s)).collect()));
+        return Ok(this.with_slice(|sl| {
+            pack_pred(sl.len(), |i| op.f64(sl[i] as f64, s))
+        }));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
         check_len(this.len_internal(), v.len_internal())?;
-        return Ok(this.with_slice(|s1| v.with_slice(|s2| zip2(s1, s2, fi))));
+        return Ok(this.with_slice(|s1| {
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.i64(s1[i], s2[i])))
+        }));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| fi(x, y as i64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.i64(s1[i], s2[i] as i64)))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<Vector>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| ff(x as f64, y)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i])))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<Vector32>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| ff(x as f64, y as f64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i] as f64)))
         }));
     }
     if let Ok(seq) = other.extract::<Vec<i64>>() {
         check_len(this.len_internal(), seq.len())?;
-        return Ok(this.with_slice(|s1| zip2(s1, seq.as_slice(), fi)));
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| op.i64(s1[i], seq[i]))
+        }));
     }
     if let Ok(seq) = other.extract::<Vec<f64>>() {
         check_len(this.len_internal(), seq.len())?;
-        return Ok(this.with_slice(|s1| zip2(s1, seq.as_slice(), |x, y| ff(x as f64, y))));
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| op.f64(s1[i] as f64, seq[i]))
+        }));
     }
     Err(pyo3::exceptions::PyTypeError::new_err(
         "Expected int, float, or VectorInt",
@@ -594,46 +600,53 @@ fn cmp_int(
 fn cmp_i32(
     this: &VectorInt32,
     other: &Bound<'_, PyAny>,
-    fi: impl Fn(i64, i64) -> bool + Copy,
-    ff: impl Fn(f64, f64) -> bool + Copy,
-) -> PyResult<Vec<bool>> {
+    op: Cmp,
+) -> PyResult<VectorBool> {
     if let Ok(s) = other.extract::<i64>() {
-        return Ok(this.with_slice(|sl| sl.iter().map(|&x| fi(x as i64, s)).collect()));
+        return Ok(this.with_slice(|sl| {
+            pack_pred(sl.len(), |i| op.i64(sl[i] as i64, s))
+        }));
     }
     if let Ok(s) = other.extract::<f64>() {
-        return Ok(this.with_slice(|sl| sl.iter().map(|&x| ff(x as f64, s)).collect()));
+        return Ok(this.with_slice(|sl| {
+            pack_pred(sl.len(), |i| op.f64(sl[i] as f64, s))
+        }));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| fi(x as i64, y as i64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.i64(s1[i] as i64, s2[i] as i64)))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| fi(x as i64, y)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.i64(s1[i] as i64, s2[i])))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<Vector>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| ff(x as f64, y)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i])))
         }));
     }
     if let Ok(v) = other.extract::<PyRef<Vector32>>() {
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| zip2(s1, s2, |x, y| ff(x as f64, y as f64)))
+            v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i] as f64)))
         }));
     }
     if let Ok(seq) = other.extract::<Vec<i64>>() {
         check_len(this.len_internal(), seq.len())?;
-        return Ok(this.with_slice(|s1| zip2(s1, seq.as_slice(), |x, y| fi(x as i64, y))));
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| op.i64(s1[i] as i64, seq[i]))
+        }));
     }
     if let Ok(seq) = other.extract::<Vec<f64>>() {
         check_len(this.len_internal(), seq.len())?;
-        return Ok(this.with_slice(|s1| zip2(s1, seq.as_slice(), |x, y| ff(x as f64, y))));
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| op.f64(s1[i] as f64, seq[i]))
+        }));
     }
     Err(pyo3::exceptions::PyTypeError::new_err(
         "Expected int, float, or VectorInt",
@@ -644,27 +657,27 @@ fn cmp_i32(
 impl Vector32 {
     /// Elementwise ``self < other`` → VectorBool mask.
     pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f32(self, other, |a, b| a < b).map(Into::into)
+        cmp_f32(self, other, Cmp::Lt).map(Into::into)
     }
     /// Elementwise ``self <= other`` → VectorBool mask.
     pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f32(self, other, |a, b| a <= b).map(Into::into)
+        cmp_f32(self, other, Cmp::Le).map(Into::into)
     }
     /// Elementwise ``self > other`` → VectorBool mask.
     pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f32(self, other, |a, b| a > b).map(Into::into)
+        cmp_f32(self, other, Cmp::Gt).map(Into::into)
     }
     /// Elementwise ``self >= other`` → VectorBool mask.
     pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f32(self, other, |a, b| a >= b).map(Into::into)
+        cmp_f32(self, other, Cmp::Ge).map(Into::into)
     }
     /// Elementwise ``self == other`` → VectorBool mask.
     pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f32(self, other, |a, b| a == b).map(Into::into)
+        cmp_f32(self, other, Cmp::Eq).map(Into::into)
     }
     /// Elementwise ``self != other`` → VectorBool mask.
     pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_f32(self, other, |a, b| a != b).map(Into::into)
+        cmp_f32(self, other, Cmp::Ne).map(Into::into)
     }
 }
 
@@ -672,27 +685,27 @@ impl Vector32 {
 impl VectorInt {
     /// Elementwise ``self < other`` → VectorBool mask.
     pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_int(self, other, |a, b| a < b, |a, b| a < b).map(Into::into)
+        cmp_int(self, other, Cmp::Lt).map(Into::into)
     }
     /// Elementwise ``self <= other`` → VectorBool mask.
     pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_int(self, other, |a, b| a <= b, |a, b| a <= b).map(Into::into)
+        cmp_int(self, other, Cmp::Le).map(Into::into)
     }
     /// Elementwise ``self > other`` → VectorBool mask.
     pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_int(self, other, |a, b| a > b, |a, b| a > b).map(Into::into)
+        cmp_int(self, other, Cmp::Gt).map(Into::into)
     }
     /// Elementwise ``self >= other`` → VectorBool mask.
     pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_int(self, other, |a, b| a >= b, |a, b| a >= b).map(Into::into)
+        cmp_int(self, other, Cmp::Ge).map(Into::into)
     }
     /// Elementwise ``self == other`` → VectorBool mask.
     pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_int(self, other, |a, b| a == b, |a, b| a == b).map(Into::into)
+        cmp_int(self, other, Cmp::Eq).map(Into::into)
     }
     /// Elementwise ``self != other`` → VectorBool mask.
     pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_int(self, other, |a, b| a != b, |a, b| a != b).map(Into::into)
+        cmp_int(self, other, Cmp::Ne).map(Into::into)
     }
 }
 
@@ -700,27 +713,27 @@ impl VectorInt {
 impl VectorInt32 {
     /// Elementwise ``self < other`` → VectorBool mask.
     pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_i32(self, other, |a, b| a < b, |a, b| a < b).map(Into::into)
+        cmp_i32(self, other, Cmp::Lt).map(Into::into)
     }
     /// Elementwise ``self <= other`` → VectorBool mask.
     pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_i32(self, other, |a, b| a <= b, |a, b| a <= b).map(Into::into)
+        cmp_i32(self, other, Cmp::Le).map(Into::into)
     }
     /// Elementwise ``self > other`` → VectorBool mask.
     pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_i32(self, other, |a, b| a > b, |a, b| a > b).map(Into::into)
+        cmp_i32(self, other, Cmp::Gt).map(Into::into)
     }
     /// Elementwise ``self >= other`` → VectorBool mask.
     pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_i32(self, other, |a, b| a >= b, |a, b| a >= b).map(Into::into)
+        cmp_i32(self, other, Cmp::Ge).map(Into::into)
     }
     /// Elementwise ``self == other`` → VectorBool mask.
     pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_i32(self, other, |a, b| a == b, |a, b| a == b).map(Into::into)
+        cmp_i32(self, other, Cmp::Eq).map(Into::into)
     }
     /// Elementwise ``self != other`` → VectorBool mask.
     pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_i32(self, other, |a, b| a != b, |a, b| a != b).map(Into::into)
+        cmp_i32(self, other, Cmp::Ne).map(Into::into)
     }
 }
 

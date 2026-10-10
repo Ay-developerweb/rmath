@@ -10,6 +10,7 @@ use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PySlice};
 
+use rayon::prelude::*;
 use super::{Vector, Vector32, VectorInt, VectorInt32};
 
 #[pyclass]
@@ -271,6 +272,404 @@ impl From<Vec<bool>> for VectorBool {
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// comparison kernel: shared op enum + packed output kernels
+//
+// All 24 numeric dunders and the 6 mask dunders funnel through `Cmp`.
+// Packed output writes straight into u64 words (no Vec<bool> intermediate);
+// the f64/f32 kernels use AVX2 compare+movemask when available and rayon
+// chunking above PACK_PAR_MIN.
+
+/// Canonical elementwise comparison kinds (mirrors Python dunders).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Cmp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+const PACK_PAR_MIN: usize = 250_000;
+const PACK_CHUNK: usize = 4096;
+
+impl Cmp {
+    #[inline(always)]
+    pub fn f64(self, a: f64, b: f64) -> bool {
+        match self {
+            Cmp::Eq => a == b,
+            Cmp::Ne => a != b,
+            Cmp::Lt => a < b,
+            Cmp::Le => a <= b,
+            Cmp::Gt => a > b,
+            Cmp::Ge => a >= b,
+        }
+    }
+    #[inline(always)]
+    pub fn f32(self, a: f32, b: f32) -> bool {
+        match self {
+            Cmp::Eq => a == b,
+            Cmp::Ne => a != b,
+            Cmp::Lt => a < b,
+            Cmp::Le => a <= b,
+            Cmp::Gt => a > b,
+            Cmp::Ge => a >= b,
+        }
+    }
+    #[inline(always)]
+    pub fn i64(self, a: i64, b: i64) -> bool {
+        match self {
+            Cmp::Eq => a == b,
+            Cmp::Ne => a != b,
+            Cmp::Lt => a < b,
+            Cmp::Le => a <= b,
+            Cmp::Gt => a > b,
+            Cmp::Ge => a >= b,
+        }
+    }
+    #[inline(always)]
+    #[allow(dead_code)]
+    pub fn i32(self, a: i32, b: i32) -> bool {
+        match self {
+            Cmp::Eq => a == b,
+            Cmp::Ne => a != b,
+            Cmp::Lt => a < b,
+            Cmp::Le => a <= b,
+            Cmp::Gt => a > b,
+            Cmp::Ge => a >= b,
+        }
+    }
+
+}
+
+/// AVX packed compare, predicate chosen per match arm (imm8 must be const).
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn cmp_pd(a: std::arch::x86_64::__m256d, b: std::arch::x86_64::__m256d, op: Cmp) -> std::arch::x86_64::__m256d {
+    use std::arch::x86_64::*;
+    unsafe {
+        match op {
+            Cmp::Eq => _mm256_cmp_pd(a, b, _CMP_EQ_OQ),
+            Cmp::Ne => _mm256_cmp_pd(a, b, _CMP_NEQ_OQ),
+            Cmp::Lt => _mm256_cmp_pd(a, b, _CMP_LT_OQ),
+            Cmp::Le => _mm256_cmp_pd(a, b, _CMP_LE_OQ),
+            Cmp::Gt => _mm256_cmp_pd(a, b, _CMP_GT_OQ),
+            Cmp::Ge => _mm256_cmp_pd(a, b, _CMP_GE_OQ),
+        }
+    }
+}
+
+/// AVX packed f32 compare, same predicate dispatch.
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn cmp_ps(a: std::arch::x86_64::__m256, b: std::arch::x86_64::__m256, op: Cmp) -> std::arch::x86_64::__m256 {
+    use std::arch::x86_64::*;
+    unsafe {
+        match op {
+            Cmp::Eq => _mm256_cmp_ps(a, b, _CMP_EQ_OQ),
+            Cmp::Ne => _mm256_cmp_ps(a, b, _CMP_NEQ_OQ),
+            Cmp::Lt => _mm256_cmp_ps(a, b, _CMP_LT_OQ),
+            Cmp::Le => _mm256_cmp_ps(a, b, _CMP_LE_OQ),
+            Cmp::Gt => _mm256_cmp_ps(a, b, _CMP_GT_OQ),
+            Cmp::Ge => _mm256_cmp_ps(a, b, _CMP_GE_OQ),
+        }
+    }
+}
+
+/// Split n elements into PACK_CHUNK slices; parallel above PACK_PAR_MIN.
+fn pack_parallel(
+    n: usize,
+    range: impl Fn(usize, usize) -> Vec<u64> + Sync + Send,
+) -> VectorBool {
+    if n >= PACK_PAR_MIN && rayon::current_num_threads() > 1 {
+        let parts: Vec<Vec<u64>> = (0..n.div_ceil(PACK_CHUNK))
+            .into_par_iter()
+            .map(|ci| range(ci * PACK_CHUNK, ((ci + 1) * PACK_CHUNK).min(n)))
+            .collect();
+        let mut words = Vec::with_capacity(n.div_ceil(64));
+        for p in parts {
+            words.extend_from_slice(&p);
+        }
+        VectorBool { words, len: n }
+    } else {
+        VectorBool {
+            words: range(0, n),
+            len: n,
+        }
+    }
+}
+
+/// Pack an arbitrary index predicate into bit words (scalar + rayon).
+pub(crate) fn pack_pred(
+    n: usize,
+    f: impl Fn(usize) -> bool + Sync + Send,
+) -> VectorBool {
+    pack_parallel(n, |st, en| {
+        let mut words = vec![0u64; (en - st).div_ceil(64)];
+        for (widx, w) in words.iter_mut().enumerate() {
+            let base = st + (widx << 6);
+            let end = (base + 64).min(en);
+            let mut acc = 0u64;
+            for (k, i) in (base..end).enumerate() {
+                acc |= (f(i) as u64) << k;
+            }
+            *w = acc;
+        }
+        words
+    })
+}
+
+/// f64 vs scalar: AVX2 compare+movemask (4 lanes/iter), scalar fallback.
+pub(crate) fn pack_f64_scalar(src: &[f64], op: Cmp, s: f64) -> VectorBool {
+    pack_parallel(src.len(), |st, en| {
+        pack_f64_scalar_range(src, op, s, st, en)
+    })
+}
+
+fn pack_f64_scalar_range(src: &[f64], op: Cmp, s: f64, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_f64_scalar_avx(src, op, s, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.f64(src[i], s) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_f64_scalar_avx(
+    src: &[f64],
+    op: Cmp,
+    s: f64,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let sv = _mm256_set1_pd(s);
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(4) {
+            let v = _mm256_loadu_pd(src.as_ptr().add(i + k));
+            let c = cmp_pd(v, sv, op);
+            acc |= (_mm256_movemask_pd(c) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.f64(src[j], s) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// f64 vs f64: AVX2 compare+movemask, scalar fallback.
+pub(crate) fn pack_f64_zip(a: &[f64], b: &[f64], op: Cmp) -> VectorBool {
+    pack_parallel(a.len(), |st, en| pack_f64_zip_range(a, b, op, st, en))
+}
+
+fn pack_f64_zip_range(a: &[f64], b: &[f64], op: Cmp, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_f64_zip_avx(a, b, op, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.f64(a[i], b[i]) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_f64_zip_avx(
+    a: &[f64],
+    b: &[f64],
+    op: Cmp,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(4) {
+            let va = _mm256_loadu_pd(a.as_ptr().add(i + k));
+            let vb = _mm256_loadu_pd(b.as_ptr().add(i + k));
+            let c = cmp_pd(va, vb, op);
+            acc |= (_mm256_movemask_pd(c) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.f64(a[j], b[j]) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// f32 vs f64 scalar: widen each f32 to f64 (exact) then AVX2 packed compare,
+/// preserving the historical f64-domain semantics of Vector32 vs float.
+pub(crate) fn pack_f32_scalar(src: &[f32], op: Cmp, s: f64) -> VectorBool {
+    pack_parallel(src.len(), |st, en| {
+        pack_f32_scalar_range(src, op, s, st, en)
+    })
+}
+
+fn pack_f32_scalar_range(src: &[f32], op: Cmp, s: f64, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_f32_scalar_avx(src, op, s, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.f64(src[i] as f64, s) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_f32_scalar_avx(
+    src: &[f32],
+    op: Cmp,
+    s: f64,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let sv = _mm256_set1_pd(s);
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(4) {
+            let v4 = _mm_loadu_ps(src.as_ptr().add(i + k));
+            let v8 = _mm256_cvtps_pd(v4);
+            let c = cmp_pd(v8, sv, op);
+            acc |= (_mm256_movemask_pd(c) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.f64(src[j] as f64, s) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// f32 vs f32: AVX2 packed f32 compare (8 lanes/iter). Exact equivalence with
+/// widening both sides to f64: the widening is lossless and IEEE comparisons
+/// on exact representations agree in both domains (including NaN).
+pub(crate) fn pack_f32_zip(a: &[f32], b: &[f32], op: Cmp) -> VectorBool {
+    pack_parallel(a.len(), |st, en| pack_f32_zip_range(a, b, op, st, en))
+}
+
+fn pack_f32_zip_range(a: &[f32], b: &[f32], op: Cmp, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_f32_zip_avx(a, b, op, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.f32(a[i], b[i]) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_f32_zip_avx(
+    a: &[f32],
+    b: &[f32],
+    op: Cmp,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(8) {
+            let va = _mm256_loadu_ps(a.as_ptr().add(i + k));
+            let vb = _mm256_loadu_ps(b.as_ptr().add(i + k));
+            let c = cmp_ps(va, vb, op);
+            acc |= (_mm256_movemask_ps(c) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.f32(a[j], b[j]) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+
 // ── comparison / logic dispatch against arbitrary operands ─────────────────
 //
 // Semantics mirror the numeric classes: junk operand → TypeError, length
@@ -287,132 +686,147 @@ fn b2f(b: bool) -> f64 {
     }
 }
 
-fn cmp_bits(
+fn cmp_scalar_word(this: &VectorBool, op: Cmp, s: f64) -> VectorBool {
+    let p0 = op.f64(0.0, s);
+    let p1 = op.f64(1.0, s);
+    let n = this.len;
+    let mut words = if p0 && p1 {
+        vec![u64::MAX; n.div_ceil(64)]
+    } else if !p0 && !p1 {
+        vec![0u64; n.div_ceil(64)]
+    } else if p0 && !p1 {
+        this.words.iter().map(|&w| !w).collect()
+    } else {
+        this.words.clone()
+    };
+    if let Some(l) = words.last_mut() {
+        *l &= VectorBool::tail_mask(n);
+    }
+    VectorBool { words, len: n }
+}
+
+/// Word-level mix: out = (mask & p1) | (!mask & p0), where pK packs
+/// `op(K as f64, x)` over xs. Two f64 compares per element, word combine.
+fn word_mix<T: Copy + Sync>(
     this: &VectorBool,
-    other: &Bound<'_, PyAny>,
-    fb: impl Fn(bool, bool) -> bool + Copy,
-    ff: impl Fn(f64, f64) -> bool + Copy,
-) -> PyResult<VectorBool> {
+    xs: &[T],
+    op: Cmp,
+    f: impl Fn(T) -> f64 + Sync + Send,
+) -> VectorBool {
+    let n = this.len;
+    let mut out = vec![0u64; n.div_ceil(64)];
+    let mix = |wi: usize| -> u64 {
+        let a = this.words[wi];
+        let start = wi << 6;
+        let end = (start + 64).min(n);
+        let mut p0 = 0u64;
+        let mut p1 = 0u64;
+        for (k, i) in (start..end).enumerate() {
+            let x = f(xs[i]);
+            if op.f64(0.0, x) {
+                p0 |= 1u64 << k;
+            }
+            if op.f64(1.0, x) {
+                p1 |= 1u64 << k;
+            }
+        }
+        (a & p1) | (!a & p0)
+    };
+    if n >= PACK_PAR_MIN && rayon::current_num_threads() > 1 {
+        out.par_iter_mut().enumerate().for_each(|(wi, slot)| *slot = mix(wi));
+    } else {
+        for (wi, slot) in out.iter_mut().enumerate() {
+            *slot = mix(wi);
+        }
+    }
+    VectorBool { words: out, len: n }
+}
+
+fn cmp_bits(this: &VectorBool, other: &Bound<'_, PyAny>, op: Cmp) -> PyResult<VectorBool> {
     if let Ok(s) = other.extract::<bool>() {
-        return Ok(this.map_bits(|b| fb(b, s)));
+        return Ok(cmp_scalar_word(this, op, b2f(s)));
     }
     if let Ok(s) = other.extract::<i64>() {
-        return Ok(this.map_bits(|b| ff(b2f(b), s as f64)));
+        return Ok(cmp_scalar_word(this, op, s as f64));
     }
     if let Ok(s) = other.extract::<f64>() {
-        return Ok(this.map_bits(|b| ff(b2f(b), s)));
+        return Ok(cmp_scalar_word(this, op, s));
     }
     if let Ok(v) = other.extract::<PyRef<VectorBool>>() {
         if this.len != v.len {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let bits: Vec<bool> = this
-            .to_bool_vec()
+        let words: Vec<u64> = this
+            .words
             .iter()
-            .zip(v.to_bool_vec().iter())
-            .map(|(&a, &b)| fb(a, b))
+            .zip(v.words.iter())
+            .map(|(&a, &b)| match op {
+                Cmp::Eq => !(a ^ b),
+                Cmp::Ne => a ^ b,
+                Cmp::Lt => !a & b,
+                Cmp::Le => !a | b,
+                Cmp::Gt => a & !b,
+                Cmp::Ge => a | !b,
+            })
             .collect();
-        return Ok(bits.into());
+        let mut out = VectorBool { words, len: this.len };
+        if let Some(l) = out.words.last_mut() {
+            *l &= VectorBool::tail_mask(this.len);
+        }
+        return Ok(out);
     }
     if let Ok(npb) = other.extract::<PyReadonlyArrayDyn<bool>>() {
         if npb.ndim() == 0 {
             let s = npb.as_array().iter().copied().next().unwrap_or(false);
-            return Ok(this.map_bits(|b| fb(b, s)));
+            return Ok(cmp_scalar_word(this, op, b2f(s)));
         }
-        let bits = npb.as_array().iter().copied().collect::<Vec<bool>>();
+        let bits: Vec<bool> = npb.as_array().iter().copied().collect();
         if bits.len() != this.len {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let out: Vec<bool> = this.to_bool_vec().iter().zip(bits.iter()).map(|(&a, &b)| fb(a, b)).collect();
-        return Ok(out.into());
+        return Ok(word_mix(this, &bits, op, b2f));
     }
     if let Ok(v) = other.extract::<PyRef<Vector>>() {
         if this.len != v.len_internal() {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let out = v.with_slice(|s| {
-            this.to_bool_vec()
-                .iter()
-                .zip(s.iter())
-                .map(|(&b, &x)| ff(b2f(b), x))
-                .collect::<Vec<bool>>()
-        });
-        return Ok(out.into());
+        return Ok(v.with_slice(|s| word_mix(this, s, op, |x| x)));
     }
     if let Ok(v) = other.extract::<PyRef<Vector32>>() {
         if this.len != v.len_internal() {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let out = v.with_slice(|s| {
-            this.to_bool_vec()
-                .iter()
-                .zip(s.iter())
-                .map(|(&b, &x)| ff(b2f(b), x as f64))
-                .collect::<Vec<bool>>()
-        });
-        return Ok(out.into());
+        return Ok(v.with_slice(|s| word_mix(this, s, op, |x| x as f64)));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
         if this.len != v.len_internal() {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let out = v.with_slice(|s| {
-            this.to_bool_vec()
-                .iter()
-                .zip(s.iter())
-                .map(|(&b, &x)| ff(b2f(b), x as f64))
-                .collect::<Vec<bool>>()
-        });
-        return Ok(out.into());
+        return Ok(v.with_slice(|s| word_mix(this, s, op, |x| x as f64)));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
         if this.len != v.len_internal() {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let out = v.with_slice(|s| {
-            this.to_bool_vec()
-                .iter()
-                .zip(s.iter())
-                .map(|(&b, &x)| ff(b2f(b), x as f64))
-                .collect::<Vec<bool>>()
-        });
-        return Ok(out.into());
+        return Ok(v.with_slice(|s| word_mix(this, s, op, |x| x as f64)));
     }
     if let Ok(bits) = other.extract::<Vec<bool>>() {
         if bits.len() != this.len {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let out: Vec<bool> = this
-            .to_bool_vec()
-            .iter()
-            .zip(bits.iter())
-            .map(|(&a, &b)| fb(a, b))
-            .collect();
-        return Ok(out.into());
+        return Ok(word_mix(this, &bits, op, b2f));
     }
     if let Ok(vals) = other.extract::<Vec<i64>>() {
         if vals.len() != this.len {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let out: Vec<bool> = this
-            .to_bool_vec()
-            .iter()
-            .zip(vals.iter())
-            .map(|(&b, &x)| ff(b2f(b), x as f64))
-            .collect();
-        return Ok(out.into());
+        return Ok(word_mix(this, &vals, op, |x| x as f64));
     }
     if let Ok(vals) = other.extract::<Vec<f64>>() {
         if vals.len() != this.len {
             return Err(PyValueError::new_err("length mismatch"));
         }
-        let out: Vec<bool> = this
-            .to_bool_vec()
-            .iter()
-            .zip(vals.iter())
-            .map(|(&b, &x)| ff(b2f(b), x))
-            .collect();
-        return Ok(out.into());
+        return Ok(word_mix(this, &vals, op, |x| x));
     }
     Err(PyTypeError::new_err(
         "Expected bool, number, or sequence",
@@ -786,27 +1200,27 @@ impl VectorBool {
 
     /// Elementwise ``self == other`` → VectorBool mask.
     pub fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_bits(self, other, |a, b| a == b, |a, b| a == b)
+        cmp_bits(self, other, Cmp::Eq)
     }
     /// Elementwise ``self != other`` → VectorBool mask.
     pub fn __ne__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_bits(self, other, |a, b| a != b, |a, b| a != b)
+        cmp_bits(self, other, Cmp::Ne)
     }
     /// Elementwise ``self < other`` → VectorBool mask (False < True).
     pub fn __lt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_bits(self, other, |a, b| a < b, |a, b| a < b)
+        cmp_bits(self, other, Cmp::Lt)
     }
     /// Elementwise ``self <= other`` → VectorBool mask.
     pub fn __le__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_bits(self, other, |a, b| a <= b, |a, b| a <= b)
+        cmp_bits(self, other, Cmp::Le)
     }
     /// Elementwise ``self > other`` → VectorBool mask.
     pub fn __gt__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_bits(self, other, |a, b| a > b, |a, b| a > b)
+        cmp_bits(self, other, Cmp::Gt)
     }
     /// Elementwise ``self >= other`` → VectorBool mask.
     pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
-        cmp_bits(self, other, |a, b| a >= b, |a, b| a >= b)
+        cmp_bits(self, other, Cmp::Ge)
     }
 
     // ── numpy / display interop ───────────────────────────────────────────
