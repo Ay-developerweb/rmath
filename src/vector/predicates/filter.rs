@@ -63,56 +63,64 @@ pub fn fast_filter_f64_mask(src: &[f64], mask: &[f64]) -> Vec<f64> {
 /// over the element type.
 #[inline]
 pub fn fast_filter_bools<T: Copy + Send + Sync>(src: &[T], mask: &[bool]) -> Vec<T> {
-    let n = src.len();
-    if n >= 250_000 {
-        let num_threads = rayon::current_num_threads();
-        let chunk_size = (n + num_threads - 1) / num_threads;
-        let chunks: Vec<Vec<T>> = src.par_chunks(chunk_size)
-            .zip(mask.par_chunks(chunk_size))
-            .map(|(sc, mc)| {
-                let len = sc.len();
-                let mut out: Vec<T> = Vec::with_capacity(len);
-                let mut count = 0;
-                let ptr: *mut T = out.as_mut_ptr();
-                unsafe {
-                    for i in 0..len {
-                        if *mc.get_unchecked(i) {
-                            ptr.add(count).write(*sc.get_unchecked(i));
-                            count += 1;
-                        }
-                    }
-                    out.set_len(count);
-                }
-                out
-            })
-            .collect();
-        let total: usize = chunks.iter().map(|c| c.len()).sum();
-        let mut res = Vec::with_capacity(total);
-        for mut c in chunks {
-            res.append(&mut c);
-        }
-        res
-    } else {
-        let mut out: Vec<T> = Vec::with_capacity(n);
-        let mut count = 0;
-        let ptr: *mut T = out.as_mut_ptr();
-        unsafe {
-            for i in 0..n {
-                if *mask.get_unchecked(i) {
-                    ptr.add(count).write(*src.get_unchecked(i));
-                    count += 1;
+    let words = pack_bools(mask);
+    fast_filter_bits(src, &words, src.len())
+}
+
+/// Pack a `&[bool]` (1 byte per bool) into LSB-first u64 words via AVX2
+/// movemask when available (64 bools per 2 loads).
+fn pack_bools(mask: &[bool]) -> Vec<u64> {
+    let n = mask.len();
+    let mut words = vec![0u64; n.div_ceil(64)];
+    let full = n / 64;
+    let bytes: &[u8] = unsafe { std::slice::from_raw_parts(mask.as_ptr() as *const u8, n) };
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack64_avx2(bytes, &mut words[..full]) };
+            for i in full * 64..n {
+                if bytes[i] != 0 {
+                    words[i >> 6] |= 1u64 << (i & 63);
                 }
             }
-            out.set_len(count);
+            return words;
         }
-        out
+    }
+    for (w, c) in words[..full].iter_mut().zip(bytes.chunks_exact(64)) {
+        let mut acc = 0u64;
+        for (j, &b) in c.iter().enumerate() {
+            acc |= ((b != 0) as u64) << j;
+        }
+        *w = acc;
+    }
+    for i in full * 64..n {
+        if bytes[i] != 0 {
+            words[i >> 6] |= 1u64 << (i & 63);
+        }
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack64_avx2(bytes: &[u8], out: &mut [u64]) {
+    use std::arch::x86_64::*;
+    let zero = _mm256_setzero_si256();
+    for (i, w) in out.iter_mut().enumerate() {
+        let p = bytes.as_ptr().add(i * 64) as *const __m256i;
+        let a = _mm256_loadu_si256(p);
+        let b = _mm256_loadu_si256(p.add(1));
+        let ma = _mm256_movemask_epi8(_mm256_cmpeq_epi8(a, zero)) as u32;
+        let mb = _mm256_movemask_epi8(_mm256_cmpeq_epi8(b, zero)) as u32;
+        *w = !((ma as u64) | ((mb as u64) << 32));
     }
 }
 
 /// Fast parallel unrolled filtering by boolean mask (true = keep)
 #[inline]
 pub fn fast_filter_bool_mask(src: &[f64], mask: &[bool]) -> Vec<f64> {
-    fast_filter_bools(src, mask)
+    let words = pack_bools(mask);
+    fast_filter_f64_bits(src, &words, src.len())
 }
 
 /// Single-threaded word-driven filter core: zero words are skipped without
@@ -175,16 +183,10 @@ pub fn fast_filter_bits<T: Copy + Send + Sync>(src: &[T], words: &[u64], len: us
                 let s = ci * PAR_SEL_WORDS * 64;
                 let e = (s + PAR_SEL_WORDS * 64).min(len);
                 unsafe {
-                    let dst = base.add(offs[ci]);
-                    filter_range_local(wc, &src[s..e], dst, 0);
+                    filter_tz_local(wc, &src[s..e], base.add(offs[ci]));
                 }
             });
         unsafe { out.set_len(tot) };
-        out
-    } else if dense {
-        let mut out: Vec<T> = Vec::with_capacity(cnt);
-        unsafe { filter_range_local(words, src, out.as_mut_ptr(), 0) };
-        unsafe { out.set_len(cnt) };
         out
     } else {
         filter_words(src, words)
@@ -222,10 +224,12 @@ pub fn fast_filter_f64_bits(src: &[f64], words: &[u64], len: usize) -> Vec<f64> 
                 let e = (s + PAR_SEL_WORDS * 64).min(len);
                 unsafe {
                     let dst = base.add(offs[ci]);
-                    if avx2 {
+                    // per-chunk density adaptivity; tz path is EXACT so it can
+                    // never write past this chunk's region
+                    if avx2 && counts[ci] * 4 >= e - s {
                         filter_f64_avx2_local(wc, &src[s..e], dst, counts[ci]);
                     } else {
-                        filter_range_local(wc, &src[s..e], dst, 0);
+                        filter_tz_local(wc, &src[s..e], dst);
                     }
                 }
             });
@@ -236,29 +240,24 @@ pub fn fast_filter_f64_bits(src: &[f64], words: &[u64], len: usize) -> Vec<f64> 
         unsafe { filter_f64_avx2_local(words, src, out.as_mut_ptr(), cnt) };
         unsafe { out.set_len(cnt) };
         out
-    } else if dense {
-        let mut out: Vec<f64> = Vec::with_capacity(cnt);
-        unsafe { filter_range_local(words, src, out.as_mut_ptr(), 0) };
-        unsafe { out.set_len(cnt) };
-        out
     } else {
         filter_words(src, words)
     }
 }
 
-/// Write-then-advance cursor over elements [0, x.len()): every element is
-/// written unconditionally and the cursor advances by the mask bit. No
-/// data-dependent branch; good at mid/high density.
+/// Exact scalar compress: touches only set bits, never writes past the
+/// chunk's popcount region (write-then-advance overruns by one when
+/// trailing bits are unset — vbool v1 bug, fixed the same way here).
 #[inline]
-unsafe fn filter_range_local<T: Copy>(
-    w: &[u64],
-    x: &[T],
-    out: *mut T,
-    mut k: usize,
-) -> usize {
-    for i in 0..x.len() {
-        *out.add(k) = *x.get_unchecked(i);
-        k += ((*w.get_unchecked(i >> 6) >> (i & 63)) & 1) as usize;
+unsafe fn filter_tz_local<T: Copy>(w: &[u64], x: &[T], out: *mut T) -> usize {
+    let mut k = 0;
+    for (wi, &word) in w.iter().enumerate() {
+        let mut m = word;
+        while m != 0 {
+            *out.add(k) = *x.get_unchecked(wi * 64 + m.trailing_zeros() as usize);
+            k += 1;
+            m &= m - 1;
+        }
     }
     k
 }
@@ -459,6 +458,150 @@ fn select_words<T: Copy>(a: &[T], b: &[T], words: &[u64]) -> Vec<T> {
         }
     }
     out
+}
+
+/// 8-lane (32-bit) compress LUT: 256-entry, entry m -> lane indices of set bits.
+const fn build_lut8() -> [[u32; 8]; 256] {
+    let mut t = [[0u32; 8]; 256];
+    let mut m = 0;
+    while m < 256 {
+        let mut o = 0;
+        let mut b = 0;
+        while b < 8 {
+            if (m >> b) & 1 == 1 {
+                t[m][o] = b as u32;
+                o += 1;
+            }
+            b += 1;
+        }
+        m += 1;
+    }
+    t
+}
+static LUT8: [[u32; 8]; 256] = build_lut8();
+
+/// 8-lane u32 compress via 256-entry permutevar8x32 LUT. Exact-region safe.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,popcnt")]
+unsafe fn filter32_avx2_exact(w: &[u64], x: &[u32], out: *mut u32, cap: usize) -> usize {
+    use std::arch::x86_64::*;
+    let n = x.len();
+    let full = n / 64;
+    let mut k = 0usize;
+    for wi in 0..full {
+        let word = *w.get_unchecked(wi);
+        let base = wi * 64;
+        if word == 0 {
+            continue;
+        }
+        if word == u64::MAX {
+            std::ptr::copy_nonoverlapping(x.as_ptr().add(base), out.add(k), 64);
+            k += 64;
+            continue;
+        }
+        for j in 0..8 {
+            let m = ((word >> (8 * j)) & 0xFF) as usize;
+            if k + 8 <= cap {
+                let v = _mm256_loadu_si256(x.as_ptr().add(base + 8 * j) as *const __m256i);
+                let idx = _mm256_loadu_si256(LUT8.get_unchecked(m).as_ptr() as *const __m256i);
+                _mm256_storeu_si256(
+                    out.add(k) as *mut __m256i,
+                    _mm256_permutevar8x32_epi32(v, idx),
+                );
+                k += (m as u32).count_ones() as usize;
+            } else {
+                let mut mm = m;
+                while mm != 0 {
+                    *out.add(k) = *x.get_unchecked(base + 8 * j + mm.trailing_zeros() as usize);
+                    k += 1;
+                    mm &= mm - 1;
+                }
+            }
+        }
+    }
+    for i in full * 64..n {
+        if (*w.get_unchecked(i >> 6) >> (i & 63)) & 1 == 1 {
+            *out.add(k) = *x.get_unchecked(i);
+            k += 1;
+        }
+    }
+    k
+}
+
+/// Density-adaptive 32-bit filter (f32/i32/u32 bits): 8-lane LUT compress
+/// when dense + AVX2, exact trailing_zeros chase otherwise.
+fn filter_32_bits<T: Copy>(src: &[T], words: &[u64], len: usize) -> Vec<T> {
+    if len == 0 {
+        return Vec::new();
+    }
+    let cnt = popcount_words(words);
+    let dense = cnt * 4 >= len;
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = false;
+    let xb = unsafe { std::slice::from_raw_parts(src.as_ptr() as *const u32, len) };
+    if len >= 250_000 && words.len() > 1 && dense {
+        let counts: Vec<usize> = words.par_chunks(PAR_SEL_WORDS).map(popcount_words).collect();
+        let mut offs = Vec::with_capacity(counts.len());
+        let mut tot = 0usize;
+        for &c in &counts {
+            offs.push(tot);
+            tot += c;
+        }
+        let mut out: Vec<T> = Vec::with_capacity(tot);
+        let base = SendPtr(out.as_mut_ptr());
+        words
+            .par_chunks(PAR_SEL_WORDS)
+            .enumerate()
+            .for_each(|(ci, wc)| {
+                let s = ci * PAR_SEL_WORDS * 64;
+                let e = (s + PAR_SEL_WORDS * 64).min(len);
+                unsafe {
+                    let dst = base.add(offs[ci]) as *mut u32;
+                    let xs = &xb[s..e];
+                    if avx2 && counts[ci] * 4 >= e - s {
+                        filter32_avx2_exact(wc, xs, dst, counts[ci]);
+                    } else {
+                        filter_tz_local(wc, xs, dst);
+                    }
+                }
+            });
+        unsafe { out.set_len(tot) };
+        out
+    } else if dense && avx2 {
+        let mut out: Vec<T> = Vec::with_capacity(cnt);
+        unsafe { filter32_avx2_exact(words, xb, out.as_mut_ptr() as *mut u32, cnt) };
+        unsafe { out.set_len(cnt) };
+        out
+    } else {
+        filter_words(src, words)
+    }
+}
+
+/// f32 dense/sparse filter via the 32-bit LUT compress.
+pub fn fast_filter_f32_bits(src: &[f32], words: &[u64], len: usize) -> Vec<f32> {
+    filter_32_bits(src, words, len)
+}
+
+/// i32 dense/sparse filter (bit-exact via the u32 kernels).
+pub fn fast_filter_i32_bits(src: &[i32], words: &[u64], len: usize) -> Vec<i32> {
+    filter_32_bits(src, words, len)
+}
+
+/// i64 filter: reuses the f64 kernels bit-exactly (compress only moves bits).
+pub fn fast_filter_i64_bits(src: &[i64], words: &[u64], len: usize) -> Vec<i64> {
+    let xf = unsafe { std::slice::from_raw_parts(src.as_ptr() as *const f64, len) };
+    unsafe { cast_vec(fast_filter_f64_bits(xf, words, len)) }
+}
+
+unsafe fn cast_vec<A, B>(v: Vec<A>) -> Vec<B> {
+    debug_assert!(
+        std::mem::size_of::<A>() == std::mem::size_of::<B>()
+            && std::mem::align_of::<A>() == std::mem::align_of::<B>()
+    );
+    let mut v = std::mem::ManuallyDrop::new(v);
+    Vec::from_raw_parts(v.as_mut_ptr() as *mut B, v.len(), v.capacity())
 }
 
 /// `where(mask, self, other)` driven by a `VectorBool`.
@@ -1088,7 +1231,6 @@ impl Vector {
             .collect::<PyResult<Vec<_>>>()?;
 
         let use_any = mode == "any";
-        // Clone data vectors (Arc refcount bump = O(1) each)
         let data_vecs: Vec<Vector> = vectors.iter().map(|v| (*v).clone()).collect();
         if conditions.is_empty() {
             if use_any {
@@ -1096,6 +1238,13 @@ impl Vector {
             }
             return Ok(data_vecs);
         }
+        let data_arcs: Vec<Arc<Vec<f64>>> = data_vecs
+            .iter()
+            .map(|dv| match &dv.storage {
+                VectorStorage::Heap(arc) => Arc::clone(arc),
+                _ => Arc::new(dv.with_slice(|s| s.to_vec())),
+            })
+            .collect();
 
         py.allow_threads(move || {
             let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
@@ -1107,11 +1256,61 @@ impl Vector {
                 5 => v != t,
                 _ => unreachable!(),
             });
-            let results: Vec<Vector> = data_vecs
-                .iter()
-                .map(|dv| dv.with_slice(|s| Vector::new(fast_filter_f64_bits(s, &words, n))))
-                .collect();
-            Ok(results)
+            let cnt = popcount_words(&words);
+            // Dense + small: per-column kernels measured faster (4 x 512KB
+            // windows thrash L2; mask re-read is negligible at 125KB).
+            if n < 2_000_000 && cnt * 4 >= n {
+                let results: Vec<Vector> = data_arcs
+                    .iter()
+                    .map(|d| Vector::new(fast_filter_f64_bits(&d[..], &words, n)))
+                    .collect();
+                return Ok(results);
+            }
+            // Fused: shared per-chunk popcount offsets, one rayon region over
+            // every column; mask chunk stays hot while K columns gather.
+            let counts: Vec<usize> = if n >= 2_000_000 {
+                words.par_chunks(PAR_SEL_WORDS).map(popcount_words).collect()
+            } else {
+                words.chunks(PAR_SEL_WORDS).map(popcount_words).collect()
+            };
+            let mut offs = Vec::with_capacity(counts.len());
+            let mut tot = 0usize;
+            for &c in &counts {
+                offs.push(tot);
+                tot += c;
+            }
+            let parallel = n >= 2_000_000 && tot * 10 >= n;
+            let mut outs: Vec<Vec<f64>> = data_arcs.iter().map(|_| Vec::with_capacity(tot)).collect();
+            let ptrs: Vec<SendPtr<f64>> = outs.iter_mut().map(|o| SendPtr(o.as_mut_ptr())).collect();
+            #[cfg(target_arch = "x86_64")]
+            let avx2 = std::arch::is_x86_feature_detected!("avx2");
+            #[cfg(not(target_arch = "x86_64"))]
+            let avx2 = false;
+            let work = |ci: usize, w: &[u64]| {
+                let s = ci * PAR_SEL_WORDS * 64;
+                let e = (s + PAR_SEL_WORDS * 64).min(n);
+                let simd = avx2 && counts[ci] * 4 >= e - s;
+                for (j, p) in ptrs.iter().enumerate() {
+                    unsafe {
+                        let dst = p.add(offs[ci]);
+                        let xs = &data_arcs[j][s..e];
+                        if simd {
+                            filter_f64_avx2_local(w, xs, dst, counts[ci]);
+                        } else {
+                            filter_tz_local(w, xs, dst);
+                        }
+                    }
+                }
+            };
+            if parallel {
+                words.par_chunks(PAR_SEL_WORDS).enumerate().for_each(|(ci, w)| work(ci, w));
+            } else {
+                words.chunks(PAR_SEL_WORDS).enumerate().for_each(|(ci, w)| work(ci, w));
+            }
+            for o in outs.iter_mut() {
+                unsafe { o.set_len(tot) };
+            }
+            Ok(outs.into_iter().map(Vector::new).collect())
         })
     }
 
@@ -1207,7 +1406,7 @@ impl Vector32 {
                 5 => v != t,
                 _ => unreachable!(),
             });
-            Ok(this.with_slice(|s| Vector32::new(fast_filter_bits(s, &words, n))))
+            Ok(this.with_slice(|s| Vector32::new(fast_filter_f32_bits(s, &words, n))))
         })
     }
 
@@ -1285,7 +1484,7 @@ impl Vector32 {
             });
             let results: Vec<Vector32> = data_vecs
                 .iter()
-                .map(|dv| dv.with_slice(|s| Vector32::new(fast_filter_bits(s, &words, n))))
+                .map(|dv| dv.with_slice(|s| Vector32::new(fast_filter_f32_bits(s, &words, n))))
                 .collect();
             Ok(results)
         })
@@ -1323,7 +1522,7 @@ impl Vector32 {
             }
             let this = self.clone();
             let words = vb.words().to_vec();
-            return Ok(this.with_slice(|s| Vector32::new(fast_filter_bits(s, &words, n))));
+            return Ok(this.with_slice(|s| Vector32::new(fast_filter_f32_bits(s, &words, n))));
         }
         if let Ok(vmask) = mask.extract::<PyRef<Vector32>>() {
             if vmask.len_internal() != n {
@@ -1487,7 +1686,7 @@ impl VectorInt {
             });
             let results: Vec<VectorInt> = data_vecs
                 .iter()
-                .map(|dv| dv.with_slice(|s| VectorInt::new(fast_filter_bits(s, &words, n))))
+                .map(|dv| dv.with_slice(|s| VectorInt::new(fast_filter_i64_bits(s, &words, n))))
                 .collect();
             Ok(results)
         })
@@ -1552,7 +1751,7 @@ impl VectorInt {
                 5 => v != t,
                 _ => unreachable!(),
             });
-            Ok(this.with_slice(|s| VectorInt::new(fast_filter_bits(s, &words, n))))
+            Ok(this.with_slice(|s| VectorInt::new(fast_filter_i64_bits(s, &words, n))))
         })
     }
 
@@ -1682,7 +1881,7 @@ impl VectorInt32 {
             });
             let results: Vec<VectorInt32> = data_vecs
                 .iter()
-                .map(|dv| dv.with_slice(|s| VectorInt32::new(fast_filter_bits(s, &words, n))))
+                .map(|dv| dv.with_slice(|s| VectorInt32::new(fast_filter_i32_bits(s, &words, n))))
                 .collect();
             Ok(results)
         })
@@ -1747,7 +1946,7 @@ impl VectorInt32 {
                 5 => v != t,
                 _ => unreachable!(),
             });
-            Ok(this.with_slice(|s| VectorInt32::new(fast_filter_bits(s, &words, n))))
+            Ok(this.with_slice(|s| VectorInt32::new(fast_filter_i32_bits(s, &words, n))))
         })
     }
 
@@ -1915,7 +2114,7 @@ impl VectorInt {
                 ));
             }
             let words = vb.words().to_vec();
-            return Ok(self.with_slice(|s| VectorInt::new(fast_filter_bits(s, &words, n))));
+            return Ok(self.with_slice(|s| VectorInt::new(fast_filter_i64_bits(s, &words, n))));
         }
         // numpy boolean array
         if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
@@ -1970,7 +2169,7 @@ impl VectorInt32 {
                 ));
             }
             let words = vb.words().to_vec();
-            return Ok(self.with_slice(|s| VectorInt32::new(fast_filter_bits(s, &words, n))));
+            return Ok(self.with_slice(|s| VectorInt32::new(fast_filter_i32_bits(s, &words, n))));
         }
         // numpy boolean array
         if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
