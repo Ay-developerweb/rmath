@@ -176,11 +176,16 @@ def verify() -> None:
     if len(seg) != int(seg_np.sum()):
         sys.exit(f"[VERIFY FAIL] filter_where {len(seg)} != {seg_np.sum()}")
 
-    # where_
-    w = vx.where_((x > 0.0).tolist(), vy)
-    if len(w) != N:
-        sys.exit("[VERIFY FAIL] where_ length")
-    close(float(w.sum()), float(np.where(x > 0.0, x, y).sum()), "where_ sum", tol=1e-8)
+    # where_ (list path — serial zip) and where_ (VectorBool — select_bits
+    # parallel path at N>=250k; both must match numpy elementwise)
+    for m, tag in (((x > 0.0).tolist(), "list"), (vx > 0.0, "VB")):
+        w = vx.where_(m, vy)
+        if len(w) != N:
+            sys.exit(f"[VERIFY FAIL] where_({tag}) length")
+        close(float(w.sum()), float(np.where(x > 0.0, x, y).sum()),
+              f"where_({tag}) sum", tol=1e-8)
+        if not np.allclose(w.to_numpy(), np.where(x > 0.0, x, y), rtol=1e-12, atol=1e-12):
+            sys.exit(f"[VERIFY FAIL] where_({tag}) elementwise mismatch")
 
     # int / f32 classes keep their own mask paths honest
     x32 = x.astype(np.float32)

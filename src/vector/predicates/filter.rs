@@ -6,8 +6,8 @@ use rayon::prelude::*;
 use std::sync::Arc;
 
 use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32, VectorBool, VectorStorage32};
-use crate::vector::core::vector_int::PAR_THRESHOLD_I64;
-use crate::vector::core::vector_int32::PAR_THRESHOLD_I32;
+use crate::vector::core::vector_int::{VectorStorageInt, PAR_THRESHOLD_I64};
+use crate::vector::core::vector_int32::{VectorStorageInt32, PAR_THRESHOLD_I32};
 use crate::vector::core::{PAR_THRESHOLD, VectorStorage};
 
 /// Fast parallel unrolled filtering by f64 mask (non-zero = keep)
@@ -178,6 +178,62 @@ pub fn fast_filter_bits<T: Copy + Send + Sync>(src: &[T], words: &[u64], len: us
     }
 }
 
+/// Evaluate runtime-op threshold conditions into a packed word mask.
+/// `use_any` = OR (any) vs AND (all) combination. Rayon over 4096-element
+/// word chunks for large n.
+fn cond_words<T, P>(
+    n: usize,
+    conds: &[(Arc<Vec<T>>, u8, T)],
+    use_any: bool,
+    pred: P,
+) -> Vec<u64>
+where
+    T: Copy + Sync + Send,
+    P: Fn(u8, T, T) -> bool + Sync + Send,
+{
+    let mut acc = vec![0u64; n.div_ceil(64)];
+    for (ci, (data, op, thresh)) in conds.iter().enumerate() {
+        let is_first = ci == 0;
+        let op = *op;
+        let thresh = *thresh;
+        let word_at = |widx: usize| -> u64 {
+            let st = widx << 6;
+            let en = (st + 64).min(n);
+            let mut w = 0u64;
+            for (k, i) in (st..en).enumerate() {
+                w |= (pred(op, data[i], thresh) as u64) << k;
+            }
+            w
+        };
+        if n >= 250_000 && rayon::current_num_threads() > 1 {
+            acc.par_chunks_mut(64).enumerate().for_each(|(c, ac)| {
+                for (wi, a) in ac.iter_mut().enumerate() {
+                    let w = word_at(c * 64 + wi);
+                    if is_first {
+                        *a = w;
+                    } else if use_any {
+                        *a |= w;
+                    } else {
+                        *a &= w;
+                    }
+                }
+            });
+        } else {
+            for (wi, a) in acc.iter_mut().enumerate() {
+                let w = word_at(wi);
+                if is_first {
+                    *a = w;
+                } else if use_any {
+                    *a |= w;
+                } else {
+                    *a &= w;
+                }
+            }
+        }
+    }
+    acc
+}
+
 /// Word-driven elementwise select: mask bit set -> a[i], else b[i].
 #[inline]
 fn select_words<T: Copy>(a: &[T], b: &[T], words: &[u64]) -> Vec<T> {
@@ -211,6 +267,9 @@ pub fn select_bits<T: Copy + Send + Sync>(
     words: &[u64],
     len: usize,
 ) -> Vec<T> {
+    if len == 0 {
+        return Vec::new();
+    }
     if len >= 250_000 && words.len() > 1 {
         let nt = rayon::current_num_threads();
         let wpc = ((words.len() + nt - 1) / nt).max(1);
@@ -575,7 +634,7 @@ impl Vector {
         }
 
         // Parse operators upfront (fail fast on invalid ops)
-        let parsed: Vec<(Vector, u8, f64)> = conditions
+        let parsed: Vec<(Arc<Vec<f64>>, u8, f64)> = conditions
             .iter()
             .map(|(vec, op, thresh)| {
                 let op_code: u8 = match op.as_str() {
@@ -589,7 +648,11 @@ impl Vector {
                         format!("Unknown operator '{}'. Use: lt, gt, le, ge, eq, ne (or <, >, <=, >=, ==, !=)", op),
                     )),
                 };
-                Ok(((*vec).clone(), op_code, *thresh))
+                let arc = match &vec.storage {
+                    VectorStorage::Heap(arc) => Arc::clone(arc),
+                    _ => Arc::new(vec.with_slice(|s| s.to_vec())),
+                };
+                Ok((arc, op_code, *thresh))
             })
             .collect::<PyResult<Vec<_>>>()?;
 
@@ -597,62 +660,16 @@ impl Vector {
         let this = self.clone();
 
         py.allow_threads(move || {
-            // Pre-extract raw data slices from condition vectors (O(1) per vector).
-            // This eliminates the per-element match dispatch in get_internal.
-            // For Heap vectors (all vectors > 32 elements): Arc::clone = refcount bump.
-            // For others: one-time materialization.
-            let cond_arcs: Vec<Arc<Vec<f64>>> = parsed.iter()
-                .map(|(vec, _, _)| {
-                    match &vec.storage {
-                        VectorStorage::Heap(arc) => Arc::clone(arc),
-                        _ => Arc::new(vec.with_slice(|s| s.to_vec())),
-                    }
-                })
-                .collect();
-
-            let ops: Vec<(u8, f64)> = parsed.iter()
-                .map(|(_, op, thresh)| (*op, *thresh))
-                .collect();
-
-            Ok(this.with_slice(|s| {
-                let check = |i: usize| -> bool {
-                    let iter = cond_arcs.iter().zip(ops.iter()).map(|(data, &(op, thresh))| {
-                        let val = data[i]; // direct Vec index — zero match overhead
-                        match op {
-                            0 => val < thresh,
-                            1 => val > thresh,
-                            2 => val <= thresh,
-                            3 => val >= thresh,
-                            4 => val == thresh,
-                            5 => val != thresh,
-                            _ => unreachable!(),
-                        }
-                    });
-                    if use_any { iter.fold(false, |a, b| a || b) }
-                    else       { iter.fold(true,  |a, b| a && b) }
-                };
-
-                if n >= PAR_THRESHOLD {
-                    let num_threads = rayon::current_num_threads();
-                    let chunk = (n + num_threads - 1) / num_threads;
-                    let data: Vec<f64> = s.par_chunks(chunk.max(1))
-                        .enumerate()
-                        .flat_map_iter(|(ci, sc)| {
-                            let base = ci * chunk.max(1);
-                            sc.iter().enumerate().filter_map(move |(j, &val)| {
-                                if check(base + j) { Some(val) } else { None }
-                            })
-                        })
-                        .collect();
-                    Vector::new(data)
-                } else {
-                    let data: Vec<f64> = (0..n)
-                        .filter(|&i| check(i))
-                        .map(|i| s[i])
-                        .collect();
-                    Vector::new(data)
-                }
-            }))
+            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
+                0 => v < t,
+                1 => v > t,
+                2 => v <= t,
+                3 => v >= t,
+                4 => v == t,
+                5 => v != t,
+                _ => unreachable!(),
+            });
+            Ok(this.with_slice(|s| Vector::new(fast_filter_bits(s, &words, n))))
         })
     }
 
@@ -701,7 +718,7 @@ impl Vector {
         }
 
         // Parse operators upfront
-        let parsed: Vec<(Vector, u8, f64)> = conditions
+        let parsed: Vec<(Arc<Vec<f64>>, u8, f64)> = conditions
             .iter()
             .map(|(vec, op, thresh)| {
                 let op_code: u8 = match op.as_str() {
@@ -715,94 +732,39 @@ impl Vector {
                         format!("Unknown operator '{}'. Use: lt, gt, le, ge, eq, ne", op),
                     )),
                 };
-                Ok(((*vec).clone(), op_code, *thresh))
+                let arc = match &vec.storage {
+                    VectorStorage::Heap(arc) => Arc::clone(arc),
+                    _ => Arc::new(vec.with_slice(|s| s.to_vec())),
+                };
+                Ok((arc, op_code, *thresh))
             })
             .collect::<PyResult<Vec<_>>>()?;
 
         let use_any = mode == "any";
         // Clone data vectors (Arc refcount bump = O(1) each)
         let data_vecs: Vec<Vector> = vectors.iter().map(|v| (*v).clone()).collect();
+        if conditions.is_empty() {
+            if use_any {
+                return Ok(data_vecs.iter().map(|_| Vector::new(Vec::new())).collect());
+            }
+            return Ok(data_vecs);
+        }
 
         py.allow_threads(move || {
-            // Pre-extract Arc slices for conditions
-            let cond_arcs: Vec<Arc<Vec<f64>>> = parsed.iter()
-                .map(|(vec, _, _)| {
-                    match &vec.storage {
-                        VectorStorage::Heap(arc) => Arc::clone(arc),
-                        _ => Arc::new(vec.with_slice(|s| s.to_vec())),
-                    }
-                })
+            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
+                0 => v < t,
+                1 => v > t,
+                2 => v <= t,
+                3 => v >= t,
+                4 => v == t,
+                5 => v != t,
+                _ => unreachable!(),
+            });
+            let results: Vec<Vector> = data_vecs
+                .iter()
+                .map(|dv| dv.with_slice(|s| Vector::new(fast_filter_bits(s, &words, n))))
                 .collect();
-
-            let ops: Vec<(u8, f64)> = parsed.iter()
-                .map(|(_, op, thresh)| (*op, *thresh))
-                .collect();
-
-            // Pre-extract Arc slices for data vectors
-            let data_arcs: Vec<Arc<Vec<f64>>> = data_vecs.iter()
-                .map(|vec| {
-                    match &vec.storage {
-                        VectorStorage::Heap(arc) => Arc::clone(arc),
-                        _ => Arc::new(vec.with_slice(|s| s.to_vec())),
-                    }
-                })
-                .collect();
-
-            let check = |i: usize| -> bool {
-                let iter = cond_arcs.iter().zip(ops.iter()).map(|(data, &(op, thresh))| {
-                    let val = data[i];
-                    match op {
-                        0 => val < thresh,
-                        1 => val > thresh,
-                        2 => val <= thresh,
-                        3 => val >= thresh,
-                        4 => val == thresh,
-                        5 => val != thresh,
-                        _ => unreachable!(),
-                    }
-                });
-                if use_any { iter.fold(false, |a, b| a || b) }
-                else       { iter.fold(true,  |a, b| a && b) }
-            };
-
-            if n >= PAR_THRESHOLD {
-                let num_threads = rayon::current_num_threads();
-                let chunk = (n + num_threads - 1) / num_threads;
-
-                // Phase 1: compute valid indices (one parallel pass)
-                // Uses Rayon's optimized flat_map_iter + collect — no manual merge
-                let valid: Vec<usize> = (0..num_threads)
-                    .into_par_iter()
-                    .flat_map_iter(|t| {
-                        let start = t * chunk;
-                        let end = ((t + 1) * chunk).min(n);
-                        (start..end).filter(|&i| check(i))
-                    })
-                    .collect();
-
-                // Phase 2: gather from each data vector at valid indices
-                // Each vector is a sequential scan — cache-friendly, no thrashing
-                let results: Vec<Vector> = data_arcs.iter()
-                    .map(|data| {
-                        let filtered: Vec<f64> = valid.par_iter()
-                            .map(|&i| data[i])
-                            .collect();
-                        Vector::new(filtered)
-                    })
-                    .collect();
-                Ok(results)
-            } else {
-                // Phase 1: serial index computation
-                let valid: Vec<usize> = (0..n).filter(|&i| check(i)).collect();
-                // Phase 2: serial gather per vector
-                let results: Vec<Vector> = data_arcs.iter()
-                    .map(|data| {
-                        let filtered: Vec<f64> = valid.iter().map(|&i| data[i]).collect();
-                        Vector::new(filtered)
-                    })
-                    .collect();
-                Ok(results)
-            }
+            Ok(results)
         })
     }
 
@@ -889,30 +851,16 @@ impl Vector32 {
         let this = self.clone();
 
         py.allow_threads(move || {
-            let check = |i: usize| -> bool {
-                let iter = parsed.iter().map(|(data, op, thresh)| {
-                    let val = data[i];
-                    match op {
-                        0 => val < *thresh,
-                        1 => val > *thresh,
-                        2 => val <= *thresh,
-                        3 => val >= *thresh,
-                        4 => val == *thresh,
-                        5 => val != *thresh,
-                        _ => unreachable!(),
-                    }
-                });
-                if use_any { iter.fold(false, |a, b| a || b) }
-                else       { iter.fold(true,  |a, b| a && b) }
-            };
-
-            Ok(this.with_slice(|s| {
-                let data: Vec<f32> = (0..n)
-                    .filter(|&i| check(i))
-                    .map(|i| s[i])
-                    .collect();
-                Vector32::new(data)
-            }))
+            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
+                0 => v < t,
+                1 => v > t,
+                2 => v <= t,
+                3 => v >= t,
+                4 => v == t,
+                5 => v != t,
+                _ => unreachable!(),
+            });
+            Ok(this.with_slice(|s| Vector32::new(fast_filter_bits(s, &words, n))))
         })
     }
 
@@ -971,36 +919,27 @@ impl Vector32 {
 
         let use_any = mode == "any";
         let data_vecs: Vec<Vector32> = vectors.iter().map(|v| (*v).clone()).collect();
+        if conditions.is_empty() {
+            if use_any {
+                return Ok(data_vecs.iter().map(|_| Vector32::new(Vec::new())).collect());
+            }
+            return Ok(data_vecs);
+        }
 
         py.allow_threads(move || {
-            let check = |i: usize| -> bool {
-                let iter = parsed.iter().map(|(data, op, thresh)| {
-                    let val = data[i];
-                    match op {
-                        0 => val < *thresh,
-                        1 => val > *thresh,
-                        2 => val <= *thresh,
-                        3 => val >= *thresh,
-                        4 => val == *thresh,
-                        5 => val != *thresh,
-                        _ => unreachable!(),
-                    }
-                });
-                if use_any { iter.fold(false, |a, b| a || b) }
-                else       { iter.fold(true,  |a, b| a && b) }
-            };
-
-            let valid: Vec<usize> = (0..n).filter(|&i| check(i)).collect();
-
-            let results: Vec<Vector32> = data_vecs.iter()
-                .map(|dv| {
-                    dv.with_slice(|s| {
-                        let filtered: Vec<f32> = valid.iter().map(|&i| s[i]).collect();
-                        Vector32::new(filtered)
-                    })
-                })
+            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
+                0 => v < t,
+                1 => v > t,
+                2 => v <= t,
+                3 => v >= t,
+                4 => v == t,
+                5 => v != t,
+                _ => unreachable!(),
+            });
+            let results: Vec<Vector32> = data_vecs
+                .iter()
+                .map(|dv| dv.with_slice(|s| Vector32::new(fast_filter_bits(s, &words, n))))
                 .collect();
-
             Ok(results)
         })
     }
@@ -1158,7 +1097,7 @@ impl VectorInt {
             }
         }
 
-        let parsed: Vec<(VectorInt, u8, i64)> = conditions
+        let parsed: Vec<(Arc<Vec<i64>>, u8, i64)> = conditions
             .iter()
             .map(|(vec, op, thresh)| {
                 let op_code: u8 = match op.as_str() {
@@ -1172,75 +1111,38 @@ impl VectorInt {
                         format!("Unknown operator '{}'. Use: lt, gt, le, ge, eq, ne", op),
                     )),
                 };
-                Ok(((*vec).clone(), op_code, *thresh))
+                let arc = match &vec.storage {
+                    VectorStorageInt::Heap(arc) => Arc::clone(arc),
+                    _ => Arc::new(vec.with_slice(|s| s.to_vec())),
+                };
+                Ok((arc, op_code, *thresh))
             })
             .collect::<PyResult<Vec<_>>>()?;
 
         let use_any = mode == "any";
         let data_vecs: Vec<VectorInt> = vectors.iter().map(|v| (*v).clone()).collect();
+        if conditions.is_empty() {
+            if use_any {
+                return Ok(data_vecs.iter().map(|_| VectorInt::new(Vec::new())).collect());
+            }
+            return Ok(data_vecs);
+        }
 
         py.allow_threads(move || {
-            let cond_data: Vec<Vec<i64>> = parsed.iter()
-                .map(|(vec, _, _)| vec.to_list_internal())
+            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
+                0 => v < t,
+                1 => v > t,
+                2 => v <= t,
+                3 => v >= t,
+                4 => v == t,
+                5 => v != t,
+                _ => unreachable!(),
+            });
+            let results: Vec<VectorInt> = data_vecs
+                .iter()
+                .map(|dv| dv.with_slice(|s| VectorInt::new(fast_filter_bits(s, &words, n))))
                 .collect();
-
-            let ops: Vec<(u8, i64)> = parsed.iter()
-                .map(|(_, op, thresh)| (*op, *thresh))
-                .collect();
-
-            let data_lists: Vec<Vec<i64>> = data_vecs.iter()
-                .map(|v| v.to_list_internal())
-                .collect();
-
-            let check = |i: usize| -> bool {
-                let iter = cond_data.iter().zip(ops.iter()).map(|(cd, &(op, thresh))| {
-                    let val = cd[i];
-                    match op {
-                        0 => val < thresh,
-                        1 => val > thresh,
-                        2 => val <= thresh,
-                        3 => val >= thresh,
-                        4 => val == thresh,
-                        5 => val != thresh,
-                        _ => unreachable!(),
-                    }
-                });
-                if use_any { iter.fold(false, |a, b| a || b) }
-                else       { iter.fold(true,  |a, b| a && b) }
-            };
-
-            if n >= PAR_THRESHOLD_I64 {
-                let num_threads = rayon::current_num_threads();
-                let chunk = (n + num_threads - 1) / num_threads;
-
-                let valid: Vec<usize> = (0..num_threads)
-                    .into_par_iter()
-                    .flat_map_iter(|t| {
-                        let start = t * chunk;
-                        let end = ((t + 1) * chunk).min(n);
-                        (start..end).filter(|&i| check(i))
-                    })
-                    .collect();
-
-                let results: Vec<VectorInt> = data_lists.iter()
-                    .map(|data| {
-                        let filtered: Vec<i64> = valid.par_iter()
-                            .map(|&i| data[i])
-                            .collect();
-                        VectorInt::new(filtered)
-                    })
-                    .collect();
-                Ok(results)
-            } else {
-                let valid: Vec<usize> = (0..n).filter(|&i| check(i)).collect();
-                let results: Vec<VectorInt> = data_lists.iter()
-                    .map(|data| {
-                        let filtered: Vec<i64> = valid.iter().map(|&i| data[i]).collect();
-                        VectorInt::new(filtered)
-                    })
-                    .collect();
-                Ok(results)
-            }
+            Ok(results)
         })
     }
 
@@ -1268,7 +1170,7 @@ impl VectorInt {
             }
         }
 
-        let parsed: Vec<(VectorInt, u8, i64)> = conditions
+        let parsed: Vec<(Arc<Vec<i64>>, u8, i64)> = conditions
             .iter()
             .map(|(vec, op, thresh)| {
                 let op_code: u8 = match op.as_str() {
@@ -1282,7 +1184,11 @@ impl VectorInt {
                         format!("Unknown operator '{}'. Use: lt, gt, le, ge, eq, ne", op),
                     )),
                 };
-                Ok(((*vec).clone(), op_code, *thresh))
+                let arc = match &vec.storage {
+                    VectorStorageInt::Heap(arc) => Arc::clone(arc),
+                    _ => Arc::new(vec.with_slice(|s| s.to_vec())),
+                };
+                Ok((arc, op_code, *thresh))
             })
             .collect::<PyResult<Vec<_>>>()?;
 
@@ -1290,38 +1196,16 @@ impl VectorInt {
         let this = self.clone();
 
         py.allow_threads(move || {
-            let cond_data: Vec<Vec<i64>> = parsed.iter()
-                .map(|(vec, _, _)| vec.to_list_internal())
-                .collect();
-
-            let ops: Vec<(u8, i64)> = parsed.iter()
-                .map(|(_, op, thresh)| (*op, *thresh))
-                .collect();
-
-            let check = |i: usize| -> bool {
-                let iter = cond_data.iter().zip(ops.iter()).map(|(cd, &(op, thresh))| {
-                    let val = cd[i];
-                    match op {
-                        0 => val < thresh,
-                        1 => val > thresh,
-                        2 => val <= thresh,
-                        3 => val >= thresh,
-                        4 => val == thresh,
-                        5 => val != thresh,
-                        _ => unreachable!(),
-                    }
-                });
-                if use_any { iter.fold(false, |a, b| a || b) }
-                else       { iter.fold(true,  |a, b| a && b) }
-            };
-
-            Ok(this.with_slice(|s| {
-                let data: Vec<i64> = (0..n)
-                    .filter(|&i| check(i))
-                    .map(|i| s[i])
-                    .collect();
-                VectorInt::new(data)
-            }))
+            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
+                0 => v < t,
+                1 => v > t,
+                2 => v <= t,
+                3 => v >= t,
+                4 => v == t,
+                5 => v != t,
+                _ => unreachable!(),
+            });
+            Ok(this.with_slice(|s| VectorInt::new(fast_filter_bits(s, &words, n))))
         })
     }
 
@@ -1408,7 +1292,7 @@ impl VectorInt32 {
             }
         }
 
-        let parsed: Vec<(VectorInt32, u8, i32)> = conditions
+        let parsed: Vec<(Arc<Vec<i32>>, u8, i32)> = conditions
             .iter()
             .map(|(vec, op, thresh)| {
                 let op_code: u8 = match op.as_str() {
@@ -1422,75 +1306,38 @@ impl VectorInt32 {
                         format!("Unknown operator '{}'. Use: lt, gt, le, ge, eq, ne", op),
                     )),
                 };
-                Ok(((*vec).clone(), op_code, *thresh))
+                let arc = match &vec.storage {
+                    VectorStorageInt32::Heap(arc) => Arc::clone(arc),
+                    _ => Arc::new(vec.with_slice(|s| s.to_vec())),
+                };
+                Ok((arc, op_code, *thresh))
             })
             .collect::<PyResult<Vec<_>>>()?;
 
         let use_any = mode == "any";
         let data_vecs: Vec<VectorInt32> = vectors.iter().map(|v| (*v).clone()).collect();
+        if conditions.is_empty() {
+            if use_any {
+                return Ok(data_vecs.iter().map(|_| VectorInt32::new(Vec::new())).collect());
+            }
+            return Ok(data_vecs);
+        }
 
         py.allow_threads(move || {
-            let cond_data: Vec<Vec<i32>> = parsed.iter()
-                .map(|(vec, _, _)| vec.to_list_internal())
+            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
+                0 => v < t,
+                1 => v > t,
+                2 => v <= t,
+                3 => v >= t,
+                4 => v == t,
+                5 => v != t,
+                _ => unreachable!(),
+            });
+            let results: Vec<VectorInt32> = data_vecs
+                .iter()
+                .map(|dv| dv.with_slice(|s| VectorInt32::new(fast_filter_bits(s, &words, n))))
                 .collect();
-
-            let ops: Vec<(u8, i32)> = parsed.iter()
-                .map(|(_, op, thresh)| (*op, *thresh))
-                .collect();
-
-            let data_lists: Vec<Vec<i32>> = data_vecs.iter()
-                .map(|v| v.to_list_internal())
-                .collect();
-
-            let check = |i: usize| -> bool {
-                let iter = cond_data.iter().zip(ops.iter()).map(|(cd, &(op, thresh))| {
-                    let val = cd[i];
-                    match op {
-                        0 => val < thresh,
-                        1 => val > thresh,
-                        2 => val <= thresh,
-                        3 => val >= thresh,
-                        4 => val == thresh,
-                        5 => val != thresh,
-                        _ => unreachable!(),
-                    }
-                });
-                if use_any { iter.fold(false, |a, b| a || b) }
-                else       { iter.fold(true,  |a, b| a && b) }
-            };
-
-            if n >= PAR_THRESHOLD_I32 {
-                let num_threads = rayon::current_num_threads();
-                let chunk = (n + num_threads - 1) / num_threads;
-
-                let valid: Vec<usize> = (0..num_threads)
-                    .into_par_iter()
-                    .flat_map_iter(|t| {
-                        let start = t * chunk;
-                        let end = ((t + 1) * chunk).min(n);
-                        (start..end).filter(|&i| check(i))
-                    })
-                    .collect();
-
-                let results: Vec<VectorInt32> = data_lists.iter()
-                    .map(|data| {
-                        let filtered: Vec<i32> = valid.par_iter()
-                            .map(|&i| data[i])
-                            .collect();
-                        VectorInt32::new(filtered)
-                    })
-                    .collect();
-                Ok(results)
-            } else {
-                let valid: Vec<usize> = (0..n).filter(|&i| check(i)).collect();
-                let results: Vec<VectorInt32> = data_lists.iter()
-                    .map(|data| {
-                        let filtered: Vec<i32> = valid.iter().map(|&i| data[i]).collect();
-                        VectorInt32::new(filtered)
-                    })
-                    .collect();
-                Ok(results)
-            }
+            Ok(results)
         })
     }
 
@@ -1518,7 +1365,7 @@ impl VectorInt32 {
             }
         }
 
-        let parsed: Vec<(VectorInt32, u8, i32)> = conditions
+        let parsed: Vec<(Arc<Vec<i32>>, u8, i32)> = conditions
             .iter()
             .map(|(vec, op, thresh)| {
                 let op_code: u8 = match op.as_str() {
@@ -1532,7 +1379,11 @@ impl VectorInt32 {
                         format!("Unknown operator '{}'. Use: lt, gt, le, ge, eq, ne", op),
                     )),
                 };
-                Ok(((*vec).clone(), op_code, *thresh))
+                let arc = match &vec.storage {
+                    VectorStorageInt32::Heap(arc) => Arc::clone(arc),
+                    _ => Arc::new(vec.with_slice(|s| s.to_vec())),
+                };
+                Ok((arc, op_code, *thresh))
             })
             .collect::<PyResult<Vec<_>>>()?;
 
@@ -1540,38 +1391,16 @@ impl VectorInt32 {
         let this = self.clone();
 
         py.allow_threads(move || {
-            let cond_data: Vec<Vec<i32>> = parsed.iter()
-                .map(|(vec, _, _)| vec.to_list_internal())
-                .collect();
-
-            let ops: Vec<(u8, i32)> = parsed.iter()
-                .map(|(_, op, thresh)| (*op, *thresh))
-                .collect();
-
-            let check = |i: usize| -> bool {
-                let iter = cond_data.iter().zip(ops.iter()).map(|(cd, &(op, thresh))| {
-                    let val = cd[i];
-                    match op {
-                        0 => val < thresh,
-                        1 => val > thresh,
-                        2 => val <= thresh,
-                        3 => val >= thresh,
-                        4 => val == thresh,
-                        5 => val != thresh,
-                        _ => unreachable!(),
-                    }
-                });
-                if use_any { iter.fold(false, |a, b| a || b) }
-                else       { iter.fold(true,  |a, b| a && b) }
-            };
-
-            Ok(this.with_slice(|s| {
-                let data: Vec<i32> = (0..n)
-                    .filter(|&i| check(i))
-                    .map(|i| s[i])
-                    .collect();
-                VectorInt32::new(data)
-            }))
+            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
+                0 => v < t,
+                1 => v > t,
+                2 => v <= t,
+                3 => v >= t,
+                4 => v == t,
+                5 => v != t,
+                _ => unreachable!(),
+            });
+            Ok(this.with_slice(|s| VectorInt32::new(fast_filter_bits(s, &words, n))))
         })
     }
 

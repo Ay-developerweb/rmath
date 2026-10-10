@@ -188,10 +188,12 @@ def test_where_vectorbool_int_classes():
 
 def test_where_vectorbool_parallel():
     n = 300_000
-    x = np.arange(n, dtype=np.float64)
-    a, b = Vector(x.tolist()), Vector(np.zeros(n).tolist())
-    got = a.where_(a > n * 0.5, b).to_numpy()
-    want = np.where(x > n * 0.5, x, 0.0)
+    rng = np.random.default_rng(7)
+    x = rng.normal(size=n)
+    y = rng.normal(size=n)
+    a, b = Vector(x.tolist()), Vector(y.tolist())
+    got = a.where_(a > 0.0, b).to_numpy()
+    want = np.where(x > 0.0, x, y)
     assert np.allclose(got, want)
 
 
