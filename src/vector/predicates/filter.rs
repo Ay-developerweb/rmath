@@ -149,33 +149,236 @@ fn filter_words<T: Copy>(src: &[T], words: &[u64]) -> Vec<T> {
 }
 
 /// Filter `src` by a `VectorBool` bit mask (1 bit per element).
-/// Parallelized for large vectors (same 250k threshold as the sibling kernels).
-#[inline]
+/// Density-adaptive: sparse (<25%) uses the trailing_zeros chase (touches
+/// only set bits, serial); dense uses write-then-advance with per-chunk
+/// popcount offsets into ONE output buffer (rayon, no per-chunk Vec/concat).
 pub fn fast_filter_bits<T: Copy + Send + Sync>(src: &[T], words: &[u64], len: usize) -> Vec<T> {
-    if len >= 250_000 && words.len() > 1 {
-        let nt = rayon::current_num_threads();
-        let wpc = ((words.len() + nt - 1) / nt).max(1);
-        let parts: Vec<Vec<T>> = words
-            .par_chunks(wpc)
-            .enumerate()
-            .map(|(i, wc)| {
-                let start = (i * wpc) << 6;
-                if start >= len {
-                    return Vec::new();
-                }
-                let end = (start + (wc.len() << 6)).min(len);
-                filter_words(&src[start..end], wc)
-            })
-            .collect();
-        let total: usize = parts.iter().map(|p| p.len()).sum();
-        let mut res = Vec::with_capacity(total);
-        for mut p in parts {
-            res.append(&mut p);
+    if len == 0 {
+        return Vec::new();
+    }
+    let cnt = popcount_words(words);
+    let dense = cnt * 4 >= len;
+    if len >= 250_000 && words.len() > 1 && dense {
+        let counts: Vec<usize> = words.par_chunks(PAR_SEL_WORDS).map(popcount_words).collect();
+        let mut offs = Vec::with_capacity(counts.len());
+        let mut tot = 0usize;
+        for &c in &counts {
+            offs.push(tot);
+            tot += c;
         }
-        res
+        let mut out: Vec<T> = Vec::with_capacity(tot);
+        let base = SendPtr(out.as_mut_ptr());
+        words
+            .par_chunks(PAR_SEL_WORDS)
+            .enumerate()
+            .for_each(|(ci, wc)| {
+                let s = ci * PAR_SEL_WORDS * 64;
+                let e = (s + PAR_SEL_WORDS * 64).min(len);
+                unsafe {
+                    let dst = base.add(offs[ci]);
+                    filter_range_local(wc, &src[s..e], dst, 0);
+                }
+            });
+        unsafe { out.set_len(tot) };
+        out
+    } else if dense {
+        let mut out: Vec<T> = Vec::with_capacity(cnt);
+        unsafe { filter_range_local(words, src, out.as_mut_ptr(), 0) };
+        unsafe { out.set_len(cnt) };
+        out
     } else {
         filter_words(src, words)
     }
+}
+
+/// f64 variant: AVX2 LUT+permute compress for dense masks (beats scalar
+/// write-advance and AVX-512 vcompresspd at mid/high density), exact-region
+/// safe at chunk ends so a vector store cannot spill into a neighbour slot.
+pub fn fast_filter_f64_bits(src: &[f64], words: &[u64], len: usize) -> Vec<f64> {
+    if len == 0 {
+        return Vec::new();
+    }
+    let cnt = popcount_words(words);
+    let dense = cnt * 4 >= len;
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = false;
+    if len >= 250_000 && words.len() > 1 && dense {
+        let counts: Vec<usize> = words.par_chunks(PAR_SEL_WORDS).map(popcount_words).collect();
+        let mut offs = Vec::with_capacity(counts.len());
+        let mut tot = 0usize;
+        for &c in &counts {
+            offs.push(tot);
+            tot += c;
+        }
+        let mut out: Vec<f64> = Vec::with_capacity(tot);
+        let base = SendPtr(out.as_mut_ptr());
+        words
+            .par_chunks(PAR_SEL_WORDS)
+            .enumerate()
+            .for_each(|(ci, wc)| {
+                let s = ci * PAR_SEL_WORDS * 64;
+                let e = (s + PAR_SEL_WORDS * 64).min(len);
+                unsafe {
+                    let dst = base.add(offs[ci]);
+                    if avx2 {
+                        filter_f64_avx2_local(wc, &src[s..e], dst, counts[ci]);
+                    } else {
+                        filter_range_local(wc, &src[s..e], dst, 0);
+                    }
+                }
+            });
+        unsafe { out.set_len(tot) };
+        out
+    } else if dense && avx2 {
+        let mut out: Vec<f64> = Vec::with_capacity(cnt);
+        unsafe { filter_f64_avx2_local(words, src, out.as_mut_ptr(), cnt) };
+        unsafe { out.set_len(cnt) };
+        out
+    } else if dense {
+        let mut out: Vec<f64> = Vec::with_capacity(cnt);
+        unsafe { filter_range_local(words, src, out.as_mut_ptr(), 0) };
+        unsafe { out.set_len(cnt) };
+        out
+    } else {
+        filter_words(src, words)
+    }
+}
+
+/// Write-then-advance cursor over elements [0, x.len()): every element is
+/// written unconditionally and the cursor advances by the mask bit. No
+/// data-dependent branch; good at mid/high density.
+#[inline]
+unsafe fn filter_range_local<T: Copy>(
+    w: &[u64],
+    x: &[T],
+    out: *mut T,
+    mut k: usize,
+) -> usize {
+    for i in 0..x.len() {
+        *out.add(k) = *x.get_unchecked(i);
+        k += ((*w.get_unchecked(i >> 6) >> (i & 63)) & 1) as usize;
+    }
+    k
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,popcnt")]
+unsafe fn filter_f64_avx2_local(
+    w: &[u64],
+    x: &[f64],
+    out: *mut f64,
+    cap: usize,
+) -> usize {
+    use std::arch::x86_64::*;
+    let n = x.len();
+    let full = n / 64;
+    let mut k = 0usize;
+    for wi in 0..full {
+        let word = *w.get_unchecked(wi);
+        let base = wi * 64;
+        if word == 0 {
+            continue;
+        }
+        if word == u64::MAX {
+            std::ptr::copy_nonoverlapping(x.as_ptr().add(base), out.add(k), 64);
+            k += 64;
+            continue;
+        }
+        for j in 0..16 {
+            let m = ((word >> (4 * j)) & 0xF) as usize;
+            let v = _mm256_loadu_pd(x.as_ptr().add(base + 4 * j));
+            if k + 4 <= cap {
+                let idx =
+                    _mm256_loadu_si256(LUT4.get_unchecked(m).as_ptr() as *const __m256i);
+                let c = _mm256_permutevar8x32_epi32(_mm256_castpd_si256(v), idx);
+                _mm256_storeu_pd(out.add(k), _mm256_castsi256_pd(c));
+                k += (m as u32).count_ones() as usize;
+            } else {
+                let mut mm = m;
+                while mm != 0 {
+                    let b = mm.trailing_zeros() as usize;
+                    *out.add(k) = *x.get_unchecked(base + 4 * j + b);
+                    k += 1;
+                    mm &= mm - 1;
+                }
+            }
+        }
+    }
+    for i in full * 64..n {
+        if (*w.get_unchecked(i >> 6) >> (i & 63)) & 1 == 1 {
+            *out.add(k) = *x.get_unchecked(i);
+            k += 1;
+        }
+    }
+    k
+}
+
+/// 4-lane f64 compress LUT: entry m -> u32 lane-index pairs of selected f64.
+const fn build_lut4() -> [[u32; 8]; 16] {
+    let mut t = [[0u32; 8]; 16];
+    let mut m = 0;
+    while m < 16 {
+        let mut o = 0;
+        let mut b = 0;
+        while b < 4 {
+            if (m >> b) & 1 == 1 {
+                t[m][2 * o] = (2 * b) as u32;
+                t[m][2 * o + 1] = (2 * b + 1) as u32;
+                o += 1;
+            }
+            b += 1;
+        }
+        m += 1;
+    }
+    t
+}
+static LUT4: [[u32; 8]; 16] = build_lut4();
+
+/// Raw pointer wrapper: each rayon task writes a disjoint output range.
+#[derive(Clone, Copy)]
+struct SendPtr<T>(*mut T);
+unsafe impl<T> Send for SendPtr<T> {}
+unsafe impl<T> Sync for SendPtr<T> {}
+impl<T> SendPtr<T> {
+    #[inline]
+    unsafe fn add(self, offset: usize) -> *mut T {
+        self.0.add(offset)
+    }
+}
+
+/// 65536 elements per rayon task: 512KB f64 window, fits L2.
+const PAR_SEL_WORDS: usize = 1024;
+
+/// popcount with hardware popcnt dispatch (bare `count_ones` can compile to
+/// a software sequence without `target-cpu`).
+fn popcount_words(w: &[u64]) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("popcnt") {
+            return unsafe { popcount_hw(w) };
+        }
+    }
+    w.iter().map(|x| x.count_ones() as usize).sum()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "popcnt")]
+unsafe fn popcount_hw(w: &[u64]) -> usize {
+    let mut c = w.chunks_exact(4);
+    let (mut a0, mut a1, mut a2, mut a3) = (0usize, 0usize, 0usize, 0usize);
+    for q in &mut c {
+        a0 += q[0].count_ones() as usize;
+        a1 += q[1].count_ones() as usize;
+        a2 += q[2].count_ones() as usize;
+        a3 += q[3].count_ones() as usize;
+    }
+    let mut t = a0 + a1 + a2 + a3;
+    for x in c.remainder() {
+        t += x.count_ones() as usize;
+    }
+    t
 }
 
 /// Evaluate runtime-op threshold conditions into a packed word mask.
@@ -271,28 +474,172 @@ pub fn select_bits<T: Copy + Send + Sync>(
         return Vec::new();
     }
     if len >= 250_000 && words.len() > 1 {
-        let nt = rayon::current_num_threads();
-        let wpc = ((words.len() + nt - 1) / nt).max(1);
-        let parts: Vec<Vec<T>> = words
-            .par_chunks(wpc)
+        let mut out: Vec<T> = Vec::with_capacity(len);
+        let base = SendPtr(out.as_mut_ptr());
+        words
+            .par_chunks(PAR_SEL_WORDS)
             .enumerate()
-            .map(|(i, wc)| {
-                let start = (i * wpc) << 6;
-                if start >= len {
-                    return Vec::new();
+            .for_each(|(ci, wc)| {
+                let s = ci * PAR_SEL_WORDS * 64;
+                let e = (s + PAR_SEL_WORDS * 64).min(len);
+                unsafe {
+                    select_range_local(wc, &a[s..e], &b[s..e], base.add(s));
                 }
-                let end = (start + (wc.len() << 6)).min(len);
-                select_words(&a[start..end], &b[start..end], wc)
-            })
-            .collect();
-        let total: usize = parts.iter().map(|p| p.len()).sum();
-        let mut res = Vec::with_capacity(total);
-        for mut p in parts {
-            res.append(&mut p);
-        }
-        res
+            });
+        unsafe { out.set_len(len) };
+        out
     } else {
-        select_words(a, b, words)
+        let mut out: Vec<T> = Vec::with_capacity(len);
+        for i in 0..len {
+            out.push(if ((words[i >> 6] >> (i & 63)) & 1) == 1 { a[i] } else { b[i] });
+        }
+        out
+    }
+}
+
+/// `where(mask, a, b)` for f64: AVX2 nibble + blendv (no per-bit work).
+pub fn select_bits_f64(a: &[f64], b: &[f64], words: &[u64], len: usize) -> Vec<f64> {
+    if len == 0 {
+        return Vec::new();
+    }
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = false;
+    if len >= 250_000 && words.len() > 1 {
+        let mut out: Vec<f64> = Vec::with_capacity(len);
+        let base = SendPtr(out.as_mut_ptr());
+        words
+            .par_chunks(PAR_SEL_WORDS)
+            .enumerate()
+            .for_each(|(ci, wc)| {
+                let s = ci * PAR_SEL_WORDS * 64;
+                let e = (s + PAR_SEL_WORDS * 64).min(len);
+                unsafe {
+                    let dst = base.add(s);
+                    if avx2 {
+                        select_f64_avx2_local(wc, &a[s..e], &b[s..e], dst);
+                    } else {
+                        select_range_local(wc, &a[s..e], &b[s..e], dst);
+                    }
+                }
+            });
+        unsafe { out.set_len(len) };
+        out
+    } else {
+        let mut out: Vec<f64> = Vec::with_capacity(len);
+        unsafe {
+            if avx2 {
+                select_f64_avx2_local(words, a, b, out.as_mut_ptr());
+            } else {
+                select_range_local(words, a, b, out.as_mut_ptr());
+            }
+        }
+        unsafe { out.set_len(len) };
+        out
+    }
+}
+
+/// `where(mask, a, b)` for f32: AVX2 byte + blendv_ps (8 lanes per byte).
+pub fn select_bits_f32(a: &[f32], b: &[f32], words: &[u64], len: usize) -> Vec<f32> {
+    if len == 0 {
+        return Vec::new();
+    }
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = false;
+    if len >= 250_000 && words.len() > 1 {
+        let mut out: Vec<f32> = Vec::with_capacity(len);
+        let base = SendPtr(out.as_mut_ptr());
+        words
+            .par_chunks(PAR_SEL_WORDS)
+            .enumerate()
+            .for_each(|(ci, wc)| {
+                let s = ci * PAR_SEL_WORDS * 64;
+                let e = (s + PAR_SEL_WORDS * 64).min(len);
+                unsafe {
+                    let dst = base.add(s);
+                    if avx2 {
+                        select_f32_avx2_local(wc, &a[s..e], &b[s..e], dst);
+                    } else {
+                        select_range_local(wc, &a[s..e], &b[s..e], dst);
+                    }
+                }
+            });
+        unsafe { out.set_len(len) };
+        out
+    } else {
+        let mut out: Vec<f32> = Vec::with_capacity(len);
+        unsafe {
+            if avx2 {
+                select_f32_avx2_local(words, a, b, out.as_mut_ptr());
+            } else {
+                select_range_local(words, a, b, out.as_mut_ptr());
+            }
+        }
+        unsafe { out.set_len(len) };
+        out
+    }
+}
+
+#[inline]
+unsafe fn select_range_local<T: Copy>(w: &[u64], a: &[T], b: &[T], out: *mut T) {
+    for i in 0..a.len() {
+        *out.add(i) = if ((*w.get_unchecked(i >> 6) >> (i & 63)) & 1) == 1 {
+            *a.get_unchecked(i)
+        } else {
+            *b.get_unchecked(i)
+        };
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn select_f64_avx2_local(w: &[u64], a: &[f64], b: &[f64], out: *mut f64) {
+    use std::arch::x86_64::*;
+    let n = a.len();
+    let g = n / 4;
+    let bits = _mm256_set_epi64x(8, 4, 2, 1);
+    let wp = w.as_ptr() as *const u8;
+    for i in 0..g {
+        let byte = *wp.add(i >> 1) as i64;
+        let nib = (byte >> (4 * (i & 1))) & 0xF;
+        let sel = _mm256_cmpeq_epi64(_mm256_and_si256(_mm256_set1_epi64x(nib), bits), bits);
+        let va = _mm256_loadu_pd(a.as_ptr().add(4 * i));
+        let vb = _mm256_loadu_pd(b.as_ptr().add(4 * i));
+        _mm256_storeu_pd(out.add(4 * i), _mm256_blendv_pd(vb, va, _mm256_castsi256_pd(sel)));
+    }
+    for i in g * 4..n {
+        *out.add(i) = if (w[i >> 6] >> (i & 63)) & 1 == 1 {
+            *a.get_unchecked(i)
+        } else {
+            *b.get_unchecked(i)
+        };
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn select_f32_avx2_local(w: &[u64], a: &[f32], b: &[f32], out: *mut f32) {
+    use std::arch::x86_64::*;
+    let n = a.len();
+    let g = n / 8;
+    let bits = _mm256_set_epi32(128, 64, 32, 16, 8, 4, 2, 1);
+    let wp = w.as_ptr() as *const u8;
+    for i in 0..g {
+        let byte = *wp.add(i) as i32;
+        let sel = _mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(byte), bits), bits);
+        let va = _mm256_loadu_ps(a.as_ptr().add(8 * i));
+        let vb = _mm256_loadu_ps(b.as_ptr().add(8 * i));
+        _mm256_storeu_ps(out.add(8 * i), _mm256_blendv_ps(vb, va, _mm256_castsi256_ps(sel)));
+    }
+    for i in g * 8..n {
+        *out.add(i) = if (w[i >> 6] >> (i & 63)) & 1 == 1 {
+            *a.get_unchecked(i)
+        } else {
+            *b.get_unchecked(i)
+        };
     }
 }
 
@@ -418,7 +765,7 @@ impl Vector {
             }
             let words = vb.words().to_vec();
             return self.with_slice(|s1| {
-                other.with_slice(|s2| Ok(Vector::new(select_bits(s1, s2, &words, n))))
+                other.with_slice(|s2| Ok(Vector::new(select_bits_f64(s1, s2, &words, n))))
             });
         }
         // numpy boolean array
@@ -487,7 +834,7 @@ impl Vector {
             let words = vb.words().to_vec();
             return py.allow_threads(move || {
                 Ok(this.with_slice(|s| {
-                    Vector::new(fast_filter_bits(s, &words, n))
+                    Vector::new(fast_filter_f64_bits(s, &words, n))
                 }))
             });
         }
@@ -669,7 +1016,7 @@ impl Vector {
                 5 => v != t,
                 _ => unreachable!(),
             });
-            Ok(this.with_slice(|s| Vector::new(fast_filter_bits(s, &words, n))))
+            Ok(this.with_slice(|s| Vector::new(fast_filter_f64_bits(s, &words, n))))
         })
     }
 
@@ -762,7 +1109,7 @@ impl Vector {
             });
             let results: Vec<Vector> = data_vecs
                 .iter()
-                .map(|dv| dv.with_slice(|s| Vector::new(fast_filter_bits(s, &words, n))))
+                .map(|dv| dv.with_slice(|s| Vector::new(fast_filter_f64_bits(s, &words, n))))
                 .collect();
             Ok(results)
         })
@@ -1028,7 +1375,7 @@ impl Vector32 {
             }
             let words = vb.words().to_vec();
             return self.with_slice(|s1| {
-                other.with_slice(|s2| Ok(Vector32::new(select_bits(s1, s2, &words, n))))
+                other.with_slice(|s2| Ok(Vector32::new(select_bits_f32(s1, s2, &words, n))))
             });
         }
         if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
