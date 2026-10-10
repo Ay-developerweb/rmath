@@ -6,7 +6,8 @@ use rayon::prelude::*;
 use std::sync::Arc;
 
 use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
-use crate::vector::core::{PAR_THRESHOLD, VectorStorage};
+use crate::vector::core::{PAR_THRESHOLD, VectorStorage, VectorBool};
+use crate::vector::core::bool_vector::{pack_pred, pack_f64_scalar, pack_f32_scalar, Cmp};
 
 #[pymethods]
 impl Vector {
@@ -82,7 +83,7 @@ impl Vector {
 #[pymethods]
 impl Vector {
     // -----------------------------------------------------------------------
-    // Predicates — return Vec<bool>
+    // Predicates — return VectorBool (bit-packed, 1 bit/element)
     // -----------------------------------------------------------------------
 
     /// Returns `True` if any element is non-zero.
@@ -94,61 +95,53 @@ impl Vector {
         self.with_slice(|s| s.iter().all(|x| *x != 0.0))
     }
     /// Returns a boolean mask: `True` if element is NaN.
-    pub fn isnan(&self) -> Vec<bool> {
-        let n = self.len_internal();
-        self.with_slice(|s| {
-            if n >= 1_000_000 {
-                s.par_iter().map(|x| x.is_nan()).collect()
-            } else {
-                s.iter().map(|x| x.is_nan()).collect()
-            }
-        })
+    pub fn isnan(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i].is_nan()))
     }
     /// Returns a boolean mask: `True` if element is finite.
-    pub fn isfinite(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|x| x.is_finite()).collect())
+    pub fn isfinite(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i].is_finite()))
     }
     /// Returns a boolean mask: `True` if element is infinite.
-    pub fn isinf(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|x| x.is_infinite()).collect())
+    pub fn isinf(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i].is_infinite()))
     }
     /// Returns a boolean mask: `True` if element is an integer.
-    pub fn is_integer(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|x| x.fract() == 0.0).collect())
+    pub fn is_integer(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i].fract() == 0.0))
     }
     /// Returns a boolean mask: `True` if element is zero.
-    pub fn is_zero(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|x| *x == 0.0).collect())
+    pub fn is_zero(&self) -> VectorBool {
+        self.with_slice(|s| pack_f64_scalar(s, Cmp::Eq, 0.0))
     }
     /// Returns a boolean mask: `True` if element is positive.
-    pub fn is_positive(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|x| *x > 0.0).collect())
+    pub fn is_positive(&self) -> VectorBool {
+        self.with_slice(|s| pack_f64_scalar(s, Cmp::Gt, 0.0))
     }
     /// Returns a boolean mask: `True` if element is negative.
-    pub fn is_negative(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|x| *x < 0.0).collect())
+    pub fn is_negative(&self) -> VectorBool {
+        self.with_slice(|s| pack_f64_scalar(s, Cmp::Lt, 0.0))
     }
     /// Returns a boolean mask: `True` if element is a prime number.
     ///
     /// Rounds each element to the nearest integer for the test.
-    pub fn is_prime(&self) -> Vec<bool> {
+    pub fn is_prime(&self) -> VectorBool {
         self.with_slice(|s| {
-            s.iter()
-                .map(|&x| {
-                    let n = x.abs().round() as u64;
-                    if n < 2 {
-                        return false;
-                    }
-                    if n == 2 {
-                        return true;
-                    }
-                    if n % 2 == 0 {
-                        return false;
-                    }
-                    let limit = (n as f64).sqrt() as u64;
-                    (3..=limit).step_by(2).all(|i| n % i != 0)
-                })
-                .collect()
+            pack_pred(s.len(), |i| {
+                let x = s[i];
+                let n = x.abs().round() as u64;
+                if n < 2 {
+                    return false;
+                }
+                if n == 2 {
+                    return true;
+                }
+                if n % 2 == 0 {
+                    return false;
+                }
+                let limit = (n as f64).sqrt() as u64;
+                (3..=limit).step_by(2).all(|i| n % i != 0)
+            })
         })
     }
 
@@ -163,25 +156,26 @@ impl Vector32 {
     pub fn any(&self) -> bool { self.with_slice(|s| s.iter().any(|&x| x != 0.0)) }
     pub fn all(&self) -> bool { self.with_slice(|s| s.iter().all(|&x| x != 0.0)) }
 
-    pub fn isnan(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.is_nan()).collect()) }
-    pub fn isfinite(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.is_finite()).collect()) }
-    pub fn isinf(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.is_infinite()).collect()) }
-    pub fn is_integer(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| x.fract() == 0.0).collect()) }
+    pub fn isnan(&self) -> VectorBool { self.with_slice(|s| pack_pred(s.len(), |i| s[i].is_nan())) }
+    pub fn isfinite(&self) -> VectorBool { self.with_slice(|s| pack_pred(s.len(), |i| s[i].is_finite())) }
+    pub fn isinf(&self) -> VectorBool { self.with_slice(|s| pack_pred(s.len(), |i| s[i].is_infinite())) }
+    pub fn is_integer(&self) -> VectorBool { self.with_slice(|s| pack_pred(s.len(), |i| s[i].fract() == 0.0)) }
 
-    pub fn is_zero(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| *x == 0.0).collect()) }
-    pub fn is_positive(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| *x > 0.0).collect()) }
-    pub fn is_negative(&self) -> Vec<bool> { self.with_slice(|s| s.iter().map(|x| *x < 0.0).collect()) }
+    pub fn is_zero(&self) -> VectorBool { self.with_slice(|s| pack_f32_scalar(s, Cmp::Eq, 0.0)) }
+    pub fn is_positive(&self) -> VectorBool { self.with_slice(|s| pack_f32_scalar(s, Cmp::Gt, 0.0)) }
+    pub fn is_negative(&self) -> VectorBool { self.with_slice(|s| pack_f32_scalar(s, Cmp::Lt, 0.0)) }
 
-    pub fn is_prime(&self) -> Vec<bool> {
+    pub fn is_prime(&self) -> VectorBool {
         self.with_slice(|s| {
-            s.iter().map(|&x| {
+            pack_pred(s.len(), |i| {
+                let x = s[i];
                 let n = x.abs().round() as u64;
                 if n < 2 { return false; }
                 if n == 2 { return true; }
                 if n % 2 == 0 { return false; }
                 let limit = (n as f64).sqrt() as u64;
                 (3..=limit).step_by(2).all(|i| n % i != 0)
-            }).collect()
+            })
         })
     }
 
@@ -202,7 +196,7 @@ impl Vector32 {
 impl VectorInt {
     // ── Predicates (integer-specific) ───────────────────────────────────────
 
-    pub fn is_prime(&self) -> Vec<bool> {
+    pub fn is_prime(&self) -> VectorBool {
         fn prime_check(n: i64) -> bool {
             if n < 2 { return false; }
             if n < 4 { return true; }
@@ -214,30 +208,30 @@ impl VectorInt {
             }
             true
         }
-        self.with_slice(|s| s.iter().map(|&x| prime_check(x)).collect())
+        self.with_slice(|s| pack_pred(s.len(), |i| prime_check(s[i])))
     }
 
-    pub fn is_integer(&self) -> Vec<bool> {
-        self.with_slice(|s| vec![true; s.len()])
+    pub fn is_integer(&self) -> VectorBool {
+        VectorBool::full(self.len_internal(), true)
     }
 
-    pub fn isfinite(&self) -> Vec<bool> {
-        self.with_slice(|s| vec![true; s.len()])
+    pub fn isfinite(&self) -> VectorBool {
+        VectorBool::full(self.len_internal(), true)
     }
 
-    pub fn isinf(&self) -> Vec<bool> {
-        self.with_slice(|s| vec![false; s.len()])
+    pub fn isinf(&self) -> VectorBool {
+        VectorBool::zeros(self.len_internal())
     }
 
-    pub fn isnan(&self) -> Vec<bool> {
-        self.with_slice(|s| vec![false; s.len()])
+    pub fn isnan(&self) -> VectorBool {
+        VectorBool::zeros(self.len_internal())
     }
 }
 #[pymethods]
 impl VectorInt32 {
     // ── Predicates (integer-specific) ───────────────────────────────────────
 
-    pub fn is_prime(&self) -> Vec<bool> {
+    pub fn is_prime(&self) -> VectorBool {
         fn prime_check(n: i32) -> bool {
             if n < 2 { return false; }
             if n < 4 { return true; }
@@ -249,23 +243,23 @@ impl VectorInt32 {
             }
             true
         }
-        self.with_slice(|s| s.iter().map(|&x| prime_check(x)).collect())
+        self.with_slice(|s| pack_pred(s.len(), |i| prime_check(s[i])))
     }
 
-    pub fn is_integer(&self) -> Vec<bool> {
-        self.with_slice(|s| vec![true; s.len()])
+    pub fn is_integer(&self) -> VectorBool {
+        VectorBool::full(self.len_internal(), true)
     }
 
-    pub fn isfinite(&self) -> Vec<bool> {
-        self.with_slice(|s| vec![true; s.len()])
+    pub fn isfinite(&self) -> VectorBool {
+        VectorBool::full(self.len_internal(), true)
     }
 
-    pub fn isinf(&self) -> Vec<bool> {
-        self.with_slice(|s| vec![false; s.len()])
+    pub fn isinf(&self) -> VectorBool {
+        VectorBool::zeros(self.len_internal())
     }
 
-    pub fn isnan(&self) -> Vec<bool> {
-        self.with_slice(|s| vec![false; s.len()])
+    pub fn isnan(&self) -> VectorBool {
+        VectorBool::zeros(self.len_internal())
     }
 }
 
@@ -316,16 +310,16 @@ impl VectorInt {
         self.with_slice(|s| s.iter().all(|&x| x != 0))
     }
 
-    pub fn is_zero(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x == 0).collect())
+    pub fn is_zero(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] == 0))
     }
 
-    pub fn is_positive(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x > 0).collect())
+    pub fn is_positive(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] > 0))
     }
 
-    pub fn is_negative(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x < 0).collect())
+    pub fn is_negative(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] < 0))
     }
 }
 #[pymethods]
@@ -340,16 +334,16 @@ impl VectorInt32 {
         self.with_slice(|s| s.iter().all(|&x| x != 0))
     }
 
-    pub fn is_zero(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x == 0).collect())
+    pub fn is_zero(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] == 0))
     }
 
-    pub fn is_positive(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x > 0).collect())
+    pub fn is_positive(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] > 0))
     }
 
-    pub fn is_negative(&self) -> Vec<bool> {
-        self.with_slice(|s| s.iter().map(|&x| x < 0).collect())
+    pub fn is_negative(&self) -> VectorBool {
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] < 0))
     }
 }
 
@@ -359,23 +353,23 @@ impl VectorInt32 {
 // ---------------------------------------------------------------------------
 
 #[pyfunction]
-pub fn isnan(v: &Vector) -> Vec<bool> {
+pub fn isnan(v: &Vector) -> VectorBool {
     v.isnan()
 }
 #[pyfunction]
-pub fn isfinite(v: &Vector) -> Vec<bool> {
+pub fn isfinite(v: &Vector) -> VectorBool {
     v.isfinite()
 }
 #[pyfunction]
-pub fn isinf(v: &Vector) -> Vec<bool> {
+pub fn isinf(v: &Vector) -> VectorBool {
     v.isinf()
 }
 #[pyfunction]
-pub fn is_integer(v: &Vector) -> Vec<bool> {
+pub fn is_integer(v: &Vector) -> VectorBool {
     v.is_integer()
 }
 
 #[pyfunction]
-pub fn is_prime(v: &Vector) -> Vec<bool> {
+pub fn is_prime(v: &Vector) -> VectorBool {
     v.is_prime()
 }

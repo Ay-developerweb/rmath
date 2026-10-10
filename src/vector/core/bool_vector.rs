@@ -57,6 +57,12 @@ impl VectorBool {
         }
     }
 
+    pub fn full(n: usize, v: bool) -> Self {
+        let mut m = Self::zeros(n);
+        m.fill(v);
+        m
+    }
+
     pub fn len_internal(&self) -> usize {
         self.len
     }
