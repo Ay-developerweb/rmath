@@ -1,5 +1,5 @@
 use pyo3::prelude::*;
-use crate::vector::Vector;
+use crate::vector::{Vector, VectorBool};
 use num_complex::Complex64;
 use rayon::prelude::*;
 
@@ -57,12 +57,42 @@ impl ComplexVector {
     }
 
     /// Apply a boolean mask in-place, zeroing out elements where the mask is false.
+    /// Accepts VectorBool, numpy bool array, or list of bools.
     /// Highly efficient for frequency filtering in DSP.
-    pub fn mask_inplace(&mut self, mask: Vec<bool>) -> PyResult<()> {
-        if mask.len() != self.data.len() {
+    pub fn mask_inplace(&mut self, mask: &Bound<'_, PyAny>) -> PyResult<()> {
+        let n = self.data.len();
+        // Fast path: VectorBool bit mask
+        if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+            if vb.len_internal() != n {
+                return Err(pyo3::exceptions::PyValueError::new_err("Mask length mismatch"));
+            }
+            for i in 0..n {
+                if !vb.get_bit(i) {
+                    self.data[i] = Complex64::new(0.0, 0.0);
+                }
+            }
+            return Ok(());
+        }
+        // NumPy boolean array
+        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+            if let Ok(slice) = npb.as_slice() {
+                if slice.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err("Mask length mismatch"));
+                }
+                for (i, &keep) in slice.iter().enumerate() {
+                    if !keep {
+                        self.data[i] = Complex64::new(0.0, 0.0);
+                    }
+                }
+                return Ok(());
+            }
+        }
+        // Python list of bools
+        let bool_mask: Vec<bool> = mask.extract()?;
+        if bool_mask.len() != n {
             return Err(pyo3::exceptions::PyValueError::new_err("Mask length mismatch"));
         }
-        for (i, &keep) in mask.iter().enumerate() {
+        for (i, &keep) in bool_mask.iter().enumerate() {
             if !keep {
                 self.data[i] = Complex64::new(0.0, 0.0);
             }

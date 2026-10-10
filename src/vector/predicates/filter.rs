@@ -1921,18 +1921,31 @@ impl VectorInt {
     }
 
     /// Keep elements where ALL mask lists are true at that index.
-    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<Vec<bool>>) -> PyResult<VectorInt> {
+    /// Each mask may be a VectorBool, numpy bool array, or list of bools.
+    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<Bound<'_, PyAny>>) -> PyResult<VectorInt> {
         let n = self.len_internal();
         if masks.is_empty() {
             return Ok(self.clone());
         }
-        for mask in &masks {
-            if mask.len() != n {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "all mask lengths must match vector length",
-                ));
+        let owned_masks: Vec<Vec<bool>> = masks.iter().map(|m| {
+            if let Ok(vb) = m.extract::<PyRef<VectorBool>>() {
+                if vb.len_internal() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "all mask lengths must match vector length",
+                    ));
+                }
+                Ok(vb.to_bool_vec())
+            } else {
+                let bools: Vec<bool> = m.extract()?;
+                if bools.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "all mask lengths must match vector length",
+                    ));
+                }
+                Ok(bools)
             }
-        }
+        }).collect::<PyResult<Vec<_>>>()?;
+        let masks = owned_masks;
         let this = self.clone();
 
         py.allow_threads(move || {
@@ -2116,18 +2129,31 @@ impl VectorInt32 {
     }
 
     /// Keep elements where ALL mask lists are true at that index.
-    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<Vec<bool>>) -> PyResult<VectorInt32> {
+    /// Each mask may be a VectorBool, numpy bool array, or list of bools.
+    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<Bound<'_, PyAny>>) -> PyResult<VectorInt32> {
         let n = self.len_internal();
         if masks.is_empty() {
             return Ok(self.clone());
         }
-        for mask in &masks {
-            if mask.len() != n {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "all mask lengths must match vector length",
-                ));
+        let owned_masks: Vec<Vec<bool>> = masks.iter().map(|m| {
+            if let Ok(vb) = m.extract::<PyRef<VectorBool>>() {
+                if vb.len_internal() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "all mask lengths must match vector length",
+                    ));
+                }
+                Ok(vb.to_bool_vec())
+            } else {
+                let bools: Vec<bool> = m.extract()?;
+                if bools.len() != n {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "all mask lengths must match vector length",
+                    ));
+                }
+                Ok(bools)
             }
-        }
+        }).collect::<PyResult<Vec<_>>>()?;
+        let masks = owned_masks;
         let this = self.clone();
 
         py.allow_threads(move || {
