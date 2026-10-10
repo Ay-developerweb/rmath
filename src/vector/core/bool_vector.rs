@@ -20,6 +20,14 @@ pub struct VectorBool {
     len: usize,
 }
 
+/// Iterator struct for VectorBool — yields Python bools.
+#[pyclass]
+pub struct VectorBoolIter {
+    words: Vec<u64>,
+    len: usize,
+    index: usize,
+}
+
 // ── core word-level operations (pure Rust) ────────────────────────────────
 
 impl VectorBool {
@@ -979,6 +987,25 @@ impl VectorBool {
         self.len
     }
 
+    /// Proper iterator (matches the other vector classes).
+    pub fn __iter__(slf: PyRef<'_, Self>) -> VectorBoolIter {
+        VectorBoolIter {
+            words: slf.words.clone(),
+            len: slf.len,
+            index: 0,
+        }
+    }
+
+    /// `x in mask` — True if x equals at least one element.
+    /// For a bool mask: `True in m` == m.any(), `False in m` == !m.all().
+    pub fn __contains__(&self, val: bool) -> bool {
+        if val {
+            self.any_words()
+        } else {
+            !self.all_bits()
+        }
+    }
+
     /// int -> bool (negatives wrap); slice -> VectorBool;
     /// VectorBool mask of equal length -> filtered VectorBool.
     pub fn __getitem__(&self, index: &Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -1283,5 +1310,22 @@ impl VectorBool {
     /// Same rendering as __repr__.
     pub fn __str__(&self) -> String {
         self.__repr__()
+    }
+}
+
+#[pymethods]
+impl VectorBoolIter {
+    fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
+        slf
+    }
+
+    fn __next__(&mut self) -> Option<bool> {
+        if self.index < self.len {
+            let bit = (self.words[self.index >> 6] >> (self.index & 63)) & 1 == 1;
+            self.index += 1;
+            Some(bit)
+        } else {
+            None
+        }
     }
 }
