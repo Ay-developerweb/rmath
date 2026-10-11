@@ -34,7 +34,10 @@ t0, m0 = time.perf_counter(), mem()
 N = 5_000_000
 
 # features
-age = np.random.randint(18, 70, N)
+# age: cast to float64 to match rmath's Vector (float64) so all downstream
+# numeric stages (cleaning, features, stats, correlation, segmentation,
+# regression) operate on identical dtypes. randint alone returns int32.
+age = np.random.randint(18, 70, N).astype(np.float64)
 income = np.random.normal(50000, 15000, N)
 spending = np.random.normal(2000, 800, N)
 
@@ -49,9 +52,9 @@ log("Data Generation", t0, m0)
 # =====================================
 t0, m0 = time.perf_counter(), mem()
 
-# clip unrealistic values
-income = np.clip(income, 0, None)
-spending = np.clip(spending, 0, None)
+# clip unrealistic values (match rmath clamp(0, 1_000_000) bounds)
+income = np.clip(income, 0, 1_000_000)
+spending = np.clip(spending, 0, 1_000_000)
 
 # remove outliers (z-score approx)
 mask = (income < 150000) & (spending < 10000)
@@ -96,14 +99,22 @@ log("Descriptive Stats", t0, m0)
 # =====================================
 t0, m0 = time.perf_counter(), mem()
 
-corr_income = np.corrcoef(income, score)[0, 1]
-corr_spending = np.corrcoef(spending, score)[0, 1]
-corr_age = np.corrcoef(age, score)[0, 1]
+# Lean single-scalar Pearson (matches rmath.stats.correlation).
+# np.corrcoef builds the full 2x2 matrix + validation overhead, which is
+# more work than a single coefficient — that would unfairly penalize NumPy.
+def pearson(x, y):
+    mx, my = x.mean(), y.mean()
+    dx, dy = x - mx, y - my
+    return float(np.dot(dx, dy) / np.sqrt(np.dot(dx, dx) * np.dot(dy, dy)))
+
+corr_income = pearson(income, score)
+corr_spending = pearson(spending, score)
+corr_age = pearson(age, score)
 
 print("\nCorrelations:")
-print("income vs score:", corr_income)
-print("spending vs score:", corr_spending)
-print("age vs score:", corr_age)
+print(f"income vs score: {corr_income:.4f}")
+print(f"spending vs score: {corr_spending:.4f}")
+print(f"age vs score: {corr_age:.4f}")
 
 log("Correlation", t0, m0)
 
@@ -133,8 +144,13 @@ log("Segmentation", t0, m0)
 t0, m0 = time.perf_counter(), mem()
 
 # slope estimate (income -> score)
-cov = np.mean((income - np.mean(income)) * (score - np.mean(score)))
-var = np.var(income)
+# Reuse centered arrays to avoid redundant passes. rmath.stats.linear_regression
+# uses Welford (2 passes) + 1 covariance pass; this matches its pass count
+# (2 mean passes + 1 centered-product pass) rather than the naive 7-pass form.
+mx, my = income.mean(), score.mean()
+dx, dy = income - mx, score - my
+cov = np.dot(dx, dy) / dx.size
+var = np.dot(dx, dx) / dx.size
 
 beta = cov / var
 
