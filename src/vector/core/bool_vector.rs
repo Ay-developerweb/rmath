@@ -1062,21 +1062,103 @@ impl VectorBool {
                     .into_any()
                     .unbind());
             }
+            if let Ok(npb) = index.extract::<PyReadonlyArrayDyn<bool>>() {
+                if let Ok(slice) = npb.as_slice() {
+                    if slice.len() != self.len {
+                        return Err(PyValueError::new_err("length mismatch"));
+                    }
+                    let bits: Vec<bool> = (0..self.len)
+                        .filter(|&i| slice[i])
+                        .map(|i| self.get_bit(i))
+                        .collect();
+                    return Ok(VectorBool::from_bools(&bits)
+                        .into_pyobject(py)?
+                        .into_any()
+                        .unbind());
+                }
+            }
+            if let Ok(mask) = index.extract::<Vec<bool>>() {
+                if mask.len() != self.len {
+                    return Err(PyValueError::new_err("length mismatch"));
+                }
+                let bits: Vec<bool> = (0..self.len)
+                    .filter(|&i| mask[i])
+                    .map(|i| self.get_bit(i))
+                    .collect();
+                return Ok(VectorBool::from_bools(&bits)
+                    .into_pyobject(py)?
+                    .into_any()
+                    .unbind());
+            }
             Err(PyTypeError::new_err(
-                "__getitem__ requires int, slice or VectorBool",
+                "__getitem__ requires int, slice or boolean mask (VectorBool, numpy bool, list of bool)",
             ))
         })
     }
 
-    /// Set one element (negative index wraps; out of range -> IndexError).
-    pub fn __setitem__(&mut self, index: isize, value: bool) -> PyResult<()> {
+    /// Set one element (negative index wraps; out of range -> IndexError),
+    /// or scatter a scalar bool over a boolean mask (VectorBool / numpy bool /
+    /// list of bools — same forms ``__getitem__`` accepts as a mask).
+    pub fn __setitem__(&mut self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {
         let len = self.len as isize;
-        let idx = if index < 0 { index + len } else { index };
-        if idx < 0 || idx >= len {
-            return Err(PyIndexError::new_err("index out of range"));
+        let val = value.extract::<bool>().map_err(|_| {
+            PyTypeError::new_err("Expected bool")
+        })?;
+
+        if let Ok(idx) = key.extract::<isize>() {
+            let actual = if idx < 0 { idx + len } else { idx };
+            if actual < 0 || actual >= len {
+                return Err(PyIndexError::new_err("index out of range"));
+            }
+            self.set_bit(actual as usize, val);
+            return Ok(());
         }
-        self.set_bit(idx as usize, value);
-        Ok(())
+
+        // Mask scatter: VectorBool / numpy bool / list of bools
+        if let Ok(vb) = key.extract::<PyRef<VectorBool>>() {
+            if vb.len as isize != len {
+                return Err(PyValueError::new_err(
+                    "mask length must match vector length",
+                ));
+            }
+            for i in 0..self.len {
+                if vb.get_bit(i) {
+                    self.set_bit(i, val);
+                }
+            }
+            return Ok(());
+        }
+        if let Ok(npb) = key.extract::<PyReadonlyArrayDyn<bool>>() {
+            if let Ok(sl) = npb.as_slice() {
+                if sl.len() as isize != len {
+                    return Err(PyValueError::new_err(
+                        "mask length must match vector length",
+                    ));
+                }
+                for i in 0..self.len {
+                    if sl[i] {
+                        self.set_bit(i, val);
+                    }
+                }
+                return Ok(());
+            }
+        }
+        if let Ok(mb) = key.extract::<Vec<bool>>() {
+            if mb.len() as isize != len {
+                return Err(PyValueError::new_err(
+                    "mask length must match vector length",
+                ));
+            }
+            for i in 0..self.len {
+                if mb[i as usize] {
+                    self.set_bit(i as usize, val);
+                }
+            }
+            return Ok(());
+        }
+        Err(PyTypeError::new_err(
+            "Index must be int or mask (VectorBool, numpy bool, list of bool)",
+        ))
     }
 
     /// Materialize as a Python list of bools.
@@ -1254,6 +1336,38 @@ impl VectorBool {
     /// Elementwise ``self >= other`` → VectorBool mask.
     pub fn __ge__(&self, other: &Bound<'_, PyAny>) -> PyResult<VectorBool> {
         cmp_bits(self, other, Cmp::Ge)
+    }
+
+    // ── numpy-style properties ────────────────────────────────────────────
+
+    /// numpy-style dtype name (``"bool"``).
+    #[getter]
+    fn dtype(&self) -> &'static str {
+        "bool"
+    }
+
+    /// numpy-style shape tuple ``(n,)``.
+    #[getter]
+    fn shape(&self) -> (usize,) {
+        (self.len,)
+    }
+
+    /// numpy-style number of dimensions (always 1).
+    #[getter]
+    fn ndim(&self) -> usize {
+        1
+    }
+
+    /// numpy-style element count.
+    #[getter]
+    fn size(&self) -> usize {
+        self.len
+    }
+
+    /// Actual storage bytes (bit-packed: ``ceil(n / 8)``).
+    #[getter]
+    fn nbytes(&self) -> usize {
+        self.len.div_ceil(8)
     }
 
     // ── numpy / display interop ───────────────────────────────────────────

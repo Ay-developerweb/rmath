@@ -497,6 +497,15 @@ fn cmp_f64(
             v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i], s2[i] as f64)))
         }));
     }
+    if let Ok(v) = other.extract::<PyRef<VectorBool>>() {
+        check_len(this.len_internal(), v.len_internal())?;
+        let words = v.words();
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| {
+                op.f64(s1[i], if words[i >> 6] >> (i & 63) & 1 != 0 { 1.0 } else { 0.0 })
+            })
+        }));
+    }
     if let Ok(seq) = other.extract::<Vec<f64>>() {
         check_len(this.len_internal(), seq.len())?;
         return Ok(this.with_slice(|s1| pack_f64_zip(s1, seq.as_slice(), op)));
@@ -532,6 +541,15 @@ fn cmp_f32(
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
             v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i] as f64)))
+        }));
+    }
+    if let Ok(v) = other.extract::<PyRef<VectorBool>>() {
+        check_len(this.len_internal(), v.len_internal())?;
+        let words = v.words();
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| {
+                op.f64(s1[i] as f64, if words[i >> 6] >> (i & 63) & 1 != 0 { 1.0 } else { 0.0 })
+            })
         }));
     }
     if let Ok(seq) = other.extract::<Vec<f64>>() {
@@ -578,6 +596,15 @@ fn cmp_int(
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
             v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i] as f64)))
+        }));
+    }
+    if let Ok(v) = other.extract::<PyRef<VectorBool>>() {
+        check_len(this.len_internal(), v.len_internal())?;
+        let words = v.words();
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| {
+                op.i64(s1[i], if words[i >> 6] >> (i & 63) & 1 != 0 { 1 } else { 0 })
+            })
         }));
     }
     if let Ok(seq) = other.extract::<Vec<i64>>() {
@@ -634,6 +661,15 @@ fn cmp_i32(
         check_len(this.len_internal(), v.len_internal())?;
         return Ok(this.with_slice(|s1| {
             v.with_slice(|s2| pack_pred(s1.len(), |i| op.f64(s1[i] as f64, s2[i] as f64)))
+        }));
+    }
+    if let Ok(v) = other.extract::<PyRef<VectorBool>>() {
+        check_len(this.len_internal(), v.len_internal())?;
+        let words = v.words();
+        return Ok(this.with_slice(|s1| {
+            pack_pred(s1.len(), |i| {
+                op.i64(s1[i] as i64, if words[i >> 6] >> (i & 63) & 1 != 0 { 1 } else { 0 })
+            })
         }));
     }
     if let Ok(seq) = other.extract::<Vec<i64>>() {
