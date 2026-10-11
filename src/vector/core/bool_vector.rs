@@ -118,6 +118,46 @@ impl VectorBool {
         }
     }
 
+    /// Compact: keep bits of `self` where `mask` is set (both same length).
+    /// Word-driven count-then-fill: no per-element unpack, no Vec<bool>.
+    pub(crate) fn compact_by_mask(&self, mask: &Self) -> Self {
+        debug_assert_eq!(self.len, mask.len);
+        let cnt: usize = mask.words.iter().map(|w| w.count_ones() as usize).sum();
+        let mut out_words = vec![0u64; cnt.div_ceil(64)];
+        let mut pos = 0usize;
+        for (wi, &mw) in mask.words.iter().enumerate() {
+            if mw == 0 {
+                continue;
+            }
+            let sw = self.words.get(wi).copied().unwrap_or(0);
+            let mut m = mw;
+            while m != 0 {
+                let b = m.trailing_zeros() as u32;
+                m &= m - 1;
+                if (sw >> b) & 1 == 1 {
+                    out_words[pos >> 6] |= 1u64 << (pos & 63);
+                }
+                pos += 1;
+            }
+        }
+        Self {
+            words: out_words,
+            len: pos,
+        }
+    }
+
+    /// Scatter a scalar over a word-packed mask: `self.words[w] |= mask` or
+    /// `&= !mask`. Mask tails are clean (invariant), so self tails stay clean.
+    pub(crate) fn scatter_mask(&mut self, mask_words: &[u64], val: bool) {
+        for (w, mw) in self.words.iter_mut().zip(mask_words.iter()) {
+            if val {
+                *w |= *mw;
+            } else {
+                *w &= !*mw;
+            }
+        }
+    }
+
     pub fn or_owned(&self, o: &Self) -> Self {
         Self {
             words: self.words.iter().zip(&o.words).map(|(a, b)| a | b).collect(),
@@ -683,6 +723,423 @@ unsafe fn pack_f32_zip_avx(
     }
 }
 
+/// AVX2 signed i64 compare (4 lanes/iter). Signed semantics match `op.i64`.
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn cmp_epi64(
+    a: std::arch::x86_64::__m256i,
+    b: std::arch::x86_64::__m256i,
+    op: Cmp,
+) -> std::arch::x86_64::__m256i {
+    use std::arch::x86_64::*;
+    unsafe {
+        match op {
+            Cmp::Eq => _mm256_cmpeq_epi64(a, b),
+            Cmp::Ne => _mm256_xor_si256(_mm256_cmpeq_epi64(a, b), _mm256_set1_epi32(-1)),
+            Cmp::Lt => _mm256_cmpgt_epi64(b, a),
+            Cmp::Le => _mm256_xor_si256(_mm256_cmpgt_epi64(a, b), _mm256_set1_epi32(-1)),
+            Cmp::Gt => _mm256_cmpgt_epi64(a, b),
+            Cmp::Ge => _mm256_xor_si256(_mm256_cmpgt_epi64(b, a), _mm256_set1_epi32(-1)),
+        }
+    }
+}
+
+/// AVX2 signed i32 compare (8 lanes/iter). Signed semantics match `op.i64`
+/// on sign-extended operands (order-preserving).
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn cmp_epi32(
+    a: std::arch::x86_64::__m256i,
+    b: std::arch::x86_64::__m256i,
+    op: Cmp,
+) -> std::arch::x86_64::__m256i {
+    use std::arch::x86_64::*;
+    unsafe {
+        match op {
+            Cmp::Eq => _mm256_cmpeq_epi32(a, b),
+            Cmp::Ne => _mm256_xor_si256(_mm256_cmpeq_epi32(a, b), _mm256_set1_epi32(-1)),
+            Cmp::Lt => _mm256_cmpgt_epi32(b, a),
+            Cmp::Le => _mm256_xor_si256(_mm256_cmpgt_epi32(a, b), _mm256_set1_epi32(-1)),
+            Cmp::Gt => _mm256_cmpgt_epi32(a, b),
+            Cmp::Ge => _mm256_xor_si256(_mm256_cmpgt_epi32(b, a), _mm256_set1_epi32(-1)),
+        }
+    }
+}
+
+/// i64 vs i64 scalar: AVX2 signed compare+movemask (4 lanes/iter).
+pub(crate) fn pack_i64_scalar(src: &[i64], op: Cmp, s: i64) -> VectorBool {
+    pack_parallel(src.len(), |st, en| pack_i64_scalar_range(src, op, s, st, en))
+}
+
+fn pack_i64_scalar_range(src: &[i64], op: Cmp, s: i64, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_i64_scalar_avx(src, op, s, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.i64(src[i], s) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_i64_scalar_avx(
+    src: &[i64],
+    op: Cmp,
+    s: i64,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let sv = _mm256_set1_epi64x(s);
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(4) {
+            let v = _mm256_loadu_si256(src.as_ptr().add(i + k) as *const __m256i);
+            let c = cmp_epi64(v, sv, op);
+            acc |= (_mm256_movemask_pd(_mm256_castsi256_pd(c)) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.i64(src[j], s) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// i64 vs i64: AVX2 signed compare+movemask (4 lanes/iter).
+pub(crate) fn pack_i64_zip(a: &[i64], b: &[i64], op: Cmp) -> VectorBool {
+    pack_parallel(a.len(), |st, en| pack_i64_zip_range(a, b, op, st, en))
+}
+
+fn pack_i64_zip_range(a: &[i64], b: &[i64], op: Cmp, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_i64_zip_avx(a, b, op, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.i64(a[i], b[i]) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_i64_zip_avx(
+    a: &[i64],
+    b: &[i64],
+    op: Cmp,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(4) {
+            let va = _mm256_loadu_si256(a.as_ptr().add(i + k) as *const __m256i);
+            let vb = _mm256_loadu_si256(b.as_ptr().add(i + k) as *const __m256i);
+            let c = cmp_epi64(va, vb, op);
+            acc |= (_mm256_movemask_pd(_mm256_castsi256_pd(c)) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.i64(a[j], b[j]) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// i32 vs i64 scalar: widen 4×i32→4×i64 (exact, signed) then AVX2 i64 compare.
+pub(crate) fn pack_i32_scalar(src: &[i32], op: Cmp, s: i64) -> VectorBool {
+    pack_parallel(src.len(), |st, en| pack_i32_scalar_range(src, op, s, st, en))
+}
+
+fn pack_i32_scalar_range(src: &[i32], op: Cmp, s: i64, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_i32_scalar_avx(src, op, s, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.i64(src[i] as i64, s) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_i32_scalar_avx(
+    src: &[i32],
+    op: Cmp,
+    s: i64,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let sv = _mm256_set1_epi64x(s);
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(4) {
+            let v4 = _mm_loadu_si128(src.as_ptr().add(i + k) as *const __m128i);
+            let v8 = _mm256_cvtepi32_epi64(v4);
+            let c = cmp_epi64(v8, sv, op);
+            acc |= (_mm256_movemask_pd(_mm256_castsi256_pd(c)) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.i64(src[j] as i64, s) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// i32 vs i32: AVX2 signed i32 compare (8 lanes/iter).
+pub(crate) fn pack_i32_zip(a: &[i32], b: &[i32], op: Cmp) -> VectorBool {
+    pack_parallel(a.len(), |st, en| pack_i32_zip_range(a, b, op, st, en))
+}
+
+fn pack_i32_zip_range(a: &[i32], b: &[i32], op: Cmp, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_i32_zip_avx(a, b, op, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.i64(a[i] as i64, b[i] as i64) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_i32_zip_avx(
+    a: &[i32],
+    b: &[i32],
+    op: Cmp,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(8) {
+            let va = _mm256_loadu_si256(a.as_ptr().add(i + k) as *const __m256i);
+            let vb = _mm256_loadu_si256(b.as_ptr().add(i + k) as *const __m256i);
+            let c = cmp_epi32(va, vb, op);
+            acc |= (_mm256_movemask_ps(_mm256_castsi256_ps(c)) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.i64(a[j] as i64, b[j] as i64) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// i64 vs i32: widen 4×i32→4×i64 (exact, signed) then AVX2 i64 compare.
+pub(crate) fn pack_i64_zip_i32(a: &[i64], b: &[i32], op: Cmp) -> VectorBool {
+    pack_parallel(a.len(), |st, en| pack_i64_zip_i32_range(a, b, op, st, en))
+}
+
+fn pack_i64_zip_i32_range(a: &[i64], b: &[i32], op: Cmp, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_i64_zip_i32_avx(a, b, op, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.i64(a[i], b[i] as i64) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_i64_zip_i32_avx(
+    a: &[i64],
+    b: &[i32],
+    op: Cmp,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(4) {
+            let va = _mm256_loadu_si256(a.as_ptr().add(i + k) as *const __m256i);
+            let vb32 = _mm_loadu_si128(b.as_ptr().add(i + k) as *const __m128i);
+            let vb = _mm256_cvtepi32_epi64(vb32);
+            let c = cmp_epi64(va, vb, op);
+            acc |= (_mm256_movemask_pd(_mm256_castsi256_pd(c)) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.i64(a[j], b[j] as i64) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// i32 vs i64: widen 4×i32→4×i64 (exact, signed) then AVX2 i64 compare.
+pub(crate) fn pack_i32_zip_i64(a: &[i32], b: &[i64], op: Cmp) -> VectorBool {
+    pack_parallel(a.len(), |st, en| pack_i32_zip_i64_range(a, b, op, st, en))
+}
+
+fn pack_i32_zip_i64_range(a: &[i32], b: &[i64], op: Cmp, st: usize, en: usize) -> Vec<u64> {
+    let mut words = vec![0u64; (en - st).div_ceil(64)];
+    #[cfg(target_arch = "x86_64")]
+    {
+        if std::arch::is_x86_feature_detected!("avx2") {
+            unsafe { pack_i32_zip_i64_avx(a, b, op, st, en, &mut words) };
+            return words;
+        }
+    }
+    for (widx, w) in words.iter_mut().enumerate() {
+        let base = st + (widx << 6);
+        let end = (base + 64).min(en);
+        let mut acc = 0u64;
+        for (k, i) in (base..end).enumerate() {
+            acc |= (op.i64(a[i] as i64, b[i]) as u64) << k;
+        }
+        *w = acc;
+    }
+    words
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn pack_i32_zip_i64_avx(
+    a: &[i32],
+    b: &[i64],
+    op: Cmp,
+    st: usize,
+    en: usize,
+    words: &mut [u64],
+) {
+    use std::arch::x86_64::*;
+    let mut widx = 0usize;
+    let mut i = st;
+    while i + 64 <= en {
+        let mut acc = 0u64;
+        for k in (0..64).step_by(4) {
+            let va32 = _mm_loadu_si128(a.as_ptr().add(i + k) as *const __m128i);
+            let va = _mm256_cvtepi32_epi64(va32);
+            let vb = _mm256_loadu_si256(b.as_ptr().add(i + k) as *const __m256i);
+            let c = cmp_epi64(va, vb, op);
+            acc |= (_mm256_movemask_pd(_mm256_castsi256_pd(c)) as u64) << k;
+        }
+        words[widx] = acc;
+        widx += 1;
+        i += 64;
+    }
+    if i < en {
+        let mut acc = 0u64;
+        for (k, j) in (i..en).enumerate() {
+            acc |= (op.i64(a[j] as i64, b[j]) as u64) << k;
+        }
+        words[widx] = acc;
+    }
+}
+
+/// Pack a byte-per-element bool slice into bit words (tail bits left zero).
+pub(crate) fn pack_bool_slice(bits: &[bool]) -> Vec<u64> {
+    let mut words = vec![0u64; bits.len().div_ceil(64)];
+    for (i, &b) in bits.iter().enumerate() {
+        if b {
+            words[i >> 6] |= 1u64 << (i & 63);
+        }
+    }
+    words
+}
+
 
 // ── comparison / logic dispatch against arbitrary operands ─────────────────
 //
@@ -1053,11 +1510,8 @@ impl VectorBool {
                 if m.len != self.len {
                     return Err(PyValueError::new_err("length mismatch"));
                 }
-                let bits: Vec<bool> = (0..self.len)
-                    .filter(|&i| m.get_bit(i))
-                    .map(|i| self.get_bit(i))
-                    .collect();
-                return Ok(VectorBool::from_bools(&bits)
+                return Ok(self
+                    .compact_by_mask(&m)
                     .into_pyobject(py)?
                     .into_any()
                     .unbind());
@@ -1067,11 +1521,12 @@ impl VectorBool {
                     if slice.len() != self.len {
                         return Err(PyValueError::new_err("length mismatch"));
                     }
-                    let bits: Vec<bool> = (0..self.len)
-                        .filter(|&i| slice[i])
-                        .map(|i| self.get_bit(i))
-                        .collect();
-                    return Ok(VectorBool::from_bools(&bits)
+                    let mw = VectorBool {
+                        words: pack_bool_slice(slice),
+                        len: self.len,
+                    };
+                    return Ok(self
+                        .compact_by_mask(&mw)
                         .into_pyobject(py)?
                         .into_any()
                         .unbind());
@@ -1081,11 +1536,12 @@ impl VectorBool {
                 if mask.len() != self.len {
                     return Err(PyValueError::new_err("length mismatch"));
                 }
-                let bits: Vec<bool> = (0..self.len)
-                    .filter(|&i| mask[i])
-                    .map(|i| self.get_bit(i))
-                    .collect();
-                return Ok(VectorBool::from_bools(&bits)
+                let mw = VectorBool {
+                    words: pack_bool_slice(&mask),
+                    len: self.len,
+                };
+                return Ok(self
+                    .compact_by_mask(&mw)
                     .into_pyobject(py)?
                     .into_any()
                     .unbind());
@@ -1114,18 +1570,14 @@ impl VectorBool {
             return Ok(());
         }
 
-        // Mask scatter: VectorBool / numpy bool / list of bools
+        // Mask scatter: VectorBool / numpy bool / list of bools (word-driven)
         if let Ok(vb) = key.extract::<PyRef<VectorBool>>() {
             if vb.len as isize != len {
                 return Err(PyValueError::new_err(
                     "mask length must match vector length",
                 ));
             }
-            for i in 0..self.len {
-                if vb.get_bit(i) {
-                    self.set_bit(i, val);
-                }
-            }
+            self.scatter_mask(&vb.words, val);
             return Ok(());
         }
         if let Ok(npb) = key.extract::<PyReadonlyArrayDyn<bool>>() {
@@ -1135,11 +1587,8 @@ impl VectorBool {
                         "mask length must match vector length",
                     ));
                 }
-                for i in 0..self.len {
-                    if sl[i] {
-                        self.set_bit(i, val);
-                    }
-                }
+                let mw = pack_bool_slice(sl);
+                self.scatter_mask(&mw, val);
                 return Ok(());
             }
         }
@@ -1149,11 +1598,8 @@ impl VectorBool {
                     "mask length must match vector length",
                 ));
             }
-            for i in 0..self.len {
-                if mb[i as usize] {
-                    self.set_bit(i as usize, val);
-                }
-            }
+            let mw = pack_bool_slice(&mb);
+            self.scatter_mask(&mw, val);
             return Ok(());
         }
         Err(PyTypeError::new_err(

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
 use crate::vector::core::{PAR_THRESHOLD, VectorStorage, VectorBool};
-use crate::vector::core::bool_vector::{pack_pred, pack_f64_scalar, pack_f32_scalar, Cmp};
+use crate::vector::core::bool_vector::{pack_pred, pack_f64_scalar, pack_f32_scalar, pack_i32_scalar, pack_i64_scalar, Cmp};
 
 #[pymethods]
 impl Vector {
@@ -269,15 +269,15 @@ impl VectorInt {
     // ── Filtering & Masking ─────────────────────────────────────────────────
 
     pub fn eq_mask(&self, val: i64) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] == val))
+        self.with_slice(|s| pack_i64_scalar(s, Cmp::Eq, val))
     }
 
     pub fn gt_mask(&self, val: i64) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] > val))
+        self.with_slice(|s| pack_i64_scalar(s, Cmp::Gt, val))
     }
 
     pub fn lt_mask(&self, val: i64) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] < val))
+        self.with_slice(|s| pack_i64_scalar(s, Cmp::Lt, val))
     }
 }
 #[pymethods]
@@ -285,15 +285,15 @@ impl VectorInt32 {
     // ── Filtering & Masking ─────────────────────────────────────────────────
 
     pub fn eq_mask(&self, val: i32) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] == val))
+        self.with_slice(|s| pack_i32_scalar(s, Cmp::Eq, val as i64))
     }
 
     pub fn gt_mask(&self, val: i32) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] > val))
+        self.with_slice(|s| pack_i32_scalar(s, Cmp::Gt, val as i64))
     }
 
     pub fn lt_mask(&self, val: i32) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] < val))
+        self.with_slice(|s| pack_i32_scalar(s, Cmp::Lt, val as i64))
     }
 }
 
@@ -311,15 +311,15 @@ impl VectorInt {
     }
 
     pub fn is_zero(&self) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] == 0))
+        self.with_slice(|s| pack_i64_scalar(s, Cmp::Eq, 0))
     }
 
     pub fn is_positive(&self) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] > 0))
+        self.with_slice(|s| pack_i64_scalar(s, Cmp::Gt, 0))
     }
 
     pub fn is_negative(&self) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] < 0))
+        self.with_slice(|s| pack_i64_scalar(s, Cmp::Lt, 0))
     }
 }
 #[pymethods]
@@ -335,15 +335,15 @@ impl VectorInt32 {
     }
 
     pub fn is_zero(&self) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] == 0))
+        self.with_slice(|s| pack_i32_scalar(s, Cmp::Eq, 0))
     }
 
     pub fn is_positive(&self) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] > 0))
+        self.with_slice(|s| pack_i32_scalar(s, Cmp::Gt, 0))
     }
 
     pub fn is_negative(&self) -> VectorBool {
-        self.with_slice(|s| pack_pred(s.len(), |i| s[i] < 0))
+        self.with_slice(|s| pack_i32_scalar(s, Cmp::Lt, 0))
     }
 }
 

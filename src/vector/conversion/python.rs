@@ -8,6 +8,8 @@ use crate::array::Array;
 use crate::vector::core::{Vector, Vector32, VectorBool, VectorInt, VectorInt32};
 use crate::vector::core::bool_vector::{
     Cmp, pack_f32_scalar, pack_f32_zip, pack_f64_scalar, pack_f64_zip, pack_pred,
+    pack_i32_scalar, pack_i32_zip, pack_i32_zip_i64, pack_i64_scalar, pack_i64_zip,
+    pack_i64_zip_i32,
 };
 use crate::vector::core::float_list_from;
 use crate::vector::core::{INLINE_MAX, SAFE_ALLOC_LIMIT, VectorStorage, VectorStorage32};
@@ -567,7 +569,7 @@ fn cmp_int(
     op: Cmp,
 ) -> PyResult<VectorBool> {
     if let Ok(s) = other.extract::<i64>() {
-        return Ok(this.with_slice(|sl| pack_pred(sl.len(), |i| op.i64(sl[i], s))));
+        return Ok(this.with_slice(|sl| pack_i64_scalar(sl, op, s)));
     }
     if let Ok(s) = other.extract::<f64>() {
         return Ok(this.with_slice(|sl| {
@@ -576,15 +578,11 @@ fn cmp_int(
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
         check_len(this.len_internal(), v.len_internal())?;
-        return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| pack_pred(s1.len(), |i| op.i64(s1[i], s2[i])))
-        }));
+        return Ok(this.with_slice(|s1| v.with_slice(|s2| pack_i64_zip(s1, s2, op))));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
         check_len(this.len_internal(), v.len_internal())?;
-        return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| pack_pred(s1.len(), |i| op.i64(s1[i], s2[i] as i64)))
-        }));
+        return Ok(this.with_slice(|s1| v.with_slice(|s2| pack_i64_zip_i32(s1, s2, op))));
     }
     if let Ok(v) = other.extract::<PyRef<Vector>>() {
         check_len(this.len_internal(), v.len_internal())?;
@@ -609,9 +607,7 @@ fn cmp_int(
     }
     if let Ok(seq) = other.extract::<Vec<i64>>() {
         check_len(this.len_internal(), seq.len())?;
-        return Ok(this.with_slice(|s1| {
-            pack_pred(s1.len(), |i| op.i64(s1[i], seq[i]))
-        }));
+        return Ok(this.with_slice(|s1| pack_i64_zip(s1, seq.as_slice(), op)));
     }
     if let Ok(seq) = other.extract::<Vec<f64>>() {
         check_len(this.len_internal(), seq.len())?;
@@ -630,9 +626,7 @@ fn cmp_i32(
     op: Cmp,
 ) -> PyResult<VectorBool> {
     if let Ok(s) = other.extract::<i64>() {
-        return Ok(this.with_slice(|sl| {
-            pack_pred(sl.len(), |i| op.i64(sl[i] as i64, s))
-        }));
+        return Ok(this.with_slice(|sl| pack_i32_scalar(sl, op, s)));
     }
     if let Ok(s) = other.extract::<f64>() {
         return Ok(this.with_slice(|sl| {
@@ -641,15 +635,11 @@ fn cmp_i32(
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
         check_len(this.len_internal(), v.len_internal())?;
-        return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| pack_pred(s1.len(), |i| op.i64(s1[i] as i64, s2[i] as i64)))
-        }));
+        return Ok(this.with_slice(|s1| v.with_slice(|s2| pack_i32_zip(s1, s2, op))));
     }
     if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
         check_len(this.len_internal(), v.len_internal())?;
-        return Ok(this.with_slice(|s1| {
-            v.with_slice(|s2| pack_pred(s1.len(), |i| op.i64(s1[i] as i64, s2[i])))
-        }));
+        return Ok(this.with_slice(|s1| v.with_slice(|s2| pack_i32_zip_i64(s1, s2, op))));
     }
     if let Ok(v) = other.extract::<PyRef<Vector>>() {
         check_len(this.len_internal(), v.len_internal())?;
@@ -674,9 +664,7 @@ fn cmp_i32(
     }
     if let Ok(seq) = other.extract::<Vec<i64>>() {
         check_len(this.len_internal(), seq.len())?;
-        return Ok(this.with_slice(|s1| {
-            pack_pred(s1.len(), |i| op.i64(s1[i] as i64, seq[i]))
-        }));
+        return Ok(this.with_slice(|s1| pack_i32_zip_i64(s1, seq.as_slice(), op)));
     }
     if let Ok(seq) = other.extract::<Vec<f64>>() {
         check_len(this.len_internal(), seq.len())?;
