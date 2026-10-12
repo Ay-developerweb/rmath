@@ -2,7 +2,7 @@ use pyo3::prelude::*;
 use faer::{Accum, Mat, MatMut, MatRef, Par};
 use faer::linalg::solvers::{DenseSolveCore, Solve};
 use rayon::prelude::*;
-use super::core::Array;
+use crate::array::core::Array;
 use crate::vector::Vector;
 
 /// Registers the Linear Algebra module (rmath.linalg).
@@ -121,7 +121,7 @@ impl Array {
     /// 8192 elements cost ~10x NumPy at 100x100 -- dispatch and
     /// allocation dominated the 10k-element work.)
     pub fn norm_frobenius(&self) -> f64 {
-        use super::ops::sum_sq_f64;
+        use crate::array::numeric::ops::sum_sq_f64;
         self.with_slice_f64(|d| sum_sq_f64(d).sqrt())
     }
 
@@ -261,7 +261,7 @@ fn solve_dispatch<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
         let res = py.allow_threads(move || this.solve_internal(&rhs))?;
         return Ok(res.into_pyobject(py)?.into_any().into());
     }
-    if let Ok(t) = b.extract::<PyRef<super::autograd::Tensor>>() {
+    if let Ok(t) = b.extract::<PyRef<crate::array::autograd::Tensor>>() {
         let rhs = t.data();
         let this = a.clone();
         let res = py.allow_threads(move || this.solve_internal(&rhs))?;

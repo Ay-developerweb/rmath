@@ -1,7 +1,8 @@
 use pyo3::prelude::*;
-use super::core::Array;
-use super::ops::resolve_axis;
+use crate::array::core::Array;
+use crate::array::numeric::ops::resolve_axis;
 use crate::vector::Vector;
+use crate::vector::core::bool_vector::Cmp;
 use std::sync::{Arc, Mutex, RwLock};
 use std::cell::Cell;
 
@@ -1287,6 +1288,35 @@ impl Tensor {
         a.cholesky(py)
     }
 
+    // ── Comparison operators → ArrayBool ─────────────────────────────────
+    // Python resolves operator dunders on the *type*, so __getattr__ never
+    // catches them. Named methods (tensor.gt) already delegate via __getattr__;
+    // these wire the operators (tensor > 0.5) to the same ArrayBool kernels.
+
+    fn __gt__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.compare(rhs, Cmp::Gt)
+    }
+
+    fn __lt__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.compare(rhs, Cmp::Lt)
+    }
+
+    fn __ge__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.compare(rhs, Cmp::Ge)
+    }
+
+    fn __le__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.compare(rhs, Cmp::Le)
+    }
+
+    fn __eq__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.compare(rhs, Cmp::Eq)
+    }
+
+    fn __ne__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.compare(rhs, Cmp::Ne)
+    }
+
     /// Dynamic fallback to underlying Array for utilities, layout info, and interop methods
     pub fn __getattr__<'py>(&self, py: Python<'py>, name: &str) -> PyResult<PyObject> {
         let arr = self.data();
@@ -1297,6 +1327,21 @@ impl Tensor {
 
 
 impl Tensor {
+    /// Compare against a scalar / Array / Tensor / Vector, returning an
+    /// ArrayBool via the same kernels Array uses. Tensor-vs-Tensor unwraps
+    /// both underlying Arrays.
+    fn compare(&self, rhs: &Bound<'_, PyAny>, op: Cmp) -> PyResult<PyObject> {
+        let py = rhs.py();
+        let arr = self.data_ptr.read().unwrap().clone();
+        if let Ok(t) = rhs.extract::<PyRef<Tensor>>() {
+            let other = t.data_ptr.read().unwrap().clone();
+            let mask = arr.cmp_array_bool(&other, op)?;
+            return Ok(mask.into_pyobject(py)?.into_any().into());
+        }
+        let mask = arr.cmp_any_bool(rhs, op)?;
+        Ok(mask.into_pyobject(py)?.into_any().into())
+    }
+
     fn extract_tensor(other: &Bound<'_, PyAny>) -> PyResult<Tensor> {
         if let Ok(t) = other.extract::<PyRef<Tensor>>() {
             Ok(t.clone())

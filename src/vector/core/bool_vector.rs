@@ -72,6 +72,11 @@ impl VectorBool {
         &self.words
     }
 
+    /// Consume the vector and return its bit words (no copy).
+    pub fn into_words(self) -> Vec<u64> {
+        self.words
+    }
+
     #[inline]
     pub fn get_bit(&self, i: usize) -> bool {
         (self.words[i >> 6] >> (i & 63)) & 1 == 1
@@ -482,7 +487,7 @@ pub(crate) fn pack_f64_scalar(src: &[f64], op: Cmp, s: f64) -> VectorBool {
     })
 }
 
-fn pack_f64_scalar_range(src: &[f64], op: Cmp, s: f64, st: usize, en: usize) -> Vec<u64> {
+pub(crate) fn pack_f64_scalar_range(src: &[f64], op: Cmp, s: f64, st: usize, en: usize) -> Vec<u64> {
     let mut words = vec![0u64; (en - st).div_ceil(64)];
     #[cfg(target_arch = "x86_64")]
     {
@@ -542,7 +547,7 @@ pub(crate) fn pack_f64_zip(a: &[f64], b: &[f64], op: Cmp) -> VectorBool {
     pack_parallel(a.len(), |st, en| pack_f64_zip_range(a, b, op, st, en))
 }
 
-fn pack_f64_zip_range(a: &[f64], b: &[f64], op: Cmp, st: usize, en: usize) -> Vec<u64> {
+pub(crate) fn pack_f64_zip_range(a: &[f64], b: &[f64], op: Cmp, st: usize, en: usize) -> Vec<u64> {
     let mut words = vec![0u64; (en - st).div_ceil(64)];
     #[cfg(target_arch = "x86_64")]
     {
@@ -605,7 +610,7 @@ pub(crate) fn pack_f32_scalar(src: &[f32], op: Cmp, s: f64) -> VectorBool {
     })
 }
 
-fn pack_f32_scalar_range(src: &[f32], op: Cmp, s: f64, st: usize, en: usize) -> Vec<u64> {
+pub(crate) fn pack_f32_scalar_range(src: &[f32], op: Cmp, s: f64, st: usize, en: usize) -> Vec<u64> {
     let mut words = vec![0u64; (en - st).div_ceil(64)];
     #[cfg(target_arch = "x86_64")]
     {
@@ -668,7 +673,7 @@ pub(crate) fn pack_f32_zip(a: &[f32], b: &[f32], op: Cmp) -> VectorBool {
     pack_parallel(a.len(), |st, en| pack_f32_zip_range(a, b, op, st, en))
 }
 
-fn pack_f32_zip_range(a: &[f32], b: &[f32], op: Cmp, st: usize, en: usize) -> Vec<u64> {
+pub(crate) fn pack_f32_zip_range(a: &[f32], b: &[f32], op: Cmp, st: usize, en: usize) -> Vec<u64> {
     let mut words = vec![0u64; (en - st).div_ceil(64)];
     #[cfg(target_arch = "x86_64")]
     {

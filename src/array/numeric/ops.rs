@@ -1,8 +1,11 @@
-use super::core::{Array, PAR_THRESHOLD};
+use crate::array::core::{Array, PAR_THRESHOLD};
+use crate::array::core::array_bool::ArrayBool;
 use crate::vector::kernels::{
     map_kernel, map_kernel_f32, zip_kernel, zip_kernel_f32,
 };
 use crate::vector::core::VectorInt;
+use crate::vector::core::bool_vector::Cmp;
+use crate::vector::predicates::{select_bits_f32_scalar, select_bits_f64_scalar};
 use crate::vector::{Vector, Vector32};
 use pyo3::prelude::*;
 use rayon::prelude::*;
@@ -20,7 +23,7 @@ fn check_tensor_not_implemented<'py>(
 }
 
 /// Resolve negative axis to positive. Returns None if axis is None.
-pub(super) fn resolve_axis(axis: Option<isize>, ndim: usize) -> PyResult<Option<usize>> {
+pub(crate) fn resolve_axis(axis: Option<isize>, ndim: usize) -> PyResult<Option<usize>> {
     match axis {
         None => Ok(None),
         Some(a) => {
@@ -179,8 +182,8 @@ fn compute_sum_axis0(contig: &Array, r: usize, c: usize) -> Vec<f64> {
 #[pymethods]
 impl Array {
     /// Start a lazy operation pipeline for loop fusion
-    pub fn lazy(&self) -> super::lazy::LazyArray {
-        super::lazy::LazyArray::new_from_array(self.clone())
+    pub fn lazy(&self) -> crate::array::lazy::LazyArray {
+        crate::array::lazy::LazyArray::new_from_array(self.clone())
     }
 
     // â”€â”€ Arithmetic operators â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -447,43 +450,37 @@ impl Array {
     pub fn __gt__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
         if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
-        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a > b, ">")? { return Ok(r); }
-        self.cmp_scalar_py(rhs, |a, b| a > b, ">")
+        Ok(self.cmp_any_bool(rhs, Cmp::Gt)?.into_pyobject(py)?.into_any().into())
     }
 
     pub fn __lt__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
         if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
-        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a < b, "<")? { return Ok(r); }
-        self.cmp_scalar_py(rhs, |a, b| a < b, "<")
+        Ok(self.cmp_any_bool(rhs, Cmp::Lt)?.into_pyobject(py)?.into_any().into())
     }
 
     pub fn __ge__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
         if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
-        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a >= b, ">=")? { return Ok(r); }
-        self.cmp_scalar_py(rhs, |a, b| a >= b, ">=")
+        Ok(self.cmp_any_bool(rhs, Cmp::Ge)?.into_pyobject(py)?.into_any().into())
     }
 
     pub fn __le__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
         if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
-        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a <= b, "<=")? { return Ok(r); }
-        self.cmp_scalar_py(rhs, |a, b| a <= b, "<=")
+        Ok(self.cmp_any_bool(rhs, Cmp::Le)?.into_pyobject(py)?.into_any().into())
     }
 
     pub fn __eq__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
         if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
-        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a == b, "==")? { return Ok(r); }
-        self.cmp_scalar_py(rhs, |a, b| a == b, "==")
+        Ok(self.cmp_any_bool(rhs, Cmp::Eq)?.into_pyobject(py)?.into_any().into())
     }
 
     pub fn __ne__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
         let py = rhs.py();
         if let Some(ni) = check_tensor_not_implemented(py, rhs)? { return Ok(ni.into_any().into()); }
-        if let Some(r) = self.cmp_vec_py(rhs, |a, b| a != b, "!=")? { return Ok(r); }
-        self.cmp_scalar_py(rhs, |a, b| a != b, "!=")
+        Ok(self.cmp_any_bool(rhs, Cmp::Ne)?.into_pyobject(py)?.into_any().into())
     }
 
     // â”€â”€ Bitwise-like mask ops for boolean chaining â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -651,7 +648,7 @@ impl Array {
             let res = py.allow_threads(move || this.matmul_array(&other_arr))?;
             return Ok(res.into_pyobject(py)?.into_any().into());
         }
-        if let Ok(tensor) = rhs.extract::<PyRef<super::autograd::Tensor>>() {
+        if let Ok(tensor) = rhs.extract::<PyRef<crate::array::autograd::Tensor>>() {
             let other_arr = tensor.data();
             let this = self.clone();
             let res = py.allow_threads(move || this.matmul_array(&other_arr))?;
@@ -2044,56 +2041,63 @@ impl Array {
 
     // â”€â”€ Comparison / mask ops â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     // Use with_slice_f64 to borrow the data in-place rather than copying via to_vec_f64.
-    pub fn gt(&self, val: f64) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|&x| x > val).collect())
+    // Scalar comparisons return ArrayBool (bit-packed), same as the dunders.
+    // These delegate to the proven AVX2 pack kernels — no Vec<bool>, no list.
+    pub fn gt(&self, val: f64) -> ArrayBool {
+        self.cmp_scalar_bool(val, Cmp::Gt)
     }
-    pub fn lt(&self, val: f64) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|&x| x < val).collect())
+    pub fn lt(&self, val: f64) -> ArrayBool {
+        self.cmp_scalar_bool(val, Cmp::Lt)
     }
-    pub fn ge(&self, val: f64) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|&x| x >= val).collect())
+    pub fn ge(&self, val: f64) -> ArrayBool {
+        self.cmp_scalar_bool(val, Cmp::Ge)
     }
-    pub fn le(&self, val: f64) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|&x| x <= val).collect())
+    pub fn le(&self, val: f64) -> ArrayBool {
+        self.cmp_scalar_bool(val, Cmp::Le)
     }
-    pub fn eq_scalar(&self, val: f64) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|&x| x == val).collect())
+    pub fn eq_scalar(&self, val: f64) -> ArrayBool {
+        self.cmp_scalar_bool(val, Cmp::Eq)
     }
-    pub fn ne_scalar(&self, val: f64) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|&x| x != val).collect())
+    pub fn ne_scalar(&self, val: f64) -> ArrayBool {
+        self.cmp_scalar_bool(val, Cmp::Ne)
     }
-    pub fn isnan(&self) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|x| x.is_nan()).collect())
+    pub fn isnan(&self) -> ArrayBool {
+        self.isnan_bool()
     }
-    pub fn isfinite(&self) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|x| x.is_finite()).collect())
+    pub fn isfinite(&self) -> ArrayBool {
+        self.isfinite_bool()
     }
-    pub fn isinf(&self) -> Vec<bool> {
-        self.with_slice_f64(|d| d.iter().map(|x| x.is_infinite()).collect())
+    pub fn isinf(&self) -> ArrayBool {
+        self.isinf_bool()
     }
 
-    pub fn where_scalar(&self, mask: Vec<bool>, other: f64) -> PyResult<Self> {
+    /// `where(mask, self, other)` with a bit-packed `ArrayBool` mask. Delegates
+    /// to `where_bool` — the scalar-broadcast AVX2 blend. No `Vec<bool>`, no
+    /// `to_vec_*` copy of the source.
+    pub fn where_scalar(&self, mask: &ArrayBool, other: f64) -> PyResult<Self> {
+        self.where_bool(mask, other)
+    }
+
+    /// Bit-packed where: keep elements where `mask` (ArrayBool) is set, else `other`.
+    /// Borrows the contiguous source (cheap Arc clone if already contiguous) and
+    /// delegates to a scalar-broadcast AVX2 blend — the false-side is a
+    /// broadcast scalar, never a materialized n-element buffer. The blend reads
+    /// the packed words directly (branch-free): no `trailing_zeros` scatter, no
+    /// `Vec<bool>`, no per-element branch mispredicts at ~50% density.
+    pub fn where_bool(&self, mask: &ArrayBool, other: f64) -> PyResult<Self> {
         if mask.len() != self.len() {
             return Err(pyo3::exceptions::PyValueError::new_err("Mask len mismatch"));
         }
+        let n = self.len();
+        let contig = self.to_contiguous();
         if self.is_f32() {
-            let contig = self.to_contiguous();
-            let data: Vec<f32> = contig
-                .to_vec_f32()
-                .iter()
-                .zip(mask.iter())
-                .map(|(&x, &m)| if m { x } else { other as f32 })
-                .collect();
-            Ok(Self::from_flat_f32(data, self.shape.clone()))
+            let src = contig.data_f32();
+            let out = select_bits_f32_scalar(src, other as f32, &mask.words, n);
+            Ok(Self::from_flat_f32(out, self.shape.clone()))
         } else {
-            let contig = self.to_contiguous();
-            let data: Vec<f64> = contig
-                .to_vec_f64()
-                .iter()
-                .zip(mask.iter())
-                .map(|(&x, &m)| if m { x } else { other })
-                .collect();
-            Ok(self.same_dtype(Self::from_flat(data, self.shape.clone())))
+            let src = contig.data();
+            let out = select_bits_f64_scalar(src, other, &mask.words, n);
+            Ok(self.same_dtype(Self::from_flat(out, self.shape.clone())))
         }
     }
 
@@ -3549,44 +3553,6 @@ impl Array {
         self.broadcast_op(other, |a, b| if f(a, b) { 1.0 } else { 0.0 }, _op)
     }
 
-    /// Scalar comparison helper: rhs is a scalar.
-    pub(crate) fn cmp_scalar_py<'py>(&self, rhs: &Bound<'py, PyAny>, f: fn(f64, f64) -> bool, op: &str) -> PyResult<PyObject> {
-        let py = rhs.py();
-        if let Ok(s) = rhs.extract::<f64>() {
-            let data: Vec<f64> = self.with_slice_f64(|d| d.iter().map(|&x| if f(x, s) { 1.0 } else { 0.0 }).collect());
-            return Ok(Array::from_flat(data, self.shape.clone()).into_pyobject(py)?.into_any().into());
-        }
-        if let Ok(s) = rhs.extract::<i64>() {
-            let sf = s as f64;
-            let data: Vec<f64> = self.with_slice_f64(|d| d.iter().map(|&x| if f(x, sf) { 1.0 } else { 0.0 }).collect());
-            return Ok(Array::from_flat(data, self.shape.clone()).into_pyobject(py)?.into_any().into());
-        }
-        Err(pyo3::exceptions::PyTypeError::new_err(format!("Invalid type for {}", op)))
-    }
-
-    /// Vector/Array comparison helper: rhs is Array, Vector, Vector32, or VectorInt.
-    pub(crate) fn cmp_vec_py<'py>(&self, rhs: &Bound<'py, PyAny>, f: fn(f64, f64) -> bool, op: &str) -> PyResult<Option<PyObject>> {
-        let py = rhs.py();
-        if let Ok(other) = rhs.extract::<PyRef<Array>>() {
-            return Ok(Some(self.broadcast_cmp(&other, f, op)?.into_pyobject(py)?.into_any().into()));
-        }
-        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
-            let v_arr = Array::from_flat(v.copy_to_vec(), vec![v.len_internal()]);
-            return Ok(Some(self.broadcast_cmp(&v_arr, f, op)?.into_pyobject(py)?.into_any().into()));
-        }
-        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
-            let v_f64 = v32.to_f64();
-            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![v_f64.len_internal()]);
-            return Ok(Some(self.broadcast_cmp(&v_arr, f, op)?.into_pyobject(py)?.into_any().into()));
-        }
-        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
-            let v_f64 = vi.to_f64();
-            let v_arr = Array::from_flat(v_f64.copy_to_vec(), vec![v_f64.len_internal()]);
-            return Ok(Some(self.broadcast_cmp(&v_arr, f, op)?.into_pyobject(py)?.into_any().into()));
-        }
-        Ok(None)
-    }
-
     fn broadcast_vector(
         &self,
         v: &Vector,
@@ -3623,23 +3589,23 @@ impl Array {
             self.make_owned();
             let n = self.len();
             match &mut self.storage {
-                super::core::ArrayStorage::Inline(d, _) => {
+                crate::array::core::ArrayStorage::Inline(d, _) => {
                     for i in 0..n {
                         d[i] = f(d[i], s);
                     }
                 }
-                super::core::ArrayStorage::Heap(arc) => {
+                crate::array::core::ArrayStorage::Heap(arc) => {
                     let v = std::sync::Arc::get_mut(arc).unwrap();
                     for x in v.iter_mut() {
                         *x = f(*x, s);
                     }
                 }
-                super::core::ArrayStorage::InlineF32(d, _) => {
+                crate::array::core::ArrayStorage::InlineF32(d, _) => {
                     for i in 0..n {
                         d[i] = f(d[i] as f64, s) as f32;
                     }
                 }
-                super::core::ArrayStorage::HeapF32(arc) => {
+                crate::array::core::ArrayStorage::HeapF32(arc) => {
                     let v = std::sync::Arc::get_mut(arc).unwrap();
                     for x in v.iter_mut() {
                         *x = f(*x as f64, s) as f32;
@@ -3655,14 +3621,14 @@ impl Array {
             self.make_owned();
             let (r, c) = (self.nrows(), self.ncols());
             v.with_slice(|vs| match &mut self.storage {
-                super::core::ArrayStorage::Inline(d, _) => {
+                crate::array::core::ArrayStorage::Inline(d, _) => {
                     for i in 0..r {
                         for j in 0..c {
                             d[i * c + j] = f(d[i * c + j], vs[j]);
                         }
                     }
                 }
-                super::core::ArrayStorage::Heap(arc) => {
+                crate::array::core::ArrayStorage::Heap(arc) => {
                     let data = std::sync::Arc::get_mut(arc).unwrap();
                     for i in 0..r {
                         for j in 0..c {
@@ -3670,14 +3636,14 @@ impl Array {
                         }
                     }
                 }
-                super::core::ArrayStorage::InlineF32(d, _) => {
+                crate::array::core::ArrayStorage::InlineF32(d, _) => {
                     for i in 0..r {
                         for j in 0..c {
                             d[i * c + j] = f(d[i * c + j] as f64, vs[j]) as f32;
                         }
                     }
                 }
-                super::core::ArrayStorage::HeapF32(arc) => {
+                crate::array::core::ArrayStorage::HeapF32(arc) => {
                     let data = std::sync::Arc::get_mut(arc).unwrap();
                     for i in 0..r {
                         for j in 0..c {
@@ -3695,14 +3661,14 @@ impl Array {
             self.make_owned();
             let (r, c) = (self.nrows(), self.ncols());
             v32.with_slice(|vs| match &mut self.storage {
-                super::core::ArrayStorage::InlineF32(d, _) => {
+                crate::array::core::ArrayStorage::InlineF32(d, _) => {
                     for i in 0..r {
                         for j in 0..c {
                             d[i * c + j] = f(d[i * c + j] as f64, vs[j] as f64) as f32;
                         }
                     }
                 }
-                super::core::ArrayStorage::HeapF32(arc) => {
+                crate::array::core::ArrayStorage::HeapF32(arc) => {
                     let data = std::sync::Arc::get_mut(arc).unwrap();
                     for i in 0..r {
                         for j in 0..c {
@@ -3710,14 +3676,14 @@ impl Array {
                         }
                     }
                 }
-                super::core::ArrayStorage::Inline(d, _) => {
+                crate::array::core::ArrayStorage::Inline(d, _) => {
                     for i in 0..r {
                         for j in 0..c {
                             d[i * c + j] = f(d[i * c + j], vs[j] as f64);
                         }
                     }
                 }
-                super::core::ArrayStorage::Heap(arc) => {
+                crate::array::core::ArrayStorage::Heap(arc) => {
                     let data = std::sync::Arc::get_mut(arc).unwrap();
                     for i in 0..r {
                         for j in 0..c {
@@ -4856,7 +4822,7 @@ fn argmax_col_f32(d: &[f32], c: usize, j: usize, r: usize) -> usize {
 /// below 65536 elements, rayon chunked reduction above. Shared by
 /// `Array::norm` and `Array::norm_frobenius` (both are
 /// sqrt(sum of squares); Frobenius == L2 of the flattened array).
-pub(super) fn sum_sq_f64(data: &[f64]) -> f64 {
+pub(crate) fn sum_sq_f64(data: &[f64]) -> f64 {
     let n = data.len();
     if n == 0 { return 0.0; }
     if n >= 65536 {

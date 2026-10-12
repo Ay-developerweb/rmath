@@ -1,0 +1,889 @@
+//! ArrayBool — bit-packed boolean N-dim array (1 bit per element).
+//!
+//! Storage is a flat `Vec<u64>` word array over the row-major element order:
+//! N bools cost N/8 bytes (8× less than an f64 mask array) and every logical
+//! op runs O(N/64) word-parallel. Array comparison dunders return this type
+//! instead of an f64 0.0/1.0 array.
+
+use numpy::{PyArray1, PyArrayMethods, PyReadonlyArrayDyn, PyUntypedArrayMethods};
+use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyList, PySlice};
+
+use crate::array::core::array::Array;
+use crate::vector::core::bool_vector::{
+    pack_f32_scalar, pack_f32_zip, pack_f64_scalar, pack_f64_zip, Cmp,
+};
+use crate::vector::{Vector, Vector32, VectorInt};
+
+#[pyclass(module = "rmath.array", subclass)]
+#[derive(Clone, Debug)]
+pub struct ArrayBool {
+    pub words: Vec<u64>,
+    pub shape: Vec<usize>,
+}
+
+// ── core word-level operations (pure Rust) ──────────────────────────────────
+
+impl ArrayBool {
+    #[inline]
+    pub fn tail_mask(len: usize) -> u64 {
+        let r = len & 63;
+        if r == 0 {
+            u64::MAX
+        } else {
+            (1u64 << r) - 1
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.shape.iter().product()
+    }
+
+    pub fn from_words(words: Vec<u64>, shape: Vec<usize>) -> Self {
+        Self { words, shape }
+    }
+
+    pub fn from_bools(bits: &[bool], shape: Vec<usize>) -> Self {
+        let n = bits.len();
+        let mut words = vec![0u64; n.div_ceil(64)];
+        for (i, &b) in bits.iter().enumerate() {
+            if b {
+                words[i >> 6] |= 1u64 << (i & 63);
+            }
+        }
+        Self { words, shape }
+    }
+
+    /// Pack a numeric array's nonzero elements into bits in a single pass,
+    /// reading the native f64/f32 slice directly (no Vec<bool> intermediate,
+    /// no f32→f64 upcast). Used by the broadcast comparison fallback.
+    pub(crate) fn from_nonzero_array(arr: &Array) -> Self {
+        let shape = arr.shape.clone();
+        let n = arr.len();
+        let mut words = vec![0u64; n.div_ceil(64)];
+        if arr.is_f32() && arr.is_contiguous() {
+            for (i, &x) in arr.data_f32().iter().enumerate() {
+                if x != 0.0 {
+                    words[i >> 6] |= 1u64 << (i & 63);
+                }
+            }
+        } else if arr.is_contiguous() {
+            for (i, &x) in arr.data().iter().enumerate() {
+                if x != 0.0 {
+                    words[i >> 6] |= 1u64 << (i & 63);
+                }
+            }
+        } else {
+            // Non-contiguous view: borrow via the flat f64 accessor (single
+            // gather pass, still no Vec<bool> intermediate).
+            let flat = arr.flat_f64();
+            for (i, &x) in flat.iter().enumerate() {
+                if x != 0.0 {
+                    words[i >> 6] |= 1u64 << (i & 63);
+                }
+            }
+        }
+        Self { words, shape }
+    }
+
+    /// Build an ArrayBool of the same shape by selecting elements of a numeric
+    /// array where the corresponding mask bit is set (compaction to 1D).
+    pub(crate) fn compact_array_by_mask(arr: &Array, mask: &Self) -> Array {
+        debug_assert_eq!(arr.len(), mask.len());
+        let cnt = mask.count_ones();
+        let mut out: Vec<f64> = Vec::with_capacity(cnt);
+        if arr.is_f32() && arr.is_contiguous() {
+            let src = arr.data_f32();
+            for (wi, &w) in mask.words.iter().enumerate() {
+                if w == 0 {
+                    continue;
+                }
+                let base = wi << 6;
+                let mut m = w;
+                while m != 0 {
+                    let b = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    out.push(src[base + b] as f64);
+                }
+            }
+        } else {
+            arr.with_slice_f64(|src| {
+                for (wi, &w) in mask.words.iter().enumerate() {
+                    if w == 0 {
+                        continue;
+                    }
+                    let base = wi << 6;
+                    let mut m = w;
+                    while m != 0 {
+                        let b = m.trailing_zeros() as usize;
+                        m &= m - 1;
+                        out.push(src[base + b]);
+                    }
+                }
+            });
+        }
+        Array::from_flat(out, vec![cnt])
+    }
+
+    pub fn zeros(shape: Vec<usize>) -> Self {
+        let n: usize = shape.iter().product();
+        Self {
+            words: vec![0u64; n.div_ceil(64)],
+            shape,
+        }
+    }
+
+    pub fn full(shape: Vec<usize>, v: bool) -> Self {
+        let n: usize = shape.iter().product();
+        let w = if v { u64::MAX } else { 0u64 };
+        let mut words = vec![w; n.div_ceil(64)];
+        if let Some(l) = words.last_mut() {
+            *l &= Self::tail_mask(n);
+        }
+        Self { words, shape }
+    }
+
+    #[inline]
+    pub fn get_bit(&self, i: usize) -> bool {
+        (self.words[i >> 6] >> (i & 63)) & 1 == 1
+    }
+
+    #[inline]
+    pub fn set_bit(&mut self, i: usize, v: bool) {
+        let w = &mut self.words[i >> 6];
+        let m = 1u64 << (i & 63);
+        if v {
+            *w |= m;
+        } else {
+            *w &= !m;
+        }
+    }
+
+    pub fn count_ones(&self) -> usize {
+        self.words.iter().map(|w| w.count_ones() as usize).sum()
+    }
+
+    pub fn any_words(&self) -> bool {
+        self.words.iter().any(|&w| w != 0)
+    }
+
+    pub fn all_bits(&self) -> bool {
+        let nwords = self.words.len();
+        let len = self.len();
+        for (i, &w) in self.words.iter().enumerate() {
+            let m = if i == nwords - 1 {
+                Self::tail_mask(len)
+            } else {
+                u64::MAX
+            };
+            if w & m != m {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn not_owned(&self) -> Self {
+        let mut words: Vec<u64> = self.words.iter().map(|w| !w).collect();
+        if let Some(l) = words.last_mut() {
+            *l &= Self::tail_mask(self.len());
+        }
+        Self {
+            words,
+            shape: self.shape.clone(),
+        }
+    }
+
+    pub fn and_owned(&self, o: &Self) -> Self {
+        Self {
+            words: self.words.iter().zip(&o.words).map(|(a, b)| a & b).collect(),
+            shape: self.shape.clone(),
+        }
+    }
+
+    pub fn or_owned(&self, o: &Self) -> Self {
+        Self {
+            words: self.words.iter().zip(&o.words).map(|(a, b)| a | b).collect(),
+            shape: self.shape.clone(),
+        }
+    }
+
+    pub fn xor_owned(&self, o: &Self) -> Self {
+        Self {
+            words: self.words.iter().zip(&o.words).map(|(a, b)| a ^ b).collect(),
+            shape: self.shape.clone(),
+        }
+    }
+
+    /// Compact: keep bits of `self` where `mask` is set (same length).
+    /// Word-driven count-then-fill: no per-element unpack, no Vec<bool>.
+    pub(crate) fn compact_by_mask(&self, mask: &Self) -> Self {
+        debug_assert_eq!(self.len(), mask.len());
+        let cnt: usize = mask.words.iter().map(|w| w.count_ones() as usize).sum();
+        let mut out_words = vec![0u64; cnt.div_ceil(64)];
+        let mut pos = 0usize;
+        for (wi, &mw) in mask.words.iter().enumerate() {
+            if mw == 0 {
+                continue;
+            }
+            let sw = self.words.get(wi).copied().unwrap_or(0);
+            let mut m = mw;
+            while m != 0 {
+                let b = m.trailing_zeros() as u32;
+                m &= m - 1;
+                if (sw >> b) & 1 == 1 {
+                    out_words[pos >> 6] |= 1u64 << (pos & 63);
+                }
+                pos += 1;
+            }
+        }
+        Self {
+            words: out_words,
+            shape: vec![pos],
+        }
+    }
+
+    pub fn to_bool_vec(&self) -> Vec<bool> {
+        let n = self.len();
+        let mut out = Vec::with_capacity(n);
+        for (i, &w) in self.words.iter().enumerate() {
+            for b in 0..64usize {
+                let p = i * 64 + b;
+                if p >= n {
+                    break;
+                }
+                out.push((w >> b) & 1 == 1);
+            }
+        }
+        out
+    }
+}
+
+// ── Array comparison entry points (bit-packed output) ──────────────────────
+
+impl Array {
+    /// Scalar comparison → ArrayBool. Delegates to VectorBool's proven AVX2
+    /// pack kernels (their 250k parallel crossover is empirically correct on
+    /// this class of CPU; a lower threshold regresses mid-size by ~19x).
+    pub(crate) fn cmp_scalar_bool(&self, s: f64, op: Cmp) -> ArrayBool {
+        let shape = self.shape.clone();
+        if self.is_f32() && self.is_contiguous() {
+            let vb = pack_f32_scalar(self.data_f32(), op, s);
+            ArrayBool::from_words(vb.into_words(), shape)
+        } else {
+            let vb = self.with_slice_f64(|d| pack_f64_scalar(d, op, s));
+            ArrayBool::from_words(vb.into_words(), shape)
+        }
+    }
+
+    /// Array vs Array comparison → ArrayBool. Identical-shape contiguous
+    /// same-dtype uses the VectorBool AVX2 zip kernel; otherwise broadcasts.
+    pub(crate) fn cmp_array_bool(&self, other: &Array, op: Cmp) -> PyResult<ArrayBool> {
+        let res_shape = Array::broadcast_shapes(&self.shape, &other.shape)?;
+
+        // Fast path: identical shapes, both contiguous, both same dtype class.
+        if self.shape == other.shape {
+            if self.is_f32() && other.is_f32() && self.is_contiguous() && other.is_contiguous() {
+                let vb = pack_f32_zip(self.data_f32(), other.data_f32(), op);
+                return Ok(ArrayBool::from_words(vb.into_words(), res_shape));
+            }
+            if !self.is_f32() && !other.is_f32() && self.is_contiguous() && other.is_contiguous() {
+                let vb = pack_f64_zip(self.data(), other.data(), op);
+                return Ok(ArrayBool::from_words(vb.into_words(), res_shape));
+            }
+        }
+
+        // General path: reuse the tested broadcast machinery to get a numeric
+        // 0.0/1.0 array at the broadcast shape, then pack nonzero→bits in a
+        // single pass (correctness first — identical semantics to the
+        // historical f64 comparison, but no Vec<bool> intermediate).
+        let f: fn(f64, f64) -> bool = match op {
+            Cmp::Eq => |a, b| a == b,
+            Cmp::Ne => |a, b| a != b,
+            Cmp::Lt => |a, b| a < b,
+            Cmp::Le => |a, b| a <= b,
+            Cmp::Gt => |a, b| a > b,
+            Cmp::Ge => |a, b| a >= b,
+        };
+        let f64_arr = self.broadcast_cmp(other, f, "")?;
+        Ok(ArrayBool::from_nonzero_array(&f64_arr))
+    }
+
+    /// Dispatch a comparison against any supported rhs to an ArrayBool.
+    pub(crate) fn cmp_any_bool(&self, rhs: &Bound<'_, PyAny>, op: Cmp) -> PyResult<ArrayBool> {
+        if let Ok(s) = rhs.extract::<f64>() {
+            return Ok(self.cmp_scalar_bool(s, op));
+        }
+        if let Ok(s) = rhs.extract::<i64>() {
+            return Ok(self.cmp_scalar_bool(s as f64, op));
+        }
+        if let Ok(other) = rhs.extract::<PyRef<Array>>() {
+            return self.cmp_array_bool(&other, op);
+        }
+        if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            let arr = Array::from_flat(v.copy_to_vec(), vec![v.len_internal()]);
+            return self.cmp_array_bool(&arr, op);
+        }
+        if let Ok(v32) = rhs.extract::<PyRef<Vector32>>() {
+            let vf = v32.to_f64();
+            let arr = Array::from_flat(vf.copy_to_vec(), vec![vf.len_internal()]);
+            return self.cmp_array_bool(&arr, op);
+        }
+        if let Ok(vi) = rhs.extract::<PyRef<VectorInt>>() {
+            let vf = vi.to_f64();
+            let arr = Array::from_flat(vf.copy_to_vec(), vec![vf.len_internal()]);
+            return self.cmp_array_bool(&arr, op);
+        }
+        Err(PyTypeError::new_err("Invalid type for comparison"))
+    }
+
+    /// Pack a per-element f64 predicate into an ArrayBool, word-parallel
+    /// (one u64 accumulator per 64 elements). No `Vec<bool>`, no Python list —
+    /// the predicate writes straight into bit words like the compare kernels.
+    pub(crate) fn pack_pred_bool(&self, pred: impl Fn(f64) -> bool + Sync) -> ArrayBool {
+        let shape = self.shape.clone();
+        let n = self.len();
+        let mut words = vec![0u64; n.div_ceil(64)];
+        if self.is_f32() && self.is_contiguous() {
+            let src = self.data_f32();
+            for (wi, w) in words.iter_mut().enumerate() {
+                let base = wi << 6;
+                let end = (base + 64).min(n);
+                let mut acc = 0u64;
+                for (k, p) in (base..end).enumerate() {
+                    acc |= (pred(src[p] as f64) as u64) << k;
+                }
+                *w = acc;
+            }
+        } else {
+            self.with_slice_f64(|src| {
+                for (wi, w) in words.iter_mut().enumerate() {
+                    let base = wi << 6;
+                    let end = (base + 64).min(n);
+                    let mut acc = 0u64;
+                    for (k, p) in (base..end).enumerate() {
+                        acc |= (pred(src[p]) as u64) << k;
+                    }
+                    *w = acc;
+                }
+            });
+        }
+        ArrayBool::from_words(words, shape)
+    }
+
+    pub(crate) fn isnan_bool(&self) -> ArrayBool {
+        self.pack_pred_bool(|x| x.is_nan())
+    }
+
+    pub(crate) fn isfinite_bool(&self) -> ArrayBool {
+        self.pack_pred_bool(|x| x.is_finite())
+    }
+
+    pub(crate) fn isinf_bool(&self) -> ArrayBool {
+        self.pack_pred_bool(|x| x.is_infinite())
+    }
+}
+
+// ── Python surface ─────────────────────────────────────────────────────────
+
+#[pymethods]
+impl ArrayBool {
+    #[new]
+    #[pyo3(signature = (data=None))]
+    pub fn py_new(data: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        match data {
+            None => Ok(Self::zeros(vec![0])),
+            Some(d) => {
+                if let Ok(v) = d.extract::<PyRef<ArrayBool>>() {
+                    return Ok(v.clone());
+                }
+                if let Ok(npb) = d.extract::<PyReadonlyArrayDyn<bool>>() {
+                    let shape: Vec<usize> = npb.shape().to_vec();
+                    let bits: Vec<bool> = npb.as_array().iter().copied().collect();
+                    return Ok(Self::from_bools(&bits, shape));
+                }
+                if let Ok(bits) = d.extract::<Vec<bool>>() {
+                    return Ok(Self::from_bools(&bits, vec![bits.len()]));
+                }
+                Err(PyTypeError::new_err(
+                    "ArrayBool() expects a bool sequence or numpy boolean array",
+                ))
+            }
+        }
+    }
+
+    #[getter]
+    pub fn shape(&self) -> Vec<usize> {
+        self.shape.clone()
+    }
+
+    #[getter]
+    pub fn dtype(&self) -> &'static str {
+        "bool"
+    }
+
+    #[getter]
+    pub fn ndim(&self) -> usize {
+        self.shape.len()
+    }
+
+    #[getter]
+    pub fn size(&self) -> usize {
+        self.len()
+    }
+
+    pub fn __len__(&self) -> usize {
+        self.len()
+    }
+
+    pub fn __iter__(slf: PyRef<'_, Self>) -> ArrayBoolIter {
+        ArrayBoolIter {
+            bits: slf.to_bool_vec(),
+            index: 0,
+        }
+    }
+
+    pub fn __contains__(&self, val: bool) -> bool {
+        if val {
+            self.any_words()
+        } else {
+            !self.all_bits()
+        }
+    }
+
+    /// int → bool; slice → ArrayBool; ArrayBool / bool-list / bool-np mask
+    /// (equal len) → compacted ArrayBool.
+    pub fn __getitem__(&self, index: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        Python::with_gil(|py| {
+            if let Ok(i) = index.extract::<isize>() {
+                let len = self.len() as isize;
+                let idx = if i < 0 { i + len } else { i };
+                if idx < 0 || idx >= len {
+                    return Err(PyIndexError::new_err("index out of range"));
+                }
+                return Ok(PyBool::new(py, self.get_bit(idx as usize))
+                    .to_owned()
+                    .into_any()
+                    .unbind());
+            }
+            if let Ok(sl) = index.downcast::<PySlice>() {
+                let idx = sl.indices(self.len() as isize)?;
+                let (mut i, stop, step) = (idx.start, idx.stop, idx.step);
+                let mut bits = Vec::new();
+                if step > 0 {
+                    while i < stop {
+                        bits.push(self.get_bit(i as usize));
+                        i += step;
+                    }
+                } else {
+                    while i > stop {
+                        if i >= 0 {
+                            bits.push(self.get_bit(i as usize));
+                        }
+                        i += step;
+                    }
+                }
+                return Ok(ArrayBool::from_bools(&bits, vec![bits.len()])
+                    .into_pyobject(py)?
+                    .into_any()
+                    .unbind());
+            }
+            if let Ok(m) = index.extract::<PyRef<ArrayBool>>() {
+                if m.len() != self.len() {
+                    return Err(PyValueError::new_err("length mismatch"));
+                }
+                return Ok(self
+                    .compact_by_mask(&m)
+                    .into_pyobject(py)?
+                    .into_any()
+                    .unbind());
+            }
+            if let Ok(npb) = index.extract::<PyReadonlyArrayDyn<bool>>() {
+                if let Ok(slice) = npb.as_slice() {
+                    if slice.len() != self.len() {
+                        return Err(PyValueError::new_err("length mismatch"));
+                    }
+                    let mw = ArrayBool::from_bools(slice, self.shape.clone());
+                    return Ok(self
+                        .compact_by_mask(&mw)
+                        .into_pyobject(py)?
+                        .into_any()
+                        .unbind());
+                }
+            }
+            if let Ok(mask) = index.extract::<Vec<bool>>() {
+                if mask.len() != self.len() {
+                    return Err(PyValueError::new_err("length mismatch"));
+                }
+                let mw = ArrayBool::from_bools(&mask, self.shape.clone());
+                return Ok(self
+                    .compact_by_mask(&mw)
+                    .into_pyobject(py)?
+                    .into_any()
+                    .unbind());
+            }
+            Err(PyTypeError::new_err(
+                "__getitem__ requires int, slice or boolean mask",
+            ))
+        })
+    }
+
+    /// Set one element or scatter a scalar over a boolean mask.
+    pub fn __setitem__(&mut self, key: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {
+        let len = self.len() as isize;
+        let val = value
+            .extract::<bool>()
+            .map_err(|_| PyTypeError::new_err("Expected bool"))?;
+
+        if let Ok(idx) = key.extract::<isize>() {
+            let actual = if idx < 0 { idx + len } else { idx };
+            if actual < 0 || actual >= len {
+                return Err(PyIndexError::new_err("index out of range"));
+            }
+            self.set_bit(actual as usize, val);
+            return Ok(());
+        }
+        if let Ok(vb) = key.extract::<PyRef<ArrayBool>>() {
+            if vb.len() as isize != len {
+                return Err(PyValueError::new_err("mask length must match"));
+            }
+            for i in 0..self.len() {
+                if vb.get_bit(i) {
+                    self.set_bit(i, val);
+                }
+            }
+            return Ok(());
+        }
+        if let Ok(mb) = key.extract::<Vec<bool>>() {
+            if mb.len() as isize != len {
+                return Err(PyValueError::new_err("mask length must match"));
+            }
+            for (i, &b) in mb.iter().enumerate() {
+                if b {
+                    self.set_bit(i, val);
+                }
+            }
+            return Ok(());
+        }
+        Err(PyTypeError::new_err(
+            "Index must be int or mask (ArrayBool, list of bool)",
+        ))
+    }
+
+    pub fn __invert__(&self) -> Self {
+        self.not_owned()
+    }
+
+    pub fn __and__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Ok(o) = rhs.extract::<PyRef<ArrayBool>>() {
+            if o.len() != self.len() {
+                return Err(PyValueError::new_err("length mismatch"));
+            }
+            return Ok(self.and_owned(&o).into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(s) = rhs.extract::<bool>() {
+            return Ok(if s {
+                self.clone()
+            } else {
+                ArrayBool::zeros(self.shape.clone())
+            }
+            .into_pyobject(py)?
+            .into_any()
+            .into());
+        }
+        Err(PyTypeError::new_err("Invalid type for &"))
+    }
+
+    pub fn __or__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Ok(o) = rhs.extract::<PyRef<ArrayBool>>() {
+            if o.len() != self.len() {
+                return Err(PyValueError::new_err("length mismatch"));
+            }
+            return Ok(self.or_owned(&o).into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(s) = rhs.extract::<bool>() {
+            return Ok(if s {
+                ArrayBool::full(self.shape.clone(), true)
+            } else {
+                self.clone()
+            }
+            .into_pyobject(py)?
+            .into_any()
+            .into());
+        }
+        Err(PyTypeError::new_err("Invalid type for |"))
+    }
+
+    pub fn __xor__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Ok(o) = rhs.extract::<PyRef<ArrayBool>>() {
+            if o.len() != self.len() {
+                return Err(PyValueError::new_err("length mismatch"));
+            }
+            return Ok(self.xor_owned(&o).into_pyobject(py)?.into_any().into());
+        }
+        if let Ok(s) = rhs.extract::<bool>() {
+            return Ok(if s {
+                self.not_owned()
+            } else {
+                self.clone()
+            }
+            .into_pyobject(py)?
+            .into_any()
+            .into());
+        }
+        Err(PyTypeError::new_err("Invalid type for ^"))
+    }
+
+    // All richcmp dunders in ONE block (PyO3 hard rule).
+    pub fn __eq__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        self.cmp_py(rhs, Cmp::Eq)
+    }
+    pub fn __ne__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        self.cmp_py(rhs, Cmp::Ne)
+    }
+    pub fn __lt__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        self.cmp_py(rhs, Cmp::Lt)
+    }
+    pub fn __le__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        self.cmp_py(rhs, Cmp::Le)
+    }
+    pub fn __gt__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        self.cmp_py(rhs, Cmp::Gt)
+    }
+    pub fn __ge__<'py>(&self, rhs: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        self.cmp_py(rhs, Cmp::Ge)
+    }
+
+    pub fn count(&self, value: Option<bool>) -> usize {
+        let t = self.count_ones();
+        match value {
+            None | Some(true) => t,
+            Some(false) => self.len() - t,
+        }
+    }
+
+    pub fn any(&self) -> bool {
+        self.any_words()
+    }
+
+    pub fn all(&self) -> bool {
+        self.all_bits()
+    }
+
+    pub fn tolist(&self) -> PyObject {
+        Python::with_gil(|py| {
+            let bits = self.to_bool_vec();
+            let list = PyList::new(py, bits).unwrap();
+            list.into_any().unbind()
+        })
+    }
+
+    pub fn to_numpy(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let bits = self.to_bool_vec();
+        let arr = PyArray1::from_vec(py, bits);
+        let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+        Ok(reshaped.into_any().unbind())
+    }
+
+    /// Cast to a numeric Array of 0.0/1.0 (float64 / float32).
+    /// Expands the packed words directly into the numeric buffer — no
+    /// intermediate Vec<bool> (which would allocate a full n bytes first).
+    pub fn astype(&self, dtype: &str) -> PyResult<Array> {
+        match dtype {
+            "float64" | "f64" | "double" | "float" => {
+                let n = self.len();
+                let mut data: Vec<f64> = Vec::with_capacity(n);
+                for (wi, &w) in self.words.iter().enumerate() {
+                    let base = wi << 6;
+                    let end = (base + 64).min(n);
+                    for p in base..end {
+                        data.push(if (w >> (p - base)) & 1 == 1 { 1.0 } else { 0.0 });
+                    }
+                }
+                Ok(Array::from_flat(data, self.shape.clone()))
+            }
+            "float32" | "f32" | "single" => {
+                let n = self.len();
+                let mut data: Vec<f32> = Vec::with_capacity(n);
+                for (wi, &w) in self.words.iter().enumerate() {
+                    let base = wi << 6;
+                    let end = (base + 64).min(n);
+                    for p in base..end {
+                        data.push(if (w >> (p - base)) & 1 == 1 { 1.0 } else { 0.0 });
+                    }
+                }
+                Ok(Array::from_flat_f32(data, self.shape.clone()))
+            }
+            _ => Err(PyTypeError::new_err(format!(
+                "Unsupported dtype '{}' for ArrayBool.astype",
+                dtype
+            ))),
+        }
+    }
+
+    /// Indices of all true elements (like numpy.nonzero()[0]).
+    pub fn nonzero(&self) -> Vec<usize> {
+        let n = self.len();
+        let mut out = Vec::new();
+        for (wi, &w) in self.words.iter().enumerate() {
+            if w == 0 {
+                continue;
+            }
+            let base = wi << 6;
+            for b in 0..64usize {
+                let p = base + b;
+                if p >= n {
+                    break;
+                }
+                if (w >> b) & 1 == 1 {
+                    out.push(p);
+                }
+            }
+        }
+        out
+    }
+}
+
+impl ArrayBool {
+    /// Comparison against scalar / ArrayBool / Array / Vector operands.
+    fn cmp_py(&self, rhs: &Bound<'_, PyAny>, op: Cmp) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Ok(o) = rhs.extract::<PyRef<ArrayBool>>() {
+            if o.len() != self.len() {
+                return Err(PyValueError::new_err("length mismatch"));
+            }
+            let words: Vec<u64> = self
+                .words
+                .iter()
+                .zip(o.words.iter())
+                .map(|(&a, &b)| match op {
+                    Cmp::Eq => !(a ^ b),
+                    Cmp::Ne => a ^ b,
+                    Cmp::Lt => !a & b,
+                    Cmp::Le => !a | b,
+                    Cmp::Gt => a & !b,
+                    Cmp::Ge => a | !b,
+                })
+                .collect();
+            let mut out = ArrayBool::from_words(words, self.shape.clone());
+            if let Some(l) = out.words.last_mut() {
+                *l &= ArrayBool::tail_mask(self.len());
+            }
+            return Ok(out.into_pyobject(py)?.into_any().into());
+        }
+        // Numeric scalar / Array / Vector: mask bit compares as 1.0/0.0.
+        let f: fn(f64, f64) -> bool = match op {
+            Cmp::Eq => |a, b| a == b,
+            Cmp::Ne => |a, b| a != b,
+            Cmp::Lt => |a, b| a < b,
+            Cmp::Le => |a, b| a <= b,
+            Cmp::Gt => |a, b| a > b,
+            Cmp::Ge => |a, b| a >= b,
+        };
+        if let Ok(s) = rhs.extract::<f64>() {
+            let words = self.mask_cmp_scalar_words(f, s);
+            return Ok(ArrayBool::from_words(words, self.shape.clone())
+                .into_pyobject(py)?
+                .into_any()
+                .into());
+        }
+        if let Ok(s) = rhs.extract::<i64>() {
+            let words = self.mask_cmp_scalar_words(f, s as f64);
+            return Ok(ArrayBool::from_words(words, self.shape.clone())
+                .into_pyobject(py)?
+                .into_any()
+                .into());
+        }
+        if let Ok(a) = rhs.extract::<PyRef<Array>>() {
+            let flat = a.flat_f64();
+            if flat.len() != self.len() {
+                return Err(PyValueError::new_err("length mismatch"));
+            }
+            let xs: Vec<f64> = flat.to_vec();
+            let words = self.mask_cmp_slice_words(&xs, f);
+            return Ok(ArrayBool::from_words(words, self.shape.clone())
+                .into_pyobject(py)?
+                .into_any()
+                .into());
+        }
+        Err(PyTypeError::new_err("Expected ArrayBool, number, or Array"))
+    }
+
+    /// Compare each mask bit (as 1.0/0.0) against scalar `s`, word-packed.
+    fn mask_cmp_scalar_words(&self, f: fn(f64, f64) -> bool, s: f64) -> Vec<u64> {
+        let f0 = f(0.0, s);
+        let f1 = f(1.0, s);
+        let n = self.len();
+        let nwords = n.div_ceil(64);
+        let mut words = vec![0u64; nwords];
+        for wi in 0..nwords {
+            let w = self.words[wi];
+            let mut acc = 0u64;
+            for b in 0..64usize {
+                let p = (wi << 6) + b;
+                if p >= n {
+                    break;
+                }
+                let bit = (w >> b) & 1 == 1;
+                if if bit { f1 } else { f0 } {
+                    acc |= 1u64 << b;
+                }
+            }
+            words[wi] = acc;
+        }
+        words
+    }
+
+    /// Compare each mask bit (as 1.0/0.0) against slice `xs`, word-packed.
+    fn mask_cmp_slice_words(&self, xs: &[f64], f: fn(f64, f64) -> bool) -> Vec<u64> {
+        let n = self.len();
+        let nwords = n.div_ceil(64);
+        let mut words = vec![0u64; nwords];
+        for wi in 0..nwords {
+            let w = self.words[wi];
+            let base = wi << 6;
+            let mut acc = 0u64;
+            for b in 0..64usize {
+                let p = base + b;
+                if p >= n {
+                    break;
+                }
+                let bit = (w >> b) & 1 == 1;
+                let bv = if bit { 1.0 } else { 0.0 };
+                if f(bv, xs[p]) {
+                    acc |= 1u64 << b;
+                }
+            }
+            words[wi] = acc;
+        }
+        words
+    }
+}
+
+/// Iterator struct for ArrayBool — yields Python bools.
+#[pyclass]
+pub struct ArrayBoolIter {
+    bits: Vec<bool>,
+    index: usize,
+}
+
+#[pymethods]
+impl ArrayBoolIter {
+    fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
+        slf
+    }
+    fn __next__(&mut self) -> Option<bool> {
+        if self.index < self.bits.len() {
+            let b = self.bits[self.index];
+            self.index += 1;
+            Some(b)
+        } else {
+            None
+        }
+    }
+}

@@ -2,17 +2,19 @@
 // Wires all array submodules and exposes register_array()
 
 pub mod core;
-pub mod ops;
+pub mod numeric;
+pub mod conversion;
 pub mod linalg;
-pub mod gemm;
+pub mod autograd;
 pub mod ml;
 pub mod lazy;
-pub mod io;
-pub mod interop;
-pub mod autograd;
-pub mod optimizers;
+
+// Preserve legacy module paths referenced by lib.rs and cross-module code.
+pub use linalg::gemm;
+pub use autograd::optimizers;
 
 pub use core::Array;
+pub use core::ArrayBool;
 pub use autograd::Tensor;
 pub use lazy::{LazyArray, MmapArray, ChunkIterator, MmapChunkIterator};
 
@@ -47,6 +49,8 @@ Examples:
 
     // Core Array class
     m.add_class::<Array>()?;
+    m.add_class::<core::ArrayBool>()?;
+    m.add_class::<core::ArrayBoolIter>()?;
     m.add_class::<Tensor>()?;
     m.add_class::<optimizers::SGD>()?;
     m.add_class::<optimizers::Adam>()?;
@@ -73,17 +77,17 @@ Examples:
     m.add_class::<MmapChunkIterator>()?;
 
     // Functional API
-    m.add_function(wrap_pyfunction!(ops::arange, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::array_range, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::zeros, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::ones, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::randn, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::rand_uniform, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::array_rand, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::rand_seeded, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::randn_seeded, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::uniform, m)?)?;
-    m.add_function(wrap_pyfunction!(ops::normal, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::arange, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::array_range, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::zeros, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::ones, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::randn, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::rand_uniform, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::array_rand, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::rand_seeded, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::randn_seeded, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::uniform, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::normal, m)?)?;
 
     Ok(())
 }

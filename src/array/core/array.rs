@@ -1,4 +1,5 @@
 use crate::vector::Vector;
+use crate::array::core::array_bool::ArrayBool;
 use faer::Mat;
 use pyo3::prelude::*;
 use pyo3::types::{PySlice, PyTuple};
@@ -1611,6 +1612,24 @@ impl Array {
     pub fn __getitem__(&self, py: Python<'_>, key: Bound<'_, PyAny>) -> PyResult<PyObject> {
         // ====== New patterns (checked before existing logic) ======
 
+        // Pattern F — ArrayBool mask: X[mask] → 1D array of selected elements.
+        // Word-driven compaction: walks only set bits, borrows the source
+        // slice — no full to_vec_f64() copy of the array.
+        if let Ok(m) = key.extract::<PyRef<ArrayBool>>() {
+            if m.len() != self.len() {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Boolean mask length {} != array size {}",
+                    m.len(),
+                    self.len()
+                )));
+            }
+            let sel = ArrayBool::compact_array_by_mask(self, &m);
+            return Ok(sel
+                .into_pyobject(py)?
+                .into_any()
+                .unbind());
+        }
+
         // Pattern E — Ellipsis: X[...]
         let ellipsis = py.Ellipsis();
         if key.is(&ellipsis) {
@@ -2474,6 +2493,29 @@ impl Array {
     }
 
     pub fn __setitem__(&mut self, key: Bound<'_, PyAny>, val: Bound<'_, PyAny>) -> PyResult<()> {
+        // Step 0: ArrayBool mask — arr[mask] = scalar (element-wise scatter)
+        if let Ok(m) = key.extract::<PyRef<ArrayBool>>() {
+            if m.len() != self.len() {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Boolean mask length {} != array size {}",
+                    m.len(),
+                    self.len()
+                )));
+            }
+            if let Ok(scalar) = val.extract::<f64>() {
+                self.make_owned();
+                for i in 0..self.len() {
+                    if m.get_bit(i) {
+                        self.set_element_flat(i, scalar);
+                    }
+                }
+                return Ok(());
+            }
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "Expected scalar for value with ArrayBool mask",
+            ));
+        }
+
         // Step 1: Fancy indexing via list (checked BEFORE scalar path)
         if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
             if !list.is_empty() {

@@ -1,6 +1,6 @@
 use pyo3::prelude::*;
-use super::core::Array;
-use super::autograd::Tensor;
+use crate::array::core::Array;
+use crate::array::autograd::Tensor;
 use crate::vector::kernels::fast_exp;
 use crate::vector::Vector;
 use rayon::prelude::*;
@@ -726,17 +726,17 @@ impl Array {
         sm.make_owned();
         let c = sm.ncols();
         match &mut sm.storage {
-            super::core::ArrayStorage::Inline(d, _) => {
+            crate::array::core::ArrayStorage::Inline(d, _) => {
                 for (i, &lbl) in labels.iter().enumerate() { d[i*c+lbl] -= 1.0; }
             }
-            super::core::ArrayStorage::Heap(arc) => {
+            crate::array::core::ArrayStorage::Heap(arc) => {
                 let data = std::sync::Arc::get_mut(arc).unwrap();
                 for (i, &lbl) in labels.iter().enumerate() { data[i*c+lbl] -= 1.0; }
             }
-            super::core::ArrayStorage::InlineF32(d, _) => {
+            crate::array::core::ArrayStorage::InlineF32(d, _) => {
                 for (i, &lbl) in labels.iter().enumerate() { d[i*c+lbl] -= 1.0_f32; }
             }
-            super::core::ArrayStorage::HeapF32(arc) => {
+            crate::array::core::ArrayStorage::HeapF32(arc) => {
                 let data = std::sync::Arc::get_mut(arc).unwrap();
                 for (i, &lbl) in labels.iter().enumerate() { data[i*c+lbl] -= 1.0_f32; }
             }

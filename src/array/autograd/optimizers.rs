@@ -1,7 +1,7 @@
 use pyo3::prelude::*;
 use rayon::prelude::*;
-use super::autograd::Tensor;
-use super::core::Array;
+use super::tensor::Tensor;
+use crate::array::core::Array;
 
 /// Register optimizers into an `optim` submodule.
 pub fn register_optim(m: &Bound<'_, PyModule>) -> PyResult<()> {

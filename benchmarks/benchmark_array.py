@@ -28,6 +28,7 @@ from typing import Callable, Any
 try:
     import rmath as rm
     from rmath import Array
+    from rmath.array import ArrayBool
 except ImportError as exc:
     sys.exit(f"[ERROR] Could not import rmath.array: {exc}\n"
              "Did you run `maturin develop --release`?")
@@ -708,7 +709,7 @@ ok &= check("isfinite",    Array([[1.0,float('inf')],[2.0,3.0]]).isfinite(),
 ok &= check("isinf",       Array([[1.0,float('inf')],[2.0,3.0]]).isinf(),
             [False,True,False,False])
 ok &= check("where_scalar",
-            cmp.where_scalar([True,False,True,False,True,False], 0.0).to_flat_list(),
+            cmp.where_scalar(ArrayBool([True,False,True,False,True,False]), 0.0).to_flat_list(),
             [1.0,0.0,3.0,0.0,5.0,0.0])
 record("all comparison / mask ops", ok, 0, 0)
 

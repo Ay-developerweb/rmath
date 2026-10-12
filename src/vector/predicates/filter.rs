@@ -940,6 +940,63 @@ pub fn select_bits_f64(a: &[f64], b: &[f64], words: &[u64], len: usize) -> Vec<f
     }
 }
 
+/// `where(mask, a, scalar_other)` for f64: AVX2 nibble + blendv, broadcasting
+/// the scalar directly. Avoids materializing a full n-element false-side buffer
+/// (alloc + memset + read) that the slice-based `select_bits_f64` forces — at
+/// cache-boundary sizes that wasted buffer dominates and causes a ~7x loss.
+pub fn select_bits_f64_scalar(a: &[f64], other: f64, words: &[u64], len: usize) -> Vec<f64> {
+    if len == 0 {
+        return Vec::new();
+    }
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = false;
+    let mut out: Vec<f64> = Vec::with_capacity(len);
+    unsafe {
+        if avx2 {
+            select_f64_avx2_scalar_local(words, a, other, out.as_mut_ptr());
+        } else {
+            for i in 0..len {
+                out.push(if ((words[i >> 6] >> (i & 63)) & 1) == 1 {
+                    *a.get_unchecked(i)
+                } else {
+                    other
+                });
+            }
+        }
+        out.set_len(len);
+    }
+    out
+}
+
+/// `where(mask, a, scalar_other)` for f32: AVX2 byte + blendv_ps, scalar broadcast.
+pub fn select_bits_f32_scalar(a: &[f32], other: f32, words: &[u64], len: usize) -> Vec<f32> {
+    if len == 0 {
+        return Vec::new();
+    }
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = false;
+    let mut out: Vec<f32> = Vec::with_capacity(len);
+    unsafe {
+        if avx2 {
+            select_f32_avx2_scalar_local(words, a, other, out.as_mut_ptr());
+        } else {
+            for i in 0..len {
+                out.push(if ((words[i >> 6] >> (i & 63)) & 1) == 1 {
+                    *a.get_unchecked(i)
+                } else {
+                    other
+                });
+            }
+        }
+        out.set_len(len);
+    }
+    out
+}
+
 /// `where(mask, a, b)` for f32: AVX2 byte + blendv_ps (8 lanes per byte).
 pub fn select_bits_f32(a: &[f32], b: &[f32], words: &[u64], len: usize) -> Vec<f32> {
     if len == 0 {
@@ -1039,6 +1096,60 @@ unsafe fn select_f32_avx2_local(w: &[u64], a: &[f32], b: &[f32], out: *mut f32) 
             *a.get_unchecked(i)
         } else {
             *b.get_unchecked(i)
+        };
+    }
+}
+
+/// Scalar-broadcast f64 blend: identical nibble+blendv to `select_f64_avx2_local`
+/// but the false-side is a broadcast scalar, not a loaded slice. Saves a full
+/// n-element false-side buffer (alloc + memset + read) per call.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn select_f64_avx2_scalar_local(w: &[u64], a: &[f64], other: f64, out: *mut f64) {
+    use std::arch::x86_64::*;
+    let n = a.len();
+    let g = n / 4;
+    let bits = _mm256_set_epi64x(8, 4, 2, 1);
+    let vb = _mm256_set1_pd(other);
+    let wp = w.as_ptr() as *const u8;
+    for i in 0..g {
+        let byte = *wp.add(i >> 1) as i64;
+        let nib = (byte >> (4 * (i & 1))) & 0xF;
+        let sel = _mm256_cmpeq_epi64(_mm256_and_si256(_mm256_set1_epi64x(nib), bits), bits);
+        let va = _mm256_loadu_pd(a.as_ptr().add(4 * i));
+        _mm256_storeu_pd(out.add(4 * i), _mm256_blendv_pd(vb, va, _mm256_castsi256_pd(sel)));
+    }
+    for i in g * 4..n {
+        *out.add(i) = if (w[i >> 6] >> (i & 63)) & 1 == 1 {
+            *a.get_unchecked(i)
+        } else {
+            other
+        };
+    }
+}
+
+/// Scalar-broadcast f32 blend: identical byte+blendv to `select_f32_avx2_local`
+/// but the false-side is a broadcast scalar.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn select_f32_avx2_scalar_local(w: &[u64], a: &[f32], other: f32, out: *mut f32) {
+    use std::arch::x86_64::*;
+    let n = a.len();
+    let g = n / 8;
+    let bits = _mm256_set_epi32(128, 64, 32, 16, 8, 4, 2, 1);
+    let vb = _mm256_set1_ps(other);
+    let wp = w.as_ptr() as *const u8;
+    for i in 0..g {
+        let byte = *wp.add(i) as i32;
+        let sel = _mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(byte), bits), bits);
+        let va = _mm256_loadu_ps(a.as_ptr().add(8 * i));
+        _mm256_storeu_ps(out.add(8 * i), _mm256_blendv_ps(vb, va, _mm256_castsi256_ps(sel)));
+    }
+    for i in g * 8..n {
+        *out.add(i) = if (w[i >> 6] >> (i & 63)) & 1 == 1 {
+            *a.get_unchecked(i)
+        } else {
+            other
         };
     }
 }

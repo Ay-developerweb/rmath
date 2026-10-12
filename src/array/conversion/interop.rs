@@ -1,7 +1,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use numpy::{PyArrayMethods, ToPyArray, PyReadonlyArrayDyn, PyUntypedArrayMethods};
-use super::core::Array;
+use crate::array::core::Array;
 
 /// Interoperability with NumPy, Pandas, and PyTorch.
 /// 
@@ -57,12 +57,12 @@ impl Array {
             *self = contig;
         }
         if self.is_f32() {
-            if matches!(self.storage, super::core::ArrayStorage::HeapF32(_)) {
+            if matches!(self.storage, crate::array::core::ArrayStorage::HeapF32(_)) {
                 let empty = Self::from_flat_f32(vec![], vec![0, 0]);
                 let taken = std::mem::replace(self, empty);
                 let n = taken.len();
                 let shape = taken.shape.clone();
-                if let super::core::ArrayStorage::HeapF32(arc) = taken.storage {
+                if let crate::array::core::ArrayStorage::HeapF32(arc) = taken.storage {
                     match std::sync::Arc::try_unwrap(arc) {
                         Ok(v) => {
                             let arr = v.to_pyarray(py);
@@ -84,12 +84,12 @@ impl Array {
             return Ok(reshaped.into_any());
         }
 
-        if matches!(self.storage, super::core::ArrayStorage::Heap(_)) {
+        if matches!(self.storage, crate::array::core::ArrayStorage::Heap(_)) {
             let empty = Self::from_flat(vec![], vec![0, 0]);
             let taken = std::mem::replace(self, empty);
             let n = taken.len();
             let shape = taken.shape.clone();
-            if let super::core::ArrayStorage::Heap(arc) = taken.storage {
+            if let crate::array::core::ArrayStorage::Heap(arc) = taken.storage {
                 match std::sync::Arc::try_unwrap(arc) {
                     Ok(v) => {
                         let arr = v.to_pyarray(py);

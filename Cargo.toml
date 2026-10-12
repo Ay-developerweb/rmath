@@ -39,3 +39,12 @@ codegen-units = 16     # Parallel codegen units across all CPU cores (was 1)
 panic = "abort"        # Reduce binary size/overhead
 strip = "symbols"      # Remove unnecessary symbols
 incremental = true     # Cache unchanged modules so edits compile in seconds
+
+# Fast iteration profile: inherits everything from release but disables LTO.
+# LTO is the non-incremental step that re-optimizes the whole program on every
+# build, so turning it off isolates that cost. Use for edit-compile cycles:
+#   maturin develop --profile fast
+# Keep `--release` for benchmark / shipping builds.
+[profile.fast]
+inherits = "release"
+lto = "off"

@@ -1,8 +1,8 @@
 use pyo3::prelude::*;
 use std::fs::File;
 use std::io::{BufWriter, Write, BufReader, BufRead};
-use super::core::Array;
-use super::lazy::{rmath_read_header};
+use crate::array::core::Array;
+use crate::array::lazy::rmath_read_header;
 
 const MAGIC: &[u8; 4] = b"RMTH";
 const VERSION: u8 = 1;
