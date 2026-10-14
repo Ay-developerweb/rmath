@@ -115,13 +115,14 @@ impl Array {
     }
 
     /// Frobenius norm: sqrt(sum of squares of all elements) -- the
-    /// same value as `norm` (L2 of the flattened array). Runs the
-    /// shared fused kernel through `with_slice_f64`, so f32 input is
-    /// converted once. (The old iterator scan with a rayon gate at
-    /// 8192 elements cost ~10x NumPy at 100x100 -- dispatch and
-    /// allocation dominated the 10k-element work.)
+    /// same value as `norm` (L2 of the flattened array). Uses the
+    /// shared fused kernel: f32 storage sums directly in f32 (no
+    /// conversion pass); f64 goes through `with_slice_f64`.
     pub fn norm_frobenius(&self) -> f64 {
-        use crate::array::numeric::ops::sum_sq_f64;
+        use crate::array::numeric::ops::{sum_sq_f32, sum_sq_f64};
+        if self.is_f32() && self.is_contiguous() {
+            return (sum_sq_f32(self.data_f32()) as f64).sqrt();
+        }
         self.with_slice_f64(|d| sum_sq_f64(d).sqrt())
     }
 
@@ -256,15 +257,14 @@ pub fn solve<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny
 fn solve_dispatch<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let py = b.py();
     if let Ok(b_arr) = b.extract::<PyRef<Array>>() {
-        let this = a.clone();
-        let rhs = b_arr.clone();
-        let res = py.allow_threads(move || this.solve_internal(&rhs))?;
+        let rhs: &Array = &b_arr;
+        let res = py.allow_threads(|| a.solve_internal(rhs))?;
         return Ok(res.into_pyobject(py)?.into_any().into());
     }
     if let Ok(t) = b.extract::<PyRef<crate::array::autograd::Tensor>>() {
-        let rhs = t.data();
-        let this = a.clone();
-        let res = py.allow_threads(move || this.solve_internal(&rhs))?;
+        let guard = t.data_ptr.read().unwrap();
+        let rhs: &Array = &*guard;
+        let res = py.allow_threads(|| a.solve_internal(rhs))?;
         return Ok(res.into_pyobject(py)?.into_any().into());
     }
     if let Ok(v) = b.extract::<PyRef<Vector>>() {
@@ -715,7 +715,7 @@ impl Array {
         }
         let res = Self::from_flat(buf, vec![n, n]);
         if self.is_f32() {
-            res.astype("float32")
+            res.cast_numeric("float32")
         } else {
             Ok(res)
         }
@@ -754,7 +754,7 @@ impl Array {
                 let l = colmajor_to_rowmajor(lf);
                 let res = Self::from_flat(l, vec![n, n]);
                 if self.is_f32() {
-                    res.astype("float32")
+                    res.cast_numeric("float32")
                 } else {
                     Ok(res)
                 }

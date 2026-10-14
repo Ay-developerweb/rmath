@@ -196,7 +196,7 @@ impl Tensor {
 
     /// Cast this Tensor to another dtype ("float32" / "float64").
     pub fn astype(&self, dtype: &str) -> PyResult<Self> {
-        let arr = self.data_ptr.read().unwrap().astype(dtype)?;
+        let arr = self.data_ptr.read().unwrap().cast_numeric(dtype)?;
         Ok(Tensor::from_array(arr, self.requires_grad))
     }
 
@@ -1246,45 +1246,51 @@ impl Tensor {
 
     /// Matrix inverse (releases the GIL while computing).
     pub fn inv(&self, py: Python<'_>) -> PyResult<Array> {
-        let a = self.data_ptr.read().unwrap().clone();
+        let guard = self.data_ptr.read().unwrap();
+        let a: &Array = &*guard;
         py.allow_threads(|| a.inv_internal())
     }
 
     /// Sign and natural log of the absolute value of the determinant.
     pub fn slogdet(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
-        let a = self.data_ptr.read().unwrap().clone();
+        let guard = self.data_ptr.read().unwrap();
+        let a: &Array = &*guard;
         py.allow_threads(|| a.slogdet_internal())
     }
 
     /// Solve the linear system Ax = b for x.
     pub fn solve<'py>(&self, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        let a = self.data_ptr.read().unwrap().clone();
-        a.solve_py(b)
+        let guard = self.data_ptr.read().unwrap();
+        guard.solve_py(b)
     }
 
     /// Singular value decomposition.
     #[pyo3(signature = (full_matrices = false, compute_uv = true))]
     pub fn svd(&self, py: Python<'_>, full_matrices: bool, compute_uv: bool) -> PyResult<PyObject> {
-        let a = self.data_ptr.read().unwrap().clone();
+        let guard = self.data_ptr.read().unwrap();
+        let a: &Array = &*guard;
         a.svd(py, full_matrices, compute_uv)
     }
 
     /// Eigenvalues/eigenvectors of a symmetric matrix.
     pub fn eigh(&self, py: Python<'_>) -> PyResult<(Vector, Array)> {
-        let a = self.data_ptr.read().unwrap().clone();
+        let guard = self.data_ptr.read().unwrap();
+        let a: &Array = &*guard;
         a.eigh(py)
     }
 
     /// QR decomposition; `mode` is "reduced" (default) or "complete".
     #[pyo3(signature = (mode = "reduced"))]
     pub fn qr(&self, py: Python<'_>, mode: &str) -> PyResult<(Array, Array)> {
-        let a = self.data_ptr.read().unwrap().clone();
+        let guard = self.data_ptr.read().unwrap();
+        let a: &Array = &*guard;
         a.qr(py, mode)
     }
 
     /// Cholesky decomposition of a positive-definite symmetric matrix.
     pub fn cholesky(&self, py: Python<'_>) -> PyResult<Array> {
-        let a = self.data_ptr.read().unwrap().clone();
+        let guard = self.data_ptr.read().unwrap();
+        let a: &Array = &*guard;
         a.cholesky(py)
     }
 

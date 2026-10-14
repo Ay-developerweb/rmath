@@ -453,6 +453,47 @@ impl ArrayBool {
         }
     }
 
+    /// Python truthiness. Only single-element masks convert (spec/numpy
+    /// semantics); anything else must use .any() / .all().
+    pub fn __bool__(&self) -> PyResult<bool> {
+        if self.len() == 1 {
+            Ok(self.get_bit(0))
+        } else {
+            Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "The truth value of an ArrayBool with {} element(s) is ambiguous; use .any() or .all()",
+                self.len()
+            )))
+        }
+    }
+
+    /// NumPy-style repr: inline for n <= 10, truncated with len= above.
+    pub fn __repr__(&self) -> String {
+        fn fb(b: bool) -> &'static str {
+            if b { "True" } else { "False" }
+        }
+        let bits = self.to_bool_vec();
+        let n = bits.len();
+        if self.shape.is_empty() {
+            return format!("ArrayBool({}, dtype=bool)", fb(bits.first().copied().unwrap_or(false)));
+        }
+        if n == 0 {
+            return "ArrayBool([], dtype=bool)".to_string();
+        }
+        if n <= 10 {
+            let vals: Vec<&str> = bits.iter().map(|&b| fb(b)).collect();
+            format!("ArrayBool([{}], dtype=bool)", vals.join(", "))
+        } else {
+            format!(
+                "ArrayBool([{}, {}, ..., {}, {}], len={}, dtype=bool)",
+                fb(bits[0]),
+                fb(bits[1]),
+                fb(bits[n - 2]),
+                fb(bits[n - 1]),
+                n
+            )
+        }
+    }
+
     /// int → bool; slice → ArrayBool; ArrayBool / bool-list / bool-np mask
     /// (equal len) → compacted ArrayBool.
     pub fn __getitem__(&self, index: &Bound<'_, PyAny>) -> PyResult<PyObject> {
@@ -673,6 +714,11 @@ impl ArrayBool {
 
     pub fn all(&self) -> bool {
         self.all_bits()
+    }
+
+    /// Number of True bits (alias of count(), mirrors VectorBool.sum()).
+    pub fn sum(&self) -> usize {
+        self.count_ones()
     }
 
     pub fn tolist(&self) -> PyObject {

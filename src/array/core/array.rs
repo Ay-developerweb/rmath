@@ -1000,9 +1000,43 @@ impl Array {
     // Internal helper for dtype routing
     pub fn apply_dtype(self, dtype: Option<&str>) -> PyResult<Self> {
         if let Some(dt) = dtype {
-            self.astype(dt)
+            self.cast_numeric(dt)
         } else {
             Ok(self)
+        }
+    }
+
+    /// Numeric dtype cast ("float32" / "float64"). The Python-facing
+    /// `astype()` in the pymethods block wraps this and adds the "bool"
+    /// target (which returns an ArrayBool mask).
+    pub fn cast_numeric(&self, dtype: &str) -> PyResult<Self> {
+        let contig = self.to_contiguous();
+        match dtype {
+            "float64" | "f64" | "float" | "double" => {
+                if contig.dtype == "float64" && !contig.storage.is_f32() {
+                    Ok(contig)
+                } else {
+                    let data = contig.to_vec_f64();
+                    Ok(Self::from_flat(data, contig.shape.clone()))
+                }
+            }
+            "float32" | "f32" | "single" => {
+                if contig.dtype == "float32" && contig.storage.is_f32() {
+                    Ok(contig)
+                } else {
+                    let data = contig.to_vec_f32();
+                    Ok(Self::from_flat_f32(data, contig.shape.clone()))
+                }
+            }
+            _ => Err(pyo3::exceptions::PyValueError::new_err(if dtype == "bool" {
+                "Array cannot hold dtype 'bool'; use ArrayBool(...) or .astype('bool') to build a mask"
+                    .to_string()
+            } else {
+                format!(
+                    "Unsupported dtype: '{}'. Supported dtypes: 'float32', 'float64'",
+                    dtype
+                )
+            })),
         }
     }
 
@@ -1036,47 +1070,42 @@ impl Array {
 
 #[pymethods]
 impl Array {
-    /// Cast this Array to another dtype ("float32" / "float64").
+    /// Cast this Array to another dtype. Float targets return an Array;
+    /// "bool" returns an ArrayBool mask (nonzero -> True, NaN -> True).
     ///
     /// Examples:
     ///     >>> a = ra.ones(3, 3)
     ///     >>> a32 = a.astype("float32")
     ///     >>> a32.dtype
     ///     'float32'
-    pub fn astype(&self, dtype: &str) -> PyResult<Self> {
-        let contig = self.to_contiguous();
-        match dtype {
-            "float64" | "f64" | "float" | "double" => {
-                if contig.dtype == "float64" && !contig.storage.is_f32() {
-                    Ok(contig)
-                } else {
-                    let data = contig.to_vec_f64();
-                    Ok(Self::from_flat(data, contig.shape.clone()))
-                }
-            }
-            "float32" | "f32" | "single" => {
-                if contig.dtype == "float32" && contig.storage.is_f32() {
-                    Ok(contig)
-                } else {
-                    let data = contig.to_vec_f32();
-                    Ok(Self::from_flat_f32(data, contig.shape.clone()))
-                }
-            }
-            _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                "Unsupported dtype: '{}'. Supported dtypes: 'float32', 'float64'",
-                dtype
-            ))),
+    ///     >>> m = ra.Array([0.0, 2.5]).astype("bool")
+    ///     >>> m.dtype
+    ///     'bool'
+    pub fn astype(&self, py: Python<'_>, dtype: &str) -> PyResult<PyObject> {
+        if dtype == "bool" {
+            let contig = self.to_contiguous();
+            let data = contig.to_vec_f64();
+            let bits: Vec<bool> = data.iter().map(|v| *v != 0.0).collect();
+            let mask = ArrayBool::from_bools(&bits, contig.shape.clone());
+            return Ok(mask.into_pyobject(py)?.into_any().unbind());
         }
+        let out = self.cast_numeric(dtype).map_err(|_| {
+            pyo3::exceptions::PyValueError::new_err(format!(
+                "Unsupported dtype: '{}'. Supported dtypes: 'bool', 'float32', 'float64'",
+                dtype
+            ))
+        })?;
+        Ok(out.into_pyobject(py)?.into_any().unbind())
     }
 
     /// Convert array to 64-bit double precision.
     pub fn to_f64(&self) -> PyResult<Self> {
-        self.astype("float64")
+        self.cast_numeric("float64")
     }
 
     /// Convert array to 32-bit single precision.
     pub fn to_f32(&self) -> PyResult<Self> {
-        self.astype("float32")
+        self.cast_numeric("float32")
     }
 
     /// Unified Constructor: Detects shape automatically from nested Sequences.
@@ -2934,6 +2963,10 @@ impl Array {
             }
         }
 
+        if d.is_empty() {
+            return format!("Array([]{})", dtype_suffix);
+        }
+
         if shape.is_empty() {
             return format!("Array({}{})", fmt_val(*d.first().unwrap_or(&0.0)), dtype_suffix);
         }
@@ -2967,20 +3000,17 @@ impl Array {
             let mut s = String::from("Array([\n");
 
             let format_row = |r: usize| -> String {
-                let mut row_str = String::from("       [");
                 let mut row_vals = Vec::new();
                 for c in 0..col_limit {
-                    row_vals.push(format!("{:>10}", fmt_val(d[r * cols + c])));
+                    row_vals.push(fmt_val(d[r * cols + c]));
                 }
                 if cols > 6 {
-                    row_vals.push(" ... ".to_string());
+                    row_vals.push("...".to_string());
                     for c in cols - 3..cols {
-                        row_vals.push(format!("{:>10}", fmt_val(d[r * cols + c])));
+                        row_vals.push(fmt_val(d[r * cols + c]));
                     }
                 }
-                row_str.push_str(&row_vals.join(", "));
-                row_str.push(']');
-                row_str
+                format!("       [{}]", row_vals.join(", "))
             };
 
             for r in 0..row_limit {
@@ -2999,11 +3029,9 @@ impl Array {
                     }
                 }
             }
-            if is_f32 {
-                s.push_str("], dtype=float32)");
-            } else {
-                s.push_str("])");
-            }
+            s.push(']');
+            s.push_str(dtype_suffix);
+            s.push(')');
             return s;
         }
 

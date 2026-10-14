@@ -181,3 +181,43 @@ def test_arraybool_mask_len_mismatch():
     bad = ArrayBool([True, False])
     with pytest.raises(Exception):
         _ = a[bad]
+
+
+def test_arraybool_sum():
+    m = ArrayBool([True, False, True, True])
+    assert m.sum() == 3
+    assert m.sum() == m.count()
+    assert ArrayBool([]).sum() == 0
+
+
+def test_arraybool_bool_scalar():
+    assert bool(ArrayBool([True])) is True
+    assert bool(ArrayBool([False])) is False
+
+
+def test_arraybool_bool_ambiguous():
+    with pytest.raises(ValueError):
+        bool(ArrayBool([True, False]))
+    with pytest.raises(ValueError):
+        bool(ArrayBool([]))
+
+
+def test_arraybool_repr():
+    assert repr(ArrayBool([True, False, True])) == "ArrayBool([True, False, True], dtype=bool)"
+    assert repr(ArrayBool([])) == "ArrayBool([], dtype=bool)"
+    big = ArrayBool([True, False] * 20)
+    r = repr(big)
+    assert r == "ArrayBool([True, False, ..., True, False], len=40, dtype=bool)"
+
+
+def test_array_astype_bool():
+    a = Array([0.0, 1.0, -2.5, 0.0])
+    m = a.astype("bool")
+    assert isinstance(m, ArrayBool)
+    assert m.dtype == "bool"
+    assert list(m) == [False, True, True, False]
+    m32 = Array([0.0, 3.5]).astype("float32").astype("bool")
+    assert isinstance(m32, ArrayBool)
+    assert list(m32) == [False, True]
+    with pytest.raises(ValueError):
+        a.astype("int32")

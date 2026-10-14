@@ -2669,6 +2669,9 @@ impl Array {
     /// Euclidean norm (L2): sqrt(sum(xÂ²)).
     /// Hybrid: parallel chunked sum-of-squares for large, serial 8x unrolled for small.
     pub fn norm(&self) -> f64 {
+        if self.is_f32() && self.is_contiguous() {
+            return (sum_sq_f32(self.data_f32()) as f64).sqrt();
+        }
         let flat = self.to_contiguous();
         sum_sq_f64(&flat.flat_f64()).sqrt()
     }
@@ -4853,6 +4856,61 @@ pub(crate) fn sum_sq_f64(data: &[f64]) -> f64 {
             .sum()
     } else {
         let mut s = 0.0_f64;
+        let p = data.as_ptr();
+        let mut i = 0;
+        while i + 8 <= n {
+            unsafe {
+                let a = p.add(i).read(); let b = p.add(i+1).read();
+                let c = p.add(i+2).read(); let d = p.add(i+3).read();
+                let e = p.add(i+4).read(); let f = p.add(i+5).read();
+                let g = p.add(i+6).read(); let h = p.add(i+7).read();
+                s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
+            }
+            i += 8;
+        }
+        while i < n {
+            unsafe { let v = p.add(i).read(); s += v * v; }
+            i += 1;
+        }
+        s
+    }
+}
+
+/// Fused sum-of-squares over a flat f32 slice: same chunking as
+/// `sum_sq_f64` (serial 8x unroll below 65536, rayon above). Lets f32
+/// storage compute L2/Frobenius directly instead of paying a full
+/// f32→f64 conversion (an extra 4N-byte alloc + copy) first.
+pub(crate) fn sum_sq_f32(data: &[f32]) -> f32 {
+    let n = data.len();
+    if n == 0 { return 0.0; }
+    if n >= 65536 {
+        let num_threads = rayon::current_num_threads();
+        let chunk_size = (n + num_threads - 1) / num_threads;
+        data.par_chunks(chunk_size)
+            .map(|chunk| {
+                let mut s = 0.0_f32;
+                let len = chunk.len();
+                let p = chunk.as_ptr();
+                let mut i = 0;
+                while i + 8 <= len {
+                    unsafe {
+                        let a = p.add(i).read(); let b = p.add(i+1).read();
+                        let c = p.add(i+2).read(); let d = p.add(i+3).read();
+                        let e = p.add(i+4).read(); let f = p.add(i+5).read();
+                        let g = p.add(i+6).read(); let h = p.add(i+7).read();
+                        s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
+                    }
+                    i += 8;
+                }
+                while i < len {
+                    unsafe { let v = p.add(i).read(); s += v * v; }
+                    i += 1;
+                }
+                s
+            })
+            .sum()
+    } else {
+        let mut s = 0.0_f32;
         let p = data.as_ptr();
         let mut i = 0;
         while i + 8 <= n {
