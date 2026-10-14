@@ -58,15 +58,15 @@ impl Vector {
     // Python sequence protocol
     // -----------------------------------------------------------------------
 
-    /// Shape of the vector as a list (always `[n]`).
+    /// Shape of the vector as a tuple (always `(n,)`).
     ///
     /// Examples:
     ///     >>> from rmath import Vector
     ///     >>> Vector([1, 2, 3]).shape
-    ///     [3]
+    ///     (3,)
     #[getter]
-    pub fn shape(&self) -> Vec<usize> {
-        vec![self.len_internal()]
+    pub fn shape(&self) -> (usize,) {
+        (self.len_internal(),)
     }
 
     /// Number of dimensions (always 1).
@@ -281,16 +281,16 @@ impl Vector32 {
         }
         let n = self.len_internal();
         if n == 0 {
-            return "Vector([], dtype=float32)".to_string();
+            return "Vector32([], dtype=float32)".to_string();
         }
         self.with_slice(|s| {
             if n <= 8 {
                 let items: Vec<String> = s.iter().map(|x| fmt_f32(*x)).collect();
-                format!("Vector([{}], dtype=float32)", items.join(", "))
+                format!("Vector32([{}], dtype=float32)", items.join(", "))
             } else {
                 let head: Vec<String> = s[..4].iter().map(|x| fmt_f32(*x)).collect();
                 let tail: Vec<String> = s[n-4..].iter().map(|x| fmt_f32(*x)).collect();
-                format!("Vector([{}, ..., {}], shape=({},), dtype=float32)",
+                format!("Vector32([{}, ..., {}], shape=({},), dtype=float32)",
                     head.join(", "), tail.join(", "), n)
             }
         })

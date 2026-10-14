@@ -3,18 +3,20 @@
 use numpy::{PyArray1, PyReadonlyArrayDyn};
 use pyo3::prelude::*;
 
-use crate::vector::core::{Vector, Vector32, VectorInt, VectorInt32};
+use crate::vector::core::{Vector, Vector32, VectorBool, VectorInt, VectorInt32};
 
 #[pymethods]
 impl Vector {
     /// Cast vector to a different dtype.
     ///
-    /// Supported dtypes: `"float64"` / `"f64"` / `"float"` and `"float32"` / `"f32"`.
+    /// Supported dtypes: `"float64"`, `"float32"`, `"int64"`, `"int32"`, `"bool"`.
     ///
     /// Examples:
     ///     >>> from rmath import Vector
     ///     >>> Vector([1, 2]).astype("float32").dtype
     ///     'float32'
+    ///     >>> Vector([0.0, 2.0]).astype("bool").dtype
+    ///     'bool'
     pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
         Python::with_gil(|py| {
             match dtype.to_lowercase().as_str() {
@@ -28,8 +30,12 @@ impl Vector {
                     let int_vec: Vec<i32> = self.with_slice(|s| s.iter().map(|&x| x as i32).collect());
                     Ok(crate::vector::core::VectorInt32::new(int_vec).into_py(py))
                 }
+                "bool" => {
+                    let bits: Vec<bool> = self.with_slice(|s| s.iter().map(|&x| x != 0.0).collect());
+                    Ok(crate::vector::core::VectorBool::from_bools(&bits).into_py(py))
+                }
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'float64', 'float32', 'int64', or 'int32'",
+                    "Unsupported dtype: '{}'. Choose 'bool', 'float64', 'float32', 'int64', or 'int32'",
                     dtype
                 ))),
             }
@@ -92,8 +98,12 @@ impl Vector32 {
                     let int_vec: Vec<i32> = self.with_slice(|s| s.iter().map(|&x| x as i32).collect());
                     Ok(crate::vector::core::VectorInt32::new(int_vec).into_py(py))
                 }
+                "bool" => {
+                    let bits: Vec<bool> = self.with_slice(|s| s.iter().map(|&x| x != 0.0).collect());
+                    Ok(crate::vector::core::VectorBool::from_bools(&bits).into_py(py))
+                }
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'float64', 'float32', 'int64', or 'int32'",
+                    "Unsupported dtype: '{}'. Choose 'bool', 'float64', 'float32', 'int64', or 'int32'",
                     dtype
                 ))),
             }
@@ -268,8 +278,12 @@ impl VectorInt {
                 }
                 "float64" | "f64" | "float" | "double" => Ok(self.to_f64().into_py(py)),
                 "float32" | "f32" | "single" => Ok(self.to_f32().into_py(py)),
+                "bool" => {
+                    let bits: Vec<bool> = self.with_slice(|s| s.iter().map(|&x| x != 0).collect());
+                    Ok(VectorBool::from_bools(&bits).into_py(py))
+                }
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'int64', 'int32', 'float64', or 'float32'",
+                    "Unsupported dtype: '{}'. Choose 'bool', 'int64', 'int32', 'float64', or 'float32'",
                     dtype
                 ))),
             }
@@ -285,8 +299,12 @@ impl VectorInt32 {
                 "int64" | "i64" | "int" => Ok(self.to_i64().into_py(py)),
                 "float64" | "f64" | "float" | "double" => Ok(self.to_f64().into_py(py)),
                 "float32" | "f32" | "single" => Ok(self.to_f32().into_py(py)),
+                "bool" => {
+                    let bits: Vec<bool> = self.with_slice(|s| s.iter().map(|&x| x != 0).collect());
+                    Ok(VectorBool::from_bools(&bits).into_py(py))
+                }
                 _ => Err(pyo3::exceptions::PyValueError::new_err(format!(
-                    "Unsupported dtype: '{}'. Choose 'int32', 'int64', 'float64', or 'float32'",
+                    "Unsupported dtype: '{}'. Choose 'bool', 'int32', 'int64', 'float64', or 'float32'",
                     dtype
                 ))),
             }

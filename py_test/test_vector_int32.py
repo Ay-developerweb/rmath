@@ -11,7 +11,7 @@ def test_construction_list():
     assert v.tolist() == [1, 2, 3]
     assert len(v) == 3
     assert v.dtype == "int32"
-    assert v.shape == [3]
+    assert v.shape == (3,)
     assert v.size == 3
     assert v.ndim == 1
 

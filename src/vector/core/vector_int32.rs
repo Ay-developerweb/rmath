@@ -246,7 +246,7 @@ impl VectorInt32 {
     pub fn dtype(&self) -> &str { "int32" }
 
     #[getter]
-    pub fn shape(&self) -> Vec<usize> { vec![self.len_internal()] }
+    pub fn shape(&self) -> (usize,) { (self.len_internal(),) }
 
     #[getter]
     pub fn size(&self) -> usize { self.len_internal() }

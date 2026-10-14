@@ -62,3 +62,32 @@ def test_vector_error_handling():
     v2 = Vector([1.0, 2.0, 3.0])
     with pytest.raises(ValueError, match="same length"):
         v1 + v2
+
+def test_vector_astype_bool_returns_vector_bool():
+    from rmath.vector import Vector32, VectorBool, VectorInt32
+    m = Vector([0.0, 2.5, -1.0]).astype("bool")
+    assert isinstance(m, VectorBool)
+    assert m.tolist() == [False, True, True]
+    m2 = Vector32([1.5, 0.0]).astype("bool")
+    assert isinstance(m2, VectorBool)
+    assert m2.tolist() == [True, False]
+    m3 = VectorInt32([0, 5]).astype("bool")
+    assert isinstance(m3, VectorBool)
+    assert m3.tolist() == [False, True]
+    m4 = rv.VectorInt([0, 7]).astype("bool")
+    assert isinstance(m4, VectorBool)
+    assert m4.tolist() == [False, True]
+    # error message lists bool as a real choice now
+    with pytest.raises(ValueError, match="'bool', 'float64'"):
+        Vector([1.0]).astype("banana")
+
+def test_vector_shape_is_tuple():
+    assert Vector([1.0, 2.0, 3.0]).shape == (3,)
+    assert rv.VectorInt([1, 2]).shape == (2,)
+    assert rv.Vector32([1.0]).shape == (1,)
+
+def test_vector32_repr_class_name():
+    r = repr(rv.Vector32([1.5, 2.5]))
+    assert r.startswith("Vector32([")
+    assert "dtype=float32" in r
+    assert repr(rv.Vector32([])) == "Vector32([], dtype=float32)"
