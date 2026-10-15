@@ -1,6 +1,6 @@
 use pyo3::prelude::*;
 use faer::{Accum, Mat, MatMut, MatRef, Par};
-use faer::linalg::solvers::{DenseSolveCore, Solve};
+use faer::linalg::solvers::{DenseSolveCore, PartialPivLu, Solve};
 use rayon::prelude::*;
 use crate::array::core::Array;
 use crate::vector::Vector;
@@ -322,108 +322,29 @@ impl Array {
     pub fn inv_internal(&self) -> PyResult<Self> {
         self.assert_square("inv")?;
         let n = self.nrows();
-        let lda = n;
-        let mut a = self.to_vec_f64();
+        let a = self.to_vec_f64();
         if a.iter().any(|v| !v.is_finite()) {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "Matrix contains NaN or infinite values."));
         }
-        let pivots = blocked_lu(&mut a, n, lda).ok_or_else(singular_err)?;
+        // faer partial-pivot LU + blocked triangular inverse: measured
+        // 1.6-1.8x faster than the in-house blocked sweep and beats numpy's
+        // LAPACK at n=1000/2000 (secluded lu_bench race, correctness gated
+        // at n=64 against the old path).
+        let mat = unsafe { MatRef::from_raw_parts(a.as_ptr(), n, n, n as isize, 1) };
+        let lu = PartialPivLu::new(mat);
+        let u = lu.U();
         for i in 0..n {
-            let d = a[i * lda + i];
+            let d = u[(i, i)];
             if !d.is_finite() || d.abs() < 1e-12 {
                 return Err(singular_err());
             }
         }
-        let mut g: Vec<usize> = (0..n).collect();
-        for i in 0..n {
-            g.swap(i, pivots[i]);
-        }
+        let inv = lu.inverse();
         let mut x = vec![0.0f64; n * n];
         for i in 0..n {
-            x[i * n + g[i]] = 1.0;
-        }
-        let nblocks = (n + LU_BLOCK - 1) / LU_BLOCK;
-        for bi in 0..nblocks {
-            let ib = bi * LU_BLOCK;
-            let kb = LU_BLOCK.min(n - ib);
-            if n * kb * kb >= LU_PAR_MIN {
-                // columns are independent (row dependencies stay within a column)
-                let xp = ParF64(x.as_mut_ptr());
-                let ap = ParF64(a.as_mut_ptr());
-                (0..n).into_par_iter().for_each(|c| unsafe {
-                    for r in ib..ib + kb {
-                        let arow = ap.add(r * lda);
-                        let mut s = *xp.add(r * n + c);
-                        for kk in ib..r {
-                            s -= *arow.add(kk) * *xp.add(kk * n + c);
-                        }
-                        *xp.add(r * n + c) = s;
-                    }
-                });
-            } else {
-                for r in ib..ib + kb {
-                    let base = r * lda;
-                    for c in 0..n {
-                        let mut s = x[r * n + c];
-                        for k in ib..r {
-                            s -= a[base + k] * x[k * n + c];
-                        }
-                        x[r * n + c] = s;
-                    }
-                }
-            }
-            for bj in (bi + 1)..nblocks {
-                let jb = bj * LU_BLOCK;
-                let nbj = LU_BLOCK.min(n - jb);
-                unsafe {
-                    sub_product(
-                        x.as_mut_ptr().add(jb * n), nbj, n, n,
-                        a.as_ptr().add(jb * lda + ib), kb, lda,
-                        x.as_ptr().add(ib * n), n, n,
-                    );
-                }
-            }
-        }
-        for bi in (0..nblocks).rev() {
-            let ib = bi * LU_BLOCK;
-            let kb = LU_BLOCK.min(n - ib);
-            if n * kb * kb >= LU_PAR_MIN {
-                let xp = ParF64(x.as_mut_ptr());
-                let ap = ParF64(a.as_mut_ptr());
-                (0..n).into_par_iter().for_each(|c| unsafe {
-                    for r in (ib..ib + kb).rev() {
-                        let arow = ap.add(r * lda);
-                        let mut s = *xp.add(r * n + c);
-                        for kk in r + 1..ib + kb {
-                            s -= *arow.add(kk) * *xp.add(kk * n + c);
-                        }
-                        *xp.add(r * n + c) = s / *arow.add(r);
-                    }
-                });
-            } else {
-                for r in (ib..ib + kb).rev() {
-                    let base = r * lda;
-                    let piv = a[base + r];
-                    for c in 0..n {
-                        let mut s = x[r * n + c];
-                        for k in r + 1..ib + kb {
-                            s -= a[base + k] * x[k * n + c];
-                        }
-                        x[r * n + c] = s / piv;
-                    }
-                }
-            }
-            for bj in 0..bi {
-                let jb = bj * LU_BLOCK;
-                let nbj = LU_BLOCK.min(n - jb);
-                unsafe {
-                    sub_product(
-                        x.as_mut_ptr().add(jb * n), nbj, n, n,
-                        a.as_ptr().add(jb * lda + ib), kb, lda,
-                        x.as_ptr().add(ib * n), n, n,
-                    );
-                }
+            for j in 0..n {
+                x[i * n + j] = inv[(i, j)];
             }
         }
         Ok(Self::from_flat(x, vec![n, n]))
@@ -436,9 +357,25 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("b rows != A rows"));
         }
         let k = b.ncols();
-        let (mut lu, pivots) = self.lu_factor_checked()?;
+        let a = self.to_vec_f64();
+        if a.iter().any(|v| !v.is_finite()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Matrix contains NaN or infinite values."));
+        }
+        // faer LU + solve (same race winner as inv; error semantics kept).
+        let mat = unsafe { MatRef::from_raw_parts(a.as_ptr(), n, n, n as isize, 1) };
+        let lu = PartialPivLu::new(mat);
+        let u = lu.U();
+        for i in 0..n {
+            let d = u[(i, i)];
+            if !d.is_finite() || d.abs() < 1e-12 {
+                return Err(solve_singular_err());
+            }
+        }
         let mut rhs = b.to_vec_f64();
-        lu_solve_apply(&mut lu, n, &pivots, &mut rhs, n, k);
+        let rhs_mat =
+            unsafe { MatMut::from_raw_parts_mut(rhs.as_mut_ptr(), n, k, k as isize, 1) };
+        lu.solve_in_place(rhs_mat);
         Ok(Self::from_flat(rhs, vec![n, k]))
     }
 
@@ -448,29 +385,27 @@ impl Array {
         if b.len_internal() != n {
             return Err(pyo3::exceptions::PyValueError::new_err("b length != A rows"));
         }
-        let (mut lu, pivots) = self.lu_factor_checked()?;
-        Ok(b.with_slice(|s| {
-            let mut rhs = s.to_vec();
-            lu_solve_apply(&mut lu, n, &pivots, &mut rhs, n, 1);
-            rhs
-        }))
-    }
-
-    fn lu_factor_checked(&self) -> PyResult<(Vec<f64>, Vec<usize>)> {
-        let n = self.nrows();
-        let mut lu = self.to_vec_f64();
-        if lu.iter().any(|v| !v.is_finite()) {
+        let a = self.to_vec_f64();
+        if a.iter().any(|v| !v.is_finite()) {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "Matrix contains NaN or infinite values."));
         }
-        let pivots = blocked_lu(&mut lu, n, n).ok_or_else(solve_singular_err)?;
+        let mat = unsafe { MatRef::from_raw_parts(a.as_ptr(), n, n, n as isize, 1) };
+        let lu = PartialPivLu::new(mat);
+        let u = lu.U();
         for i in 0..n {
-            let d = lu[i * n + i];
+            let d = u[(i, i)];
             if !d.is_finite() || d.abs() < 1e-12 {
                 return Err(solve_singular_err());
             }
         }
-        Ok((lu, pivots))
+        Ok(b.with_slice(|s| {
+            let mut rhs = s.to_vec();
+            let rhs_mat =
+                unsafe { MatMut::from_raw_parts_mut(rhs.as_mut_ptr(), n, 1, 1, 1) };
+            lu.solve_in_place(rhs_mat);
+            rhs
+        }))
     }
 
     pub fn det_internal(&self) -> PyResult<f64> {
@@ -500,28 +435,39 @@ impl Array {
         if a.iter().any(|v| !v.is_finite()) {
             return Ok((f64::NAN, f64::NAN));
         }
-        match blocked_lu(&mut a, n, n) {
-            None => Ok((0.0, f64::NEG_INFINITY)),
-            Some(pivots) => {
-                let mut sign = 1.0f64;
-                let mut logabs = 0.0f64;
-                let mut swaps = 0usize;
-                for i in 0..n {
-                    if pivots[i] != i {
-                        swaps += 1;
-                    }
-                    let u = a[i * n + i];
-                    if u < 0.0 {
-                        sign = -sign;
-                    }
-                    logabs += u.abs().ln();
-                }
-                if swaps % 2 == 1 {
-                    sign = -sign;
-                }
-                Ok((sign, logabs))
+        // faer low-level partial-pivot LU: measured 1.1-1.3x faster than the
+        // in-house blocked_lu and beats numpy's slogdet (lu_bench race).
+        use faer::linalg::lu::partial_pivoting::factor as lu_faer;
+        let params = <lu_faer::PartialPivLuParams as faer::Auto<f64>>::auto();
+        let scratch =
+            lu_faer::lu_in_place_scratch::<usize, f64>(n, n, Par::rayon(0), params.into());
+        let mut perm = vec![0usize; n];
+        let mut perm_inv = vec![0usize; n];
+        let mat = unsafe { MatMut::from_raw_parts_mut(a.as_mut_ptr(), n, n, n as isize, 1) };
+        let (info, _perm) = lu_faer::lu_in_place(
+            mat,
+            &mut perm,
+            &mut perm_inv,
+            Par::rayon(0),
+            faer::dyn_stack::MemStack::new(&mut faer::dyn_stack::MemBuffer::new(scratch)),
+            params.into(),
+        );
+        let mut sign = 1.0f64;
+        let mut logabs = 0.0f64;
+        for i in 0..n {
+            let u = a[i * n + i];
+            if u == 0.0 {
+                return Ok((0.0, f64::NEG_INFINITY));
             }
+            if u < 0.0 {
+                sign = -sign;
+            }
+            logabs += u.abs().ln();
         }
+        if info.transposition_count % 2 == 1 {
+            sign = -sign;
+        }
+        Ok((sign, logabs))
     }
 
     pub fn rank_internal(&self) -> usize {
@@ -827,18 +773,6 @@ const POTRF_BLOCK: usize = 128;
 /// crossover: faer 4.5x faster at n=128, parity at n=512).
 const CHOLESKY_GEMM_MIN: usize = 512;
 
-/// Raw buffer handle for disjoint-column parallel closures.
-#[derive(Clone, Copy)]
-struct ParF64(*mut f64);
-unsafe impl Send for ParF64 {}
-unsafe impl Sync for ParF64 {}
-impl ParF64 {
-    #[inline]
-    unsafe fn add(self, offset: usize) -> *mut f64 {
-        self.0.add(offset)
-    }
-}
-
 fn singular_err() -> PyErr {
     pyo3::exceptions::PyValueError::new_err(
         "Matrix is singular or near-singular (det ~ 0). Cannot compute inverse.")
@@ -872,103 +806,6 @@ unsafe fn sub_product(
         dst, dst_rs as isize, 1,
         -1.0f64,
     );
-}
-
-/// Solve `L U x = P b` in place on `b` (row-major n x k) using the
-/// blocked right-looking structure of `inv_internal`: apply the row
-/// interchanges, blocked forward substitution against the unit-lower
-/// factor, then blocked back substitution against the upper factor.
-fn lu_solve_apply(a: &mut [f64], lda: usize, pivots: &[usize], b: &mut [f64], n: usize, k: usize) {
-    for i in 0..n {
-        let p = pivots[i];
-        if p != i {
-            for c in 0..k {
-                b.swap(i * k + c, p * k + c);
-            }
-        }
-    }
-    let nblocks = (n + LU_BLOCK - 1) / LU_BLOCK;
-    for bi in 0..nblocks {
-        let ib = bi * LU_BLOCK;
-        let kb = LU_BLOCK.min(n - ib);
-        if n * kb * kb >= LU_PAR_MIN {
-            let bp = ParF64(b.as_mut_ptr());
-            let ap = ParF64(a.as_mut_ptr());
-            (0..k).into_par_iter().for_each(|c| unsafe {
-                for r in ib..ib + kb {
-                    let arow = ap.add(r * lda);
-                    let mut s = *bp.add(r * k + c);
-                    for kk in ib..r {
-                        s -= *arow.add(kk) * *bp.add(kk * k + c);
-                    }
-                    *bp.add(r * k + c) = s;
-                }
-            });
-        } else {
-            for r in ib..ib + kb {
-                let base = r * lda;
-                for c in 0..k {
-                    let mut s = b[r * k + c];
-                    for kk in ib..r {
-                        s -= a[base + kk] * b[kk * k + c];
-                    }
-                    b[r * k + c] = s;
-                }
-            }
-        }
-        for bj in (bi + 1)..nblocks {
-            let jb = bj * LU_BLOCK;
-            let nbj = LU_BLOCK.min(n - jb);
-            unsafe {
-                sub_product(
-                    b.as_mut_ptr().add(jb * k), nbj, k, k,
-                    a.as_ptr().add(jb * lda + ib), kb, lda,
-                    b.as_ptr().add(ib * k), k, k,
-                );
-            }
-        }
-    }
-    for bi in (0..nblocks).rev() {
-        let ib = bi * LU_BLOCK;
-        let kb = LU_BLOCK.min(n - ib);
-        if n * kb * kb >= LU_PAR_MIN {
-            let bp = ParF64(b.as_mut_ptr());
-            let ap = ParF64(a.as_mut_ptr());
-            (0..k).into_par_iter().for_each(|c| unsafe {
-                for r in (ib..ib + kb).rev() {
-                    let arow = ap.add(r * lda);
-                    let mut s = *bp.add(r * k + c);
-                    for kk in r + 1..ib + kb {
-                        s -= *arow.add(kk) * *bp.add(kk * k + c);
-                    }
-                    *bp.add(r * k + c) = s / *arow.add(r);
-                }
-            });
-        } else {
-            for r in (ib..ib + kb).rev() {
-                let base = r * lda;
-                let piv = a[base + r];
-                for c in 0..k {
-                    let mut s = b[r * k + c];
-                    for kk in r + 1..ib + kb {
-                        s -= a[base + kk] * b[kk * k + c];
-                    }
-                    b[r * k + c] = s / piv;
-                }
-            }
-        }
-        for bj in 0..bi {
-            let jb = bj * LU_BLOCK;
-            let nbj = LU_BLOCK.min(n - jb);
-            unsafe {
-                sub_product(
-                    b.as_mut_ptr().add(jb * k), nbj, k, k,
-                    a.as_ptr().add(jb * lda + ib), kb, lda,
-                    b.as_ptr().add(ib * k), k, k,
-                );
-            }
-        }
-    }
 }
 
 /// Right-looking blocked LU with partial pivoting (getrf-style), row-major.
