@@ -87,6 +87,12 @@ Usage:
     m.add_function(wrap_pyfunction!(core::vector::vector_randn, m)?)?;
     m.add_function(wrap_pyfunction!(core::vector::rand_seeded, m)?)?;
     m.add_function(wrap_pyfunction!(core::vector::randn_seeded, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::manual_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::seed_alias, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::integers, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::randint, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::permutation, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::choice, m)?)?;
     m.add_function(wrap_pyfunction!(conversion::numpy::from_numpy, m)?)?;
 
     // --- Math ---

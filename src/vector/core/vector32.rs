@@ -430,14 +430,16 @@ impl Vector32 {
     }
 
     #[staticmethod]
-    pub fn random(n: usize) -> Self {
-        let v64 = super::vector::vector_rand(n);
+    #[pyo3(signature = (n, seed = None))]
+    pub fn random(n: usize, seed: Option<u64>) -> Self {
+        let v64 = super::vector::vector_rand(n, seed);
         v64.to_f32()
     }
 
     #[staticmethod]
-    pub fn randn(n: usize) -> Self {
-        let v64 = super::vector::vector_randn(n);
+    #[pyo3(signature = (n, seed = None))]
+    pub fn randn(n: usize, seed: Option<u64>) -> Self {
+        let v64 = super::vector::vector_randn(n, seed);
         v64.to_f32()
     }
 

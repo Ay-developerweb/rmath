@@ -53,10 +53,17 @@ Examples:
     m.add_class::<core::ArrayBool>()?;
     m.add_class::<core::ArrayBoolIter>()?;
     m.add_class::<Tensor>()?;
+    m.add_class::<crate::rng::Generator>()?;
     m.add_class::<optimizers::SGD>()?;
     m.add_class::<optimizers::Adam>()?;
     m.add_function(wrap_pyfunction!(autograd::is_grad_enabled, m)?)?;
     m.add_function(wrap_pyfunction!(autograd::set_grad_enabled, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::manual_seed, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::seed_alias, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::integers, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::randint, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::permutation, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::rng::choice, m)?)?;
 
     // Submodules
     let linalg_mod = PyModule::new(py, "linalg")?;

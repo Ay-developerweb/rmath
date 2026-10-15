@@ -3119,19 +3119,19 @@ pub fn ones(rows: usize, cols: usize) -> Array {
 ///
 /// Example:
 ///     >>> ra.randn(100, 100) # Create 100x100 weight matrix
-#[pyfunction(signature = (*shape))]
-pub fn randn(shape: Vec<usize>) -> Array {
-    Array::randn(shape)
+#[pyfunction(signature = (*shape, seed = None))]
+pub fn randn(shape: Vec<usize>, seed: Option<u64>) -> Array {
+    Array::randn(shape, seed)
 }
 
-#[pyfunction(signature = (*shape))]
-pub fn rand_uniform(shape: Vec<usize>) -> Array {
-    Array::rand_uniform(shape)
+#[pyfunction(signature = (*shape, seed = None))]
+pub fn rand_uniform(shape: Vec<usize>, seed: Option<u64>) -> Array {
+    Array::rand_uniform(shape, seed)
 }
 
-#[pyfunction(name = "rand", signature = (*shape))]
-pub fn array_rand(shape: Vec<usize>) -> Array {
-    Array::rand_uniform(shape)
+#[pyfunction(name = "rand", signature = (*shape, seed = None))]
+pub fn array_rand(shape: Vec<usize>, seed: Option<u64>) -> Array {
+    Array::rand_uniform(shape, seed)
 }
 
 #[pyfunction]
@@ -3144,14 +3144,14 @@ pub fn randn_seeded(shape: Vec<usize>, seed: u64) -> Array {
     Array::randn_seeded(shape, seed)
 }
 
-#[pyfunction(signature = (low, high, *shape))]
-pub fn uniform(low: f64, high: f64, shape: Vec<usize>) -> Array {
-    Array::uniform(low, high, shape)
+#[pyfunction(signature = (low, high, *shape, seed = None))]
+pub fn uniform(low: f64, high: f64, shape: Vec<usize>, seed: Option<u64>) -> Array {
+    Array::uniform(low, high, shape, seed)
 }
 
-#[pyfunction(signature = (loc, scale, *shape))]
-pub fn normal(loc: f64, scale: f64, shape: Vec<usize>) -> Array {
-    Array::normal(loc, scale, shape)
+#[pyfunction(signature = (loc, scale, *shape, seed = None))]
+pub fn normal(loc: f64, scale: f64, shape: Vec<usize>, seed: Option<u64>) -> Array {
+    Array::normal(loc, scale, shape, seed)
 }
 
 macro_rules! binary_elem_op {

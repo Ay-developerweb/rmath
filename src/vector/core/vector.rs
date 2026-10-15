@@ -289,8 +289,9 @@ impl Vector {
     ///     >>> len(Vector.random(5))
     ///     5
     #[staticmethod]
-    pub fn random(n: usize) -> Self {
-        vector_rand(n)
+    #[pyo3(signature = (n, seed = None))]
+    pub fn random(n: usize, seed: Option<u64>) -> Self {
+        vector_rand(n, seed)
     }
 
     /// Create a Vector of `n` standard-normal (Z ~ N(0,1)) samples.
@@ -300,8 +301,9 @@ impl Vector {
     ///     >>> len(Vector.randn(5))
     ///     5
     #[staticmethod]
-    pub fn randn(n: usize) -> Self {
-        vector_randn(n)
+    #[pyo3(signature = (n, seed = None))]
+    pub fn randn(n: usize, seed: Option<u64>) -> Self {
+        vector_randn(n, seed)
     }
 
     /// Create a reproducible uniform-random Vector using a fixed seed.
@@ -619,18 +621,10 @@ pub fn vector_range(
 /// Examples:
 ///     >>> from rmath.vector import rand
 ///     >>> v = rand(100)
-#[pyfunction(name = "rand")]
-pub fn vector_rand(n: usize) -> Vector {
-    let data: Vec<f64> = if n >= 8192 {
-        (0..n)
-            .into_par_iter()
-            .map_init(|| ::rand::thread_rng(), |rng, _| rng.r#gen::<f64>())
-            .collect()
-    } else {
-        let mut rng = ::rand::thread_rng();
-        (0..n).map(|_| rng.r#gen::<f64>()).collect()
-    };
-    Vector::new(data)
+#[pyfunction(name = "rand", signature = (n, seed = None))]
+pub fn vector_rand(n: usize, seed: Option<u64>) -> Vector {
+    let seed = seed.or_else(crate::rng::global_seed);
+    Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, seed))
 }
 
 /// Standard-normal random vector (mean=0, std=1).
@@ -638,38 +632,25 @@ pub fn vector_rand(n: usize) -> Vector {
 /// Examples:
 ///     >>> from rmath.vector import randn
 ///     >>> v = randn(100)
-#[pyfunction(name = "randn")]
-pub fn vector_randn(n: usize) -> Vector {
-    let data: Vec<f64> = if n >= 8192 {
-        (0..n)
-            .into_par_iter()
-            .map_init(|| ::rand::thread_rng(), |rng, _| rng.sample(StandardNormal))
-            .collect()
-    } else {
-        let mut rng = ::rand::thread_rng();
-        let dist = StandardNormal;
-        (0..n).map(|_| dist.sample(&mut rng)).collect()
-    };
-    Vector::new(data)
+#[pyfunction(name = "randn", signature = (n, seed = None))]
+pub fn vector_randn(n: usize, seed: Option<u64>) -> Vector {
+    let seed = seed.or_else(crate::rng::global_seed);
+    Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, seed))
 }
 
-/// Seeded uniform random vector — reproducible.
-/// Uses StdRng (ChaCha-based, available in rand 0.8 without extra features).
+/// Seeded uniform random vector — reproducible AND parallel.
 #[pyfunction]
 pub fn rand_seeded(n: usize, seed: u64) -> Vector {
     vector_rand_seeded(n, seed)
 }
 
-/// Seeded standard-normal random vector — reproducible.
+/// Seeded standard-normal random vector — reproducible AND parallel.
 #[pyfunction]
 pub fn randn_seeded(n: usize, seed: u64) -> Vector {
-    let mut rng = StdRng::seed_from_u64(seed);
-    let dist = StandardNormal;
-    Vector::new((0..n).map(|_| dist.sample(&mut rng)).collect())
+    Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, Some(seed)))
 }
 
 /// Internal — callable from core.rs without PyO3 overhead.
 pub fn vector_rand_seeded(n: usize, seed: u64) -> Vector {
-    let mut rng = StdRng::seed_from_u64(seed);
-    Vector::new((0..n).map(|_| rng.r#gen::<f64>()).collect())
+    Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, Some(seed)))
 }

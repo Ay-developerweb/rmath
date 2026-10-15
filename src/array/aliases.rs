@@ -28,6 +28,12 @@ impl Array {
         self.abs()
     }
 
+    /// Materialize this array broadcast to `shape` (numpy right-aligned rules).
+    #[pyo3(name = "broadcast_to", signature = (shape,))]
+    pub fn broadcast_to_py(&self, shape: Vec<usize>) -> PyResult<Self> {
+        self.broadcast_to(shape)
+    }
+
     /// Full transpose: reverses all axes (numpy `.T` rule). Zero-copy view.
     #[getter]
     #[pyo3(name = "T")]

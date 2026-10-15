@@ -1,10 +1,29 @@
 use pyo3::prelude::*;
 use crate::array::core::Array;
-use crate::array::autograd::Tensor;
+use crate::array::autograd::{Reduction, Tensor};
 use crate::vector::kernels::fast_exp;
 use crate::vector::Vector;
 use rayon::prelude::*;
 use rand::{Rng, SeedableRng};
+
+/// Assemble a loss result: mean/sum → float, none → per-element Array.
+fn finish_loss(
+    py: Python<'_>,
+    red: Reduction,
+    total: f64,
+    divisor: f64,
+    none_out: Option<Array>,
+) -> PyResult<Py<PyAny>> {
+    match red {
+        Reduction::None_ => Ok(none_out
+            .expect("internal error: none-reduction loss output missing")
+            .into_pyobject(py)?
+            .into_any()
+            .unbind()),
+        Reduction::Mean => Ok((total / divisor).into_pyobject(py)?.into_any().unbind()),
+        Reduction::Sum => Ok(total.into_pyobject(py)?.into_any().unbind()),
+    }
+}
 
 pub fn register_nn(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.setattr(
@@ -13,7 +32,9 @@ pub fn register_nn(m: &Bound<'_, PyModule>) -> PyResult<()> {
         Provides high-performance, SIMD-accelerated activation functions, \
         loss functions, normalization layers, and weight initializers.\n\n\
         Activations: relu, sigmoid, leaky_relu, gelu, softmax\n\
-        Loss: mse_loss, cross_entropy_loss\n\
+        Loss: mse_loss, mae_loss/l1_loss, huber_loss/smooth_l1_loss,\n\
+        binary_cross_entropy, binary_cross_entropy_with_logits/bce_with_logits_loss,\n\
+        cross_entropy_loss, nll_loss, kl_div (all accept reduction=)\n\
         Layers: batch_norm, layer_norm, dropout",
     )?;
 
@@ -26,7 +47,16 @@ pub fn register_nn(m: &Bound<'_, PyModule>) -> PyResult<()> {
     
     // Loss
     m.add_function(wrap_pyfunction!(mse_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(mae_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(l1_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(huber_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(smooth_l1_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(binary_cross_entropy, m)?)?;
+    m.add_function(wrap_pyfunction!(binary_cross_entropy_with_logits, m)?)?;
+    m.add_function(wrap_pyfunction!(bce_with_logits_loss, m)?)?;
     m.add_function(wrap_pyfunction!(cross_entropy_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(nll_loss, m)?)?;
+    m.add_function(wrap_pyfunction!(kl_div, m)?)?;
     
     // Layers
     m.add_function(wrap_pyfunction!(batch_norm, m)?)?;
@@ -435,101 +465,381 @@ impl Array {
     }
 
     // ── Loss functions ────────────────────────────────────────────────────
+    //
+    // All losses accept reduction="mean"|"sum"|"none" (torch naming; mean
+    // keeps the historical default). mean/sum return a float; "none" returns
+    // a per-element (per-row for CE/NLL) loss Array. Targets broadcast to
+    // the prediction shape where numpy rules allow.
 
     /// Compute the Mean Squared Error (MSE) loss between this array and Target.
-    pub fn mse_loss(&self, target: &Array) -> PyResult<f64> {
-        if self.shape != target.shape {
-            return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
-        }
-        if !self.is_f32() && self.is_contiguous() && target.is_contiguous() {
-            let s_d = self.data();
-            let t_d = target.data();
-            return Ok(crate::vector::simd_trig::mse_loss_batch(&s_d, &t_d));
-        }
+    #[pyo3(signature = (target, reduction = "mean"))]
+    pub fn mse_loss(&self, py: Python<'_>, target: &Array, reduction: &str) -> PyResult<Py<PyAny>> {
+        let red = Reduction::parse(reduction)?;
+        let t = self.loss_target_arr(target)?;
         let n = self.len() as f64;
-        let loss = self.with_slice_f64(|s_d| {
-            target.with_slice_f64(|t_d| {
-                s_d.par_iter().zip(t_d.par_iter())
-                    .map(|(&p, &t)| {
-                        let diff = p - t;
-                        diff * diff
-                    }).sum::<f64>() / n
-            })
-        });
-        Ok(loss)
+        if !red.is_none()
+            && self.shape == t.shape
+            && !self.is_f32()
+            && self.is_contiguous()
+            && t.is_contiguous()
+        {
+            let mean = crate::vector::simd_trig::mse_loss_batch(&self.data(), &t.data());
+            return match red {
+                Reduction::Mean => Ok(mean.into_pyobject(py)?.into_any().unbind()),
+                _ => Ok((mean * n).into_pyobject(py)?.into_any().unbind()),
+            };
+        }
+        let (sum, per_elem) = if red.is_none() {
+            let v = self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&p, &ti)| {
+                        let d = p - ti;
+                        d * d
+                    }).collect::<Vec<f64>>()
+                })
+            });
+            (0.0, Some(Array::from_flat(v, self.shape.clone())))
+        } else {
+            (self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&p, &ti)| {
+                        let d = p - ti;
+                        d * d
+                    }).sum::<f64>()
+                })
+            }), None)
+        };
+        finish_loss(py, red, sum, n, per_elem)
     }
 
     /// Mean Absolute Error
-    pub fn mae_loss(&self, target: &Array) -> PyResult<f64> {
-        if self.shape != target.shape {
-            return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
-        }
+    #[pyo3(signature = (target, reduction = "mean"))]
+    pub fn mae_loss(&self, py: Python<'_>, target: &Array, reduction: &str) -> PyResult<Py<PyAny>> {
+        let red = Reduction::parse(reduction)?;
+        let t = self.loss_target_arr(target)?;
         let n = self.len() as f64;
-        let loss = self.with_slice_f64(|s_d| {
-            target.with_slice_f64(|t_d| {
-                s_d.par_iter().zip(t_d.par_iter())
-                    .map(|(&p, &t)| (p - t).abs()).sum::<f64>() / n
-            })
-        });
-        Ok(loss)
+        let (sum, per_elem) = if red.is_none() {
+            let v = self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&p, &ti)| (p - ti).abs()).collect::<Vec<f64>>()
+                })
+            });
+            (0.0, Some(Array::from_flat(v, self.shape.clone())))
+        } else {
+            (self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&p, &ti)| (p - ti).abs()).sum::<f64>()
+                })
+            }), None)
+        };
+        finish_loss(py, red, sum, n, per_elem)
+    }
+
+    /// Torch-style alias of `mae_loss`.
+    #[pyo3(signature = (target, reduction = "mean"))]
+    pub fn l1_loss(&self, py: Python<'_>, target: &Array, reduction: &str) -> PyResult<Py<PyAny>> {
+        self.mae_loss(py, target, reduction)
     }
 
     /// Huber loss (smooth L1)
-    pub fn huber_loss(&self, target: &Array, delta: f64) -> PyResult<f64> {
-        if self.shape != target.shape {
-            return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
-        }
+    #[pyo3(signature = (target, delta = 1.0, reduction = "mean"))]
+    pub fn huber_loss(&self, py: Python<'_>, target: &Array, delta: f64, reduction: &str) -> PyResult<Py<PyAny>> {
+        let red = Reduction::parse(reduction)?;
+        let t = self.loss_target_arr(target)?;
         let n = self.len() as f64;
-        let loss = self.with_slice_f64(|s_d| {
-            target.with_slice_f64(|t_d| {
-                s_d.par_iter().zip(t_d.par_iter()).map(|(&p, &t)| {
-                    let e = (p - t).abs();
-                    if e <= delta { 0.5 * e * e } else { delta * (e - 0.5 * delta) }
-                }).sum::<f64>() / n
-            })
-        });
-        Ok(loss)
+        let f = move |p: f64, ti: f64| {
+            let e = (p - ti).abs();
+            if e <= delta { 0.5 * e * e } else { delta * (e - 0.5 * delta) }
+        };
+        let (sum, per_elem) = if red.is_none() {
+            let v = self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&p, &ti)| f(p, ti)).collect::<Vec<f64>>()
+                })
+            });
+            (0.0, Some(Array::from_flat(v, self.shape.clone())))
+        } else {
+            (self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&p, &ti)| f(p, ti)).sum::<f64>()
+                })
+            }), None)
+        };
+        finish_loss(py, red, sum, n, per_elem)
+    }
+
+    /// Torch-style alias of `huber_loss` (beta plays delta's role).
+    #[pyo3(signature = (target, beta = 1.0, reduction = "mean"))]
+    pub fn smooth_l1_loss(&self, py: Python<'_>, target: &Array, beta: f64, reduction: &str) -> PyResult<Py<PyAny>> {
+        self.huber_loss(py, target, beta, reduction)
     }
 
     /// Binary cross-entropy (predictions must be probabilities)
-    pub fn binary_cross_entropy(&self, target: &Array) -> PyResult<f64> {
-        if self.shape != target.shape {
-            return Err(pyo3::exceptions::PyValueError::new_err("Shape mismatch"));
-        }
-        let eps = 1e-15;
+    #[pyo3(signature = (target, reduction = "mean"))]
+    pub fn binary_cross_entropy(&self, py: Python<'_>, target: &Array, reduction: &str) -> PyResult<Py<PyAny>> {
+        let red = Reduction::parse(reduction)?;
+        let t = self.loss_target_arr(target)?;
         let n = self.len() as f64;
-        let loss = self.with_slice_f64(|s_d| {
-            target.with_slice_f64(|t_d| {
-                s_d.par_iter().zip(t_d.par_iter()).map(|(&p, &t)| {
-                    let p = p.clamp(eps, 1.0 - eps);
-                    -(t * p.ln() + (1.0 - t) * (1.0 - p).ln())
-                }).sum::<f64>() / n
-            })
-        });
-        Ok(loss)
+        let eps = 1e-15;
+        let (sum, per_elem) = if red.is_none() {
+            let v = self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&p, &ti)| {
+                        let pc = p.clamp(eps, 1.0 - eps);
+                        -(ti * pc.ln() + (1.0 - ti) * (1.0 - pc).ln())
+                    }).collect::<Vec<f64>>()
+                })
+            });
+            (0.0, Some(Array::from_flat(v, self.shape.clone())))
+        } else {
+            (self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&p, &ti)| {
+                        let pc = p.clamp(eps, 1.0 - eps);
+                        -(ti * pc.ln() + (1.0 - ti) * (1.0 - pc).ln())
+                    }).sum::<f64>()
+                })
+            }), None)
+        };
+        finish_loss(py, red, sum, n, per_elem)
     }
 
-    /// Compute the Cross-Entropy loss.
+    /// Binary cross-entropy with logits (fused sigmoid — stable for any logits)
+    #[pyo3(signature = (target, reduction = "mean"))]
+    pub fn binary_cross_entropy_with_logits(&self, py: Python<'_>, target: &Array, reduction: &str) -> PyResult<Py<PyAny>> {
+        let red = Reduction::parse(reduction)?;
+        let t = self.loss_target_arr(target)?;
+        let n = self.len() as f64;
+        let f = |x: f64, y: f64| x.max(0.0) - x * y + (1.0 + (-x.abs()).exp()).ln();
+        let (sum, per_elem) = if red.is_none() {
+            let v = self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&x, &y)| f(x, y)).collect::<Vec<f64>>()
+                })
+            });
+            (0.0, Some(Array::from_flat(v, self.shape.clone())))
+        } else {
+            (self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&x, &y)| f(x, y)).sum::<f64>()
+                })
+            }), None)
+        };
+        finish_loss(py, red, sum, n, per_elem)
+    }
+
+    /// Torch-style alias of `binary_cross_entropy_with_logits`.
+    #[pyo3(signature = (target, reduction = "mean"))]
+    pub fn bce_with_logits_loss(&self, py: Python<'_>, target: &Array, reduction: &str) -> PyResult<Py<PyAny>> {
+        self.binary_cross_entropy_with_logits(py, target, reduction)
+    }
+
+    /// Compute the Cross-Entropy loss (raw logits input, torch-style).
     ///
-    /// Requires that this array contains log-probabilities (e.g., from `log_softmax`).
-    /// Labels should be a list of integer class indices.
+    /// `target` is either integer class labels (one per row) or a matrix of
+    /// soft probability targets with the same shape as the logits. For
+    /// log-probability inputs use `nll_loss`.
     ///
     /// Examples:
     ///     >>> import rmath.array as ra
-    ///     >>> log_probs = ra.Array([[-0.1, -2.3, -4.5]])
-    ///     >>> log_probs.cross_entropy_loss([0])
-    ///     0.1
-    pub fn cross_entropy_loss(&self, labels: Vec<usize>) -> PyResult<f64> {
+    ///     >>> logits = ra.Array([[-0.1, -2.3, -4.5]])
+    ///     >>> logits.cross_entropy_loss([0])
+    #[pyo3(signature = (target, reduction = "mean", ignore_index = -100, weight = None))]
+    pub fn cross_entropy_loss(
+        &self,
+        py: Python<'_>,
+        target: &Bound<'_, PyAny>,
+        reduction: &str,
+        ignore_index: i64,
+        weight: Option<Vec<f64>>,
+    ) -> PyResult<Py<PyAny>> {
+        let red = Reduction::parse(reduction)?;
+        if let Ok(labels) = target.extract::<Vec<i64>>() {
+            let r = self.nrows();
+            let c = self.ncols();
+            if labels.len() != r {
+                return Err(pyo3::exceptions::PyValueError::new_err("labels len mismatch"));
+            }
+            if let Some(w) = &weight {
+                if w.len() != c {
+                    return Err(pyo3::exceptions::PyValueError::new_err("weight len must equal number of classes"));
+                }
+            }
+            for &l in &labels {
+                if l != ignore_index && (l < 0 || l as usize >= c) {
+                    return Err(pyo3::exceptions::PyValueError::new_err("label out of range"));
+                }
+            }
+            let (row_losses, valid, wsum) = self.with_slice_f64(|d| {
+                let per_row: Vec<f64> = (0..r).into_par_iter().map(|i| {
+                    let lbl = labels[i];
+                    if lbl == ignore_index {
+                        0.0
+                    } else {
+                        let s = i * c;
+                        let row = &d[s..s + c];
+                        let row_max = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                        let lse = row_max + row.iter().map(|&x| (x - row_max).exp()).sum::<f64>().ln();
+                        let w = weight.as_ref().map_or(1.0, |wv| wv[lbl as usize]);
+                        w * (lse - d[s + lbl as usize])
+                    }
+                }).collect();
+                let valid = labels.iter().filter(|&&l| l != ignore_index).count();
+                let wsum: f64 = labels.iter()
+                    .map(|&l| if l == ignore_index { 0.0 } else { weight.as_ref().map_or(1.0, |wv| wv[l as usize]) })
+                    .sum();
+                (per_row, valid, wsum)
+            });
+            let total: f64 = row_losses.iter().sum();
+            let divisor = match red {
+                Reduction::Mean => {
+                    if weight.is_some() { wsum.max(1e-300) } else { valid.max(1) as f64 }
+                }
+                _ => 1.0,
+            };
+            let none_out = red.is_none().then(|| Array::from_flat(row_losses, vec![r]));
+            return finish_loss(py, red, total, divisor, none_out);
+        }
+        // soft probability targets
+        let tarr = target.extract::<PyRef<Array>>().map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err("target must be label list or probability Array")
+        })?;
+        if tarr.shape != self.shape {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "soft-target cross entropy requires target shape == input shape",
+            ));
+        }
         let r = self.nrows();
+        let c = self.ncols();
+        let per_row: Vec<f64> = self.with_slice_f64(|d| {
+            tarr.with_slice_f64(|td| {
+                (0..r).into_par_iter().map(|i| {
+                    let s = i * c;
+                    let row = &d[s..s + c];
+                    let row_max = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                    let lse = row_max + row.iter().map(|&x| (x - row_max).exp()).sum::<f64>().ln();
+                    let mut acc = 0.0;
+                    for j in 0..c {
+                        let ptj = td[s + j];
+                        if ptj != 0.0 {
+                            acc += ptj * (lse - d[s + j]);
+                        }
+                    }
+                    acc
+                }).collect::<Vec<f64>>()
+            })
+        });
+        let total: f64 = per_row.iter().sum();
+        let divisor = if r == 0 { 1.0 } else { r as f64 };
+        let none_out = red.is_none().then(|| Array::from_flat(per_row, vec![r]));
+        finish_loss(py, red, total, divisor, none_out)
+    }
+
+    /// Negative log-likelihood on log-probabilities; `labels` are class
+    /// indices, one per row.
+    #[pyo3(signature = (labels, ignore_index = -100, weight = None, reduction = "mean"))]
+    pub fn nll_loss(
+        &self,
+        py: Python<'_>,
+        labels: Vec<i64>,
+        ignore_index: i64,
+        weight: Option<Vec<f64>>,
+        reduction: &str,
+    ) -> PyResult<Py<PyAny>> {
+        let red = Reduction::parse(reduction)?;
+        let r = self.nrows();
+        let c = self.ncols();
         if labels.len() != r {
             return Err(pyo3::exceptions::PyValueError::new_err("labels len mismatch"));
         }
-        let c = self.ncols();
-        let loss: f64 = self.with_slice_f64(|d| {
-            labels.iter().enumerate()
-                .map(|(i, &lbl)| -d[i*c + lbl]).sum::<f64>() / r as f64
+        if let Some(w) = &weight {
+            if w.len() != c {
+                return Err(pyo3::exceptions::PyValueError::new_err("weight len must equal number of classes"));
+            }
+        }
+        for &l in &labels {
+            if l != ignore_index && (l < 0 || l as usize >= c) {
+                return Err(pyo3::exceptions::PyValueError::new_err("label out of range"));
+            }
+        }
+        let row_losses: Vec<f64> = self.with_slice_f64(|d| {
+            (0..r).into_par_iter().map(|i| {
+                let lbl = labels[i];
+                if lbl == ignore_index {
+                    0.0
+                } else {
+                    let w = weight.as_ref().map_or(1.0, |wv| wv[lbl as usize]);
+                    -w * d[i * c + lbl as usize]
+                }
+            }).collect()
         });
-        Ok(loss)
+        let total: f64 = row_losses.iter().sum();
+        let wsum: f64 = labels.iter()
+            .map(|&l| if l == ignore_index { 0.0 } else { weight.as_ref().map_or(1.0, |wv| wv[l as usize]) })
+            .sum();
+        let divisor = match red {
+            Reduction::Mean => {
+                if weight.is_some() { wsum.max(1e-300) } else { labels.iter().filter(|&&l| l != ignore_index).count().max(1) as f64 }
+            }
+            _ => 1.0,
+        };
+        let none_out = red.is_none().then(|| Array::from_flat(row_losses, vec![r]));
+        finish_loss(py, red, total, divisor, none_out)
+    }
+
+    /// Kullback–Leibler divergence. `self` holds log-probs of q; `target`
+    /// holds probs of p. element = p * (log p - log q).
+    #[pyo3(signature = (target, reduction = "batchmean"))]
+    pub fn kl_div(&self, py: Python<'_>, target: &Array, reduction: &str) -> PyResult<Py<PyAny>> {
+        let divisor = match reduction {
+            "none" | "sum" => 1.0,
+            "mean" => self.len() as f64,
+            "batchmean" => {
+                let b = if self.ndim() >= 2 { self.nrows() } else { self.len() };
+                b as f64
+            }
+            _ => {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "reduction must be 'none', 'mean', 'sum', or 'batchmean'",
+                ))
+            }
+        };
+        let red = match reduction {
+            "none" => Reduction::None_,
+            "sum" => Reduction::Sum,
+            _ => Reduction::Mean,
+        };
+        let none_out = reduction == "none";
+        let t = self.loss_target_arr(target)?;
+        let (total, per_elem) = if none_out {
+            let v = self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&xi, &pi)| {
+                        if pi == 0.0 { 0.0 } else { pi * (pi.ln() - xi) }
+                    }).collect::<Vec<f64>>()
+                })
+            });
+            (0.0, Some(Array::from_flat(v, self.shape.clone())))
+        } else {
+            (self.with_slice_f64(|sd| {
+                t.with_slice_f64(|td| {
+                    sd.par_iter().zip(td.par_iter()).map(|(&xi, &pi)| {
+                        if pi == 0.0 { 0.0 } else { pi * (pi.ln() - xi) }
+                    }).sum::<f64>()
+                })
+            }), None)
+        };
+        finish_loss(py, red, total, divisor, per_elem)
+    }
+
+    /// Broadcast a loss target to this array's shape (cheap Arc clone if
+    /// shapes already match).
+    fn loss_target_arr(&self, target: &Array) -> PyResult<Array> {
+        if self.shape == target.shape {
+            Ok(target.clone())
+        } else {
+            target.broadcast_to(self.shape.clone())
+        }
     }
 
     // ── Normalization ─────────────────────────────────────────────────────
@@ -808,20 +1118,149 @@ pub fn softmax(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     }
 }
 
+// ── Loss module functions (accept Array or Tensor) ─────────────────────
+//
+// Tensor path → differentiable scalar/per-element Tensor; Array path →
+// float (mean/sum) or per-element Array (none).
+
 #[pyfunction]
-pub fn mse_loss(a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>) -> PyResult<f64> {
+#[pyo3(signature = (a, target, reduction = "mean"))]
+pub fn mse_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
+    if let Ok(t) = a.extract::<PyRef<Tensor>>() {
+        return Ok(t.mse_loss(target, reduction)?.into_pyobject(py)?.into_any().unbind());
+    }
     if let Ok(arr_a) = a.extract::<PyRef<Array>>() {
         if let Ok(arr_t) = target.extract::<PyRef<Array>>() {
-            return arr_a.mse_loss(&arr_t);
+            return arr_a.mse_loss(py, &arr_t, reduction);
         }
     }
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
 #[pyfunction]
-pub fn cross_entropy_loss(a: &Bound<'_, PyAny>, labels: Vec<usize>) -> PyResult<f64> {
+#[pyo3(signature = (a, target, reduction = "mean"))]
+pub fn mae_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
+    if let Ok(t) = a.extract::<PyRef<Tensor>>() {
+        return Ok(t.mae_loss(target, reduction)?.into_pyobject(py)?.into_any().unbind());
+    }
+    if let Ok(arr_a) = a.extract::<PyRef<Array>>() {
+        if let Ok(arr_t) = target.extract::<PyRef<Array>>() {
+            return arr_a.mae_loss(py, &arr_t, reduction);
+        }
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, target, reduction = "mean"))]
+pub fn l1_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
+    mae_loss(py, a, target, reduction)
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, target, delta = 1.0, reduction = "mean"))]
+pub fn huber_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, delta: f64, reduction: &str) -> PyResult<Py<PyAny>> {
+    if let Ok(t) = a.extract::<PyRef<Tensor>>() {
+        return Ok(t.huber_loss(target, delta, reduction)?.into_pyobject(py)?.into_any().unbind());
+    }
+    if let Ok(arr_a) = a.extract::<PyRef<Array>>() {
+        if let Ok(arr_t) = target.extract::<PyRef<Array>>() {
+            return arr_a.huber_loss(py, &arr_t, delta, reduction);
+        }
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, target, beta = 1.0, reduction = "mean"))]
+pub fn smooth_l1_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, beta: f64, reduction: &str) -> PyResult<Py<PyAny>> {
+    huber_loss(py, a, target, beta, reduction)
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, target, reduction = "mean"))]
+pub fn binary_cross_entropy(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
+    if let Ok(t) = a.extract::<PyRef<Tensor>>() {
+        return Ok(t.binary_cross_entropy(target, reduction)?.into_pyobject(py)?.into_any().unbind());
+    }
+    if let Ok(arr_a) = a.extract::<PyRef<Array>>() {
+        if let Ok(arr_t) = target.extract::<PyRef<Array>>() {
+            return arr_a.binary_cross_entropy(py, &arr_t, reduction);
+        }
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, target, reduction = "mean"))]
+pub fn binary_cross_entropy_with_logits(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
+    if let Ok(t) = a.extract::<PyRef<Tensor>>() {
+        return Ok(t.binary_cross_entropy_with_logits(target, reduction)?.into_pyobject(py)?.into_any().unbind());
+    }
+    if let Ok(arr_a) = a.extract::<PyRef<Array>>() {
+        if let Ok(arr_t) = target.extract::<PyRef<Array>>() {
+            return arr_a.binary_cross_entropy_with_logits(py, &arr_t, reduction);
+        }
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, target, reduction = "mean"))]
+pub fn bce_with_logits_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
+    binary_cross_entropy_with_logits(py, a, target, reduction)
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, target, reduction = "mean", ignore_index = -100, weight = None))]
+pub fn cross_entropy_loss(
+    py: Python<'_>,
+    a: &Bound<'_, PyAny>,
+    target: &Bound<'_, PyAny>,
+    reduction: &str,
+    ignore_index: i64,
+    weight: Option<Vec<f64>>,
+) -> PyResult<Py<PyAny>> {
+    if let Ok(t) = a.extract::<PyRef<Tensor>>() {
+        return Ok(t.cross_entropy_loss(target, reduction, ignore_index, weight)?
+            .into_pyobject(py)?.into_any().unbind());
+    }
     if let Ok(arr) = a.extract::<PyRef<Array>>() {
-        return arr.cross_entropy_loss(labels);
+        return arr.cross_entropy_loss(py, target, reduction, ignore_index, weight);
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, labels, ignore_index = -100, weight = None, reduction = "mean"))]
+pub fn nll_loss(
+    py: Python<'_>,
+    a: &Bound<'_, PyAny>,
+    labels: Vec<i64>,
+    ignore_index: i64,
+    weight: Option<Vec<f64>>,
+    reduction: &str,
+) -> PyResult<Py<PyAny>> {
+    if let Ok(t) = a.extract::<PyRef<Tensor>>() {
+        return Ok(t.nll_loss(labels, ignore_index, weight, reduction)?
+            .into_pyobject(py)?.into_any().unbind());
+    }
+    if let Ok(arr) = a.extract::<PyRef<Array>>() {
+        return arr.nll_loss(py, labels, ignore_index, weight, reduction);
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
+}
+
+#[pyfunction]
+#[pyo3(signature = (a, target, reduction = "batchmean"))]
+pub fn kl_div(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
+    if let Ok(t) = a.extract::<PyRef<Tensor>>() {
+        return Ok(t.kl_div(target, reduction)?.into_pyobject(py)?.into_any().unbind());
+    }
+    if let Ok(arr_a) = a.extract::<PyRef<Array>>() {
+        if let Ok(arr_t) = target.extract::<PyRef<Array>>() {
+            return arr_a.kl_div(py, &arr_t, reduction);
+        }
     }
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }

@@ -1,10 +1,11 @@
 use pyo3::prelude::*;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use super::core::Array;
 use rayon::prelude::*;
 use crate::vector::simd_trig::{fast_sin_scalar, fast_cos_scalar, fast_exp_scalar};
 use crate::vector::kernels::fast_tanh;
+use crate::array::conversion::npy::NpyKind;
 
 // ─── Ops for Fusion ──────────────────────────────────────────────────────────
 
@@ -265,7 +266,7 @@ impl LazyArray {
         let iterator = ChunkIterator {
             path, format: fmt, shape: self.shape.clone(),
             chunk_size, current: 0, total_rows: None,
-            recipe: self.recipe.clone(),
+            recipe: self.recipe.clone(), csv_byte: 0,
         };
         Ok(iterator.into_pyobject(py)?.into_any())
     }
@@ -300,6 +301,8 @@ pub struct ChunkIterator {
     path: String, format: LazyFormat, shape: Option<Vec<usize>>,
     chunk_size: usize, current: usize, total_rows: Option<usize>,
     recipe: Vec<FusedOp>,
+    /// Resume byte offset for CSV chunk scanning (avoids O(n^2) re-scans).
+    csv_byte: u64,
 }
 
 #[pymethods]
@@ -319,7 +322,11 @@ impl ChunkIterator {
         let start = self.current; self.current = end;
         
         let mut chunk = match self.format {
-            LazyFormat::Csv => csv_load_rows(&self.path, start, end)?,
+            LazyFormat::Csv => {
+                let (arr, next) = csv_load_rows_from(&self.path, start, end, self.csv_byte)?;
+                self.csv_byte = next;
+                arr
+            }
             LazyFormat::RMath => rmath_load_rows(&self.path, start, end)?,
             LazyFormat::Bin => bin_load_rows(&self.path, self.shape.as_ref().unwrap(), start, end)?,
         };
@@ -350,38 +357,114 @@ impl ChunkIterator {
 // Rest of IO... (I will use the original implementation for these to be safe)
 
 /// Memory-mapped array for large out-of-core datasets.
+///
+/// Reads f64 or f32 data from `.bin` (raw), `.rmath` (v1/v2) and `.npy`
+/// files — `open()` reads shape/dtype straight from the header.
 #[pyclass(module = "rmath.array")]
 pub struct MmapArray {
     pub path: String, pub rows: usize, pub cols: usize,
+    shape: Vec<usize>,
+    f32_storage: bool,
+    data_offset: usize,
     mmap: Option<memmap2::Mmap>,
+}
+
+/// Bounds-checked bulk read from a mapped file; byte-level decode keeps any
+/// data offset alignment-safe.
+fn read_mmap_slice(
+    mmap: &memmap2::Mmap, data_offset: usize, start: usize, n: usize,
+    f32s: bool, shape: Vec<usize>,
+) -> PyResult<Array> {
+    let (esize, total) = if f32s { (4usize, n * 4) } else { (8usize, n * 8) };
+    let begin = data_offset + start * esize;
+    if begin + total > mmap.len() {
+        return Err(PyErr::new::<pyo3::exceptions::PyIOError, _>(
+            "File truncated: mapped region smaller than header promised"));
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(mmap.as_ptr().add(begin), total) };
+    let data: Vec<f64> = if f32s {
+        bytes.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap()) as f64).collect()
+    } else {
+        bytes.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()
+    };
+    Ok(Array::from_flat(data, shape))
 }
 
 #[pymethods]
 impl MmapArray {
+    /// Map a raw `.bin` file (no header) with explicit rows/cols.
     #[staticmethod]
     pub fn mmap(path: String, rows: usize, cols: usize) -> PyResult<Self> {
         let file = File::open(&path).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
         let mmap = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-        Ok(MmapArray { path, rows, cols, mmap: Some(mmap) })
+        Ok(MmapArray { path, rows, cols, shape: vec![rows, cols], f32_storage: false, data_offset: 0, mmap: Some(mmap) })
     }
-    #[getter] pub fn shape(&self) -> (usize, usize) { (self.rows, self.cols) }
+
+    /// Open a `.rmath` or `.npy` file with memory mapping — shape and dtype
+    /// come from the file header (no rows/cols needed). Raw `.bin` files
+    /// still need `MmapArray.mmap(path, rows, cols)`.
+    #[staticmethod]
+    pub fn open(path: String) -> PyResult<Self> {
+        use std::io::Read as _;
+        let err = |m: String| PyErr::new::<pyo3::exceptions::PyIOError, _>(m);
+        let mut probe = vec![0u8; 16];
+        let (shape, f32_storage, data_offset) = {
+            let mut f = File::open(&path).map_err(|e| err(e.to_string()))?;
+            let n = f.read(&mut probe).map_err(|e| err(e.to_string()))?;
+            probe.truncate(n);
+            if probe.starts_with(b"\x93NUMPY") {
+                let h = crate::array::conversion::npy::npy_parse_header_prefix(&path)
+                    .map_err(|e| err(e))?;
+                let f32s = match h.kind {
+                    NpyKind::F64 => false,
+                    NpyKind::F32 => true,
+                    _ => return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                        "mmap supports float32/float64 .npy — use Array.load_npy() for integer/bool files")),
+                };
+                if h.fortran {
+                    return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                        "fortran_order .npy cannot be mmap'd as a flat view"));
+                }
+                (h.shape, f32s, h.data_start as usize)
+            } else if probe.starts_with(b"RMTH") {
+                let meta = rmath_read_meta(&path)?;
+                (meta.shape, meta.f32, meta.header_len)
+            } else {
+                return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                    "Unrecognized file format — for raw .bin use MmapArray.mmap(path, rows, cols)"));
+            }
+        };
+        if shape.is_empty() {
+            return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>("0-d arrays not supported"));
+        }
+        let cols = *shape.last().unwrap();
+        let rows: usize = shape.iter().product();
+        let rows = if cols == 0 { 0 } else { rows / cols };
+        let file = File::open(&path).map_err(|e| err(e.to_string()))?;
+        let mmap = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| err(e.to_string()))?;
+        Ok(MmapArray { path, rows, cols, shape, f32_storage, data_offset, mmap: Some(mmap) })
+    }
+
+    /// True file shape (from header, or [rows, cols] for raw .bin).
+    #[getter]
+    pub fn shape(&self) -> Vec<usize> { self.shape.clone() }
+
+    /// True when the underlying file stores float32 elements.
+    #[getter]
+    pub fn is_f32(&self) -> bool { self.f32_storage }
+
     pub fn load_all(&self) -> PyResult<Array> {
-        let ptr = self.mmap.as_ref().unwrap().as_ptr() as *const f64;
         let n = self.rows * self.cols;
-        let data = unsafe { std::slice::from_raw_parts(ptr, n) }.to_vec();
-        Ok(Array::from_flat(data, vec![self.rows, self.cols]))
+        read_mmap_slice(self.mmap.as_ref().unwrap(), self.data_offset, 0, n, self.f32_storage, self.shape.clone())
     }
     pub fn get_row(&self, i: usize) -> PyResult<Vec<f64>> {
-        let ptr = self.mmap.as_ref().unwrap().as_ptr() as *const f64;
-        let row = unsafe { std::slice::from_raw_parts(ptr.add(i*self.cols), self.cols) }.to_vec();
-        Ok(row)
+        Ok(read_mmap_slice(self.mmap.as_ref().unwrap(), self.data_offset, i * self.cols, self.cols, self.f32_storage, vec![self.cols])?.to_vec_f64())
     }
     pub fn get_element(&self, r: usize, c: usize) -> PyResult<f64> {
-        let ptr = self.mmap.as_ref().unwrap().as_ptr() as *const f64;
-        Ok(unsafe { *ptr.add(r*self.cols + c) })
+        Ok(read_mmap_slice(self.mmap.as_ref().unwrap(), self.data_offset, r * self.cols + c, 1, self.f32_storage, vec![1])?.to_vec_f64()[0])
     }
     pub fn chunks<'py>(&self, py: Python<'py>, chunk_size: usize) -> PyResult<Bound<'py, PyAny>> {
-        let iter = MmapChunkIterator { path: self.path.clone(), rows: self.rows, cols: self.cols, chunk_size, current: 0 };
+        let iter = MmapChunkIterator { path: self.path.clone(), rows: self.rows, cols: self.cols, chunk_size, current: 0, f32_storage: self.f32_storage, data_offset: self.data_offset };
         Ok(iter.into_pyobject(py)?.into_any())
     }
     pub fn load_rows(&self, start: usize, end: usize) -> PyResult<Array> {
@@ -389,15 +472,14 @@ impl MmapArray {
         let c = self.cols;
         let end = end.min(r);
         if start >= end { return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>("Bounds error")); }
-        let ptr = self.mmap.as_ref().unwrap().as_ptr() as *const f64;
-        let data = unsafe { std::slice::from_raw_parts(ptr.add(start*c), (end-start)*c) }.to_vec();
-        Ok(Array::from_flat(data, vec![end-start, c]))
+        read_mmap_slice(self.mmap.as_ref().unwrap(), self.data_offset, start * c, (end - start) * c, self.f32_storage, vec![end - start, c])
     }
 }
 
 #[pyclass(module = "rmath")]
 pub struct MmapChunkIterator {
     path: String, rows: usize, cols: usize, chunk_size: usize, current: usize,
+    f32_storage: bool, data_offset: usize,
 }
 #[pymethods]
 impl MmapChunkIterator {
@@ -405,65 +487,180 @@ impl MmapChunkIterator {
     fn __next__(&mut self) -> PyResult<Option<Array>> {
         if self.current >= self.rows { return Ok(None); }
         let end = (self.current + self.chunk_size).min(self.rows);
-        let f = File::open(&self.path).unwrap();
-        let mmap = unsafe { memmap2::Mmap::map(&f) }.unwrap();
-        let ptr = mmap.as_ptr() as *const f64;
+        let f = File::open(&self.path).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
+        let mmap = unsafe { memmap2::Mmap::map(&f) }.map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
         let n = (end - self.current) * self.cols;
-        let data = unsafe { std::slice::from_raw_parts(ptr.add(self.current*self.cols), n) }.to_vec();
-        let chunk = Array::from_flat(data, vec![end - self.current, self.cols]);
+        let chunk = read_mmap_slice(&mmap, self.data_offset, self.current * self.cols, n, self.f32_storage, vec![end - self.current, self.cols])?;
         self.current = end;
         Ok(Some(chunk))
     }
 }
 
 // IO HELPERS (Complete)
-fn csv_count_shape(path: &str) -> PyResult<(usize, usize)> {
-    let f = File::open(path).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-    let r = BufReader::new(f);
-    let mut rows = 0; let mut cols = 0;
-    for l in r.lines() {
-        let l = l.map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-        if l.trim().is_empty() { continue; }
-        if rows == 0 { cols = l.split(',').count(); }
-        rows += 1;
-    }
-    Ok((rows, cols))
-}
-fn csv_load_rows(path: &str, start: usize, end: usize) -> PyResult<Array> {
-    let f = File::open(path).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-    let r = BufReader::new(f);
-    let mut data = Vec::new(); let mut cols = 0; let mut idx = 0;
-    for l in r.lines() {
-        let l = l.map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-        if l.trim().is_empty() { continue; }
-        if idx >= start && idx < end {
-            let row: Vec<f64> = l.split(',').map(|s| s.trim().parse().unwrap_or(0.0)).collect();
-            if cols == 0 { cols = row.len(); }
-            data.extend(row);
+
+/// Byte ranges of non-empty, trimmed lines in `buf`.
+pub(crate) fn csv_line_ranges(buf: &[u8]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for i in 0..=buf.len() {
+        if i == buf.len() || buf[i] == b'\n' {
+            let mut s = start;
+            let mut e = i;
+            while s < e && matches!(buf[s], b' ' | b'\t' | b'\r') { s += 1; }
+            while e > s && matches!(buf[e - 1], b' ' | b'\t' | b'\r') { e -= 1; }
+            if e > s { out.push((s, e)); }
+            start = i + 1;
         }
-        idx += 1;
     }
-    let n = data.len();
-    let rows = if cols > 0 { n / cols } else { 0 };
+    out
+}
+
+/// Parse one CSV line — bad or missing values become NaN (consistent across
+/// every loader: eager, lazy and chunked).
+pub(crate) fn csv_parse_row(line: &[u8]) -> Vec<f64> {
+    line.split(|&b| b == b',').map(|tok| {
+        let mut s = 0;
+        let mut e = tok.len();
+        while s < e && matches!(tok[s], b' ' | b'\t' | b'\r') { s += 1; }
+        while e > s && matches!(tok[e - 1], b' ' | b'\t' | b'\r') { e -= 1; }
+        std::str::from_utf8(&tok[s..e]).ok()
+            .and_then(|t| t.parse::<f64>().ok())
+            .unwrap_or(f64::NAN)
+    }).collect()
+}
+
+/// Column count from the first (range) line of `buf`.
+pub(crate) fn csv_cols(buf: &[u8], first: (usize, usize)) -> usize {
+    buf[first.0..first.1].iter().filter(|&&b| b == b',').count() + 1
+}
+
+/// Read a whole file into memory.
+pub(crate) fn read_file_bytes(path: &str) -> PyResult<Vec<u8>> {
+    let mut buf = Vec::new();
+    File::open(path).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?
+        .read_to_end(&mut buf)
+        .map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
+    Ok(buf)
+}
+
+fn csv_count_shape(path: &str) -> PyResult<(usize, usize)> {
+    let buf = read_file_bytes(path)?;
+    let ranges = csv_line_ranges(&buf);
+    if ranges.is_empty() { return Ok((0, 0)); }
+    Ok((ranges.len(), csv_cols(&buf, ranges[0])))
+}
+
+/// Load rows [start, end) of a CSV — row-parallel parse over byte ranges.
+fn csv_load_rows(path: &str, start: usize, end: usize) -> PyResult<Array> {
+    let buf = read_file_bytes(path)?;
+    let ranges = csv_line_ranges(&buf);
+    let s = start.min(ranges.len());
+    let e = end.min(ranges.len());
+    if s >= e { return Ok(Array::from_flat(Vec::new(), vec![0, 0])); }
+    let cols = csv_cols(&buf, ranges[s]);
+    let data: Vec<f64> = ranges[s..e].par_iter()
+        .flat_map_iter(|&(a, b)| csv_parse_row(&buf[a..b]))
+        .collect();
+    let rows = if cols > 0 { data.len() / cols } else { 0 };
     Ok(Array::from_flat(data, vec![rows, cols]))
 }
-pub fn rmath_read_header(path: &str) -> PyResult<Vec<usize>> {
-    use std::io::Read;
+
+/// Chunked CSV load resuming at byte `from` (must point at row `start`).
+/// Returns (chunk, byte offset just past the last consumed line) so the next
+/// chunk never re-scans earlier bytes (previously O(n^2) over a file).
+fn csv_load_rows_from(path: &str, start: usize, end: usize, from: u64) -> PyResult<(Array, u64)> {
+    use std::io::{Seek, SeekFrom};
     let mut f = File::open(path).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-    let mut h = [0u8; 7]; f.read_exact(&mut h).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-    let ndim = u16::from_le_bytes([h[5], h[6]]) as usize;
-    let mut s_buf = vec![0u8; ndim * 8]; f.read_exact(&mut s_buf).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-    Ok((0..ndim).map(|i| u64::from_le_bytes(s_buf[i*8..(i+1)*8].try_into().unwrap()) as usize).collect())
+    f.seek(SeekFrom::Start(from)).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
+    let ranges = csv_line_ranges(&buf);
+    let take = end.saturating_sub(start).min(ranges.len());
+    if take == 0 {
+        return Ok((Array::from_flat(Vec::new(), vec![0, 0]), from + buf.len() as u64));
+    }
+    let cols = csv_cols(&buf, ranges[0]);
+    let data: Vec<f64> = ranges[..take].par_iter()
+        .flat_map_iter(|&(a, b)| csv_parse_row(&buf[a..b]))
+        .collect();
+    let rows = if cols > 0 { data.len() / cols } else { 0 };
+    let arr = Array::from_flat(data, vec![rows, cols]);
+    // resume = just past the last consumed line's newline (or EOF)
+    let mut pos = ranges[take - 1].1;
+    while pos < buf.len() && buf[pos] != b'\n' { pos += 1; }
+    let next = from + pos as u64 + if pos < buf.len() { 1 } else { 0 };
+    Ok((arr, next))
 }
+
+/// Full header info for .rmath files (v1: f64 data; v2: f32/f64 marker byte).
+pub struct RmathMeta { pub shape: Vec<usize>, pub f32: bool, pub header_len: usize }
+
+pub fn rmath_read_meta(path: &str) -> PyResult<RmathMeta> {
+    use std::io::Read;
+    let ioerr = |m: String| PyErr::new::<pyo3::exceptions::PyIOError, _>(m);
+    let mut f = File::open(path).map_err(|e| ioerr(e.to_string()))?;
+    let mut h = [0u8; 5];
+    f.read_exact(&mut h).map_err(|e| ioerr(e.to_string()))?;
+    if &h[0..4] != b"RMTH" {
+        return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>("not a .rmath file (bad magic)"));
+    }
+    let (f32s, ndim, header_len) = match h[4] {
+        1 => {
+            let mut b = [0u8; 2];
+            f.read_exact(&mut b).map_err(|e| ioerr(e.to_string()))?;
+            (false, u16::from_le_bytes(b) as usize, 7usize)
+        }
+        2 => {
+            let mut b = [0u8; 3];
+            f.read_exact(&mut b).map_err(|e| ioerr(e.to_string()))?;
+            let f32s = match b[0] {
+                0 => false,
+                1 => true,
+                other => return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+                    format!("unknown .rmath v2 dtype marker {}", other))),
+            };
+            (f32s, u16::from_le_bytes([b[1], b[2]]) as usize, 8usize)
+        }
+        v => return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+            format!("unsupported .rmath version {}", v))),
+    };
+    let header_len = header_len + ndim * 8;
+    let mut s_buf = vec![0u8; ndim * 8];
+    f.read_exact(&mut s_buf).map_err(|e| ioerr(e.to_string()))?;
+    let shape = (0..ndim)
+        .map(|i| u64::from_le_bytes(s_buf[i * 8..(i + 1) * 8].try_into().unwrap()) as usize)
+        .collect();
+    Ok(RmathMeta { shape, f32: f32s, header_len })
+}
+
+pub fn rmath_read_header(path: &str) -> PyResult<Vec<usize>> {
+    Ok(rmath_read_meta(path)?.shape)
+}
+
 fn rmath_load_rows(path: &str, start: usize, end: usize) -> PyResult<Array> {
     use std::io::{Read, Seek, SeekFrom};
-    let s = rmath_read_header(path)?; let c = s[1];
-    let offset = 7 + s.len()*8 + start*c*8;
-    let mut f = File::open(path).map_err(|e| PyErr::new::<pyo3::exceptions::PyIOError, _>(e.to_string()))?;
-    f.seek(SeekFrom::Start(offset as u64)).unwrap();
-    let n = (end - start)*c; let mut buf = vec![0u8; n*8]; f.read_exact(&mut buf).unwrap();
-    let data = (0..n).map(|i| f64::from_le_bytes(buf[i*8..(i+1)*8].try_into().unwrap())).collect();
-    Ok(Array::from_flat(data, vec![end-start, c]))
+    let meta = rmath_read_meta(path)?;
+    if meta.shape.len() != 2 {
+        return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>(
+            "chunked row access needs a 2-D .rmath file"));
+    }
+    let c = meta.shape[1];
+    let esize = if meta.f32 { 4usize } else { 8usize };
+    let offset = meta.header_len + start * c * esize;
+    let ioerr = |m: String| PyErr::new::<pyo3::exceptions::PyIOError, _>(m);
+    let mut f = File::open(path).map_err(|e| ioerr(e.to_string()))?;
+    f.seek(SeekFrom::Start(offset as u64)).map_err(|e| ioerr(e.to_string()))?;
+    let n = (end - start) * c;
+    let mut buf = vec![0u8; n * esize];
+    f.read_exact(&mut buf).map_err(|e| ioerr(e.to_string()))?;
+    // f32 files upcast to f64 here: the lazy/chunk API is f64 by contract
+    // (eager Array.load preserves the original dtype).
+    let data: Vec<f64> = if meta.f32 {
+        buf.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap()) as f64).collect()
+    } else {
+        buf.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap())).collect()
+    };
+    Ok(Array::from_flat(data, vec![end - start, c]))
 }
 fn csv_load(path: &str) -> PyResult<Array> {
     let (r, _c) = csv_count_shape(path)?;

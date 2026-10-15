@@ -151,6 +151,57 @@ impl Array {
         Ok(res)
     }
 
+    /// Materialize this array broadcast to `shape` (numpy right-aligned rules).
+    pub fn broadcast_to(&self, shape: Vec<usize>) -> PyResult<Self> {
+        let src = &self.shape;
+        if src.len() > shape.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Cannot broadcast {:?} to fewer dimensions {:?}", src, shape
+            )));
+        }
+        let offset = shape.len() - src.len();
+        for (i, &sd) in src.iter().enumerate() {
+            let od = shape[offset + i];
+            if sd != od && sd != 1 {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Cannot broadcast shape {:?} to {:?}", src, shape
+                )));
+            }
+        }
+        let nd = shape.len();
+        let out_len: usize = shape.iter().product();
+        let mut out_strides = vec![1usize; nd];
+        for i in (0..nd.saturating_sub(1)).rev() {
+            out_strides[i] = out_strides[i + 1] * shape[i + 1];
+        }
+        let sn = src.len();
+        let mut src_strides = vec![1usize; sn];
+        for i in (0..sn.saturating_sub(1)).rev() {
+            src_strides[i] = src_strides[i + 1] * src[i + 1];
+        }
+        let data = self.with_slice_f64(|d| {
+            let mut out = vec![0.0f64; out_len];
+            for (idx, v) in out.iter_mut().enumerate() {
+                let mut rem = idx;
+                let mut sidx = 0usize;
+                for ax in 0..nd {
+                    let coord = if shape[ax] == 0 { 0 } else { rem / out_strides[ax] };
+                    rem %= out_strides[ax].max(1);
+                    let s_ax = ax as isize - offset as isize;
+                    if s_ax >= 0 {
+                        let si = s_ax as usize;
+                        if src[si] != 1 {
+                            sidx += coord * src_strides[si];
+                        }
+                    }
+                }
+                *v = d[sidx];
+            }
+            out
+        });
+        Ok(Self::from_flat(data, shape))
+    }
+
     pub fn from_flat(data: Vec<f64>, shape: Vec<usize>) -> Self {
         let strides = Self::compute_strides(&shape);
         Array {
@@ -1376,90 +1427,55 @@ impl Array {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (*shape))]
-    pub fn randn(shape: Vec<usize>) -> Self {
+    #[pyo3(signature = (*shape, seed = None))]
+    pub fn randn(shape: Vec<usize>, seed: Option<u64>) -> Self {
         let n: usize = shape.iter().product();
-        let data: Vec<f64> = if n >= PAR_THRESHOLD {
-            (0..n)
-                .into_par_iter()
-                .map_init(thread_rng, |rng, _| rng.sample(StandardNormal))
-                .collect()
-        } else {
-            let mut rng = thread_rng();
-            (0..n).map(|_| rng.sample(StandardNormal)).collect()
-        };
-        Self::from_flat(data, shape)
+        let seed = seed.or_else(crate::rng::global_seed);
+        Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, seed), shape)
     }
 
     #[staticmethod]
-    #[pyo3(signature = (*shape))]
-    pub fn rand_uniform(shape: Vec<usize>) -> Self {
+    #[pyo3(signature = (*shape, seed = None))]
+    pub fn rand_uniform(shape: Vec<usize>, seed: Option<u64>) -> Self {
         let n: usize = shape.iter().product();
-        let data: Vec<f64> = if n >= PAR_THRESHOLD {
-            (0..n)
-                .into_par_iter()
-                .map_init(thread_rng, |rng, _| rng.r#gen::<f64>())
-                .collect()
-        } else {
-            let mut rng = thread_rng();
-            (0..n).map(|_| rng.r#gen::<f64>()).collect()
-        };
-        Self::from_flat(data, shape)
+        let seed = seed.or_else(crate::rng::global_seed);
+        Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, seed), shape)
     }
 
     #[staticmethod]
-    #[pyo3(name = "rand", signature = (*shape))]
-    pub fn rand_alias(shape: Vec<usize>) -> Self {
-        Self::rand_uniform(shape)
+    #[pyo3(name = "rand", signature = (*shape, seed = None))]
+    pub fn rand_alias(shape: Vec<usize>, seed: Option<u64>) -> Self {
+        Self::rand_uniform(shape, seed)
     }
 
+    /// Seeded uniform — reproducible AND parallel (chunk-subseed engine).
     #[staticmethod]
     pub fn rand_seeded(shape: Vec<usize>, seed: u64) -> Self {
         let n: usize = shape.iter().product();
-        let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
-        let data: Vec<f64> = (0..n).map(|_| rng.r#gen::<f64>()).collect();
-        Self::from_flat(data, shape)
+        Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, Some(seed)), shape)
     }
 
+    /// Seeded standard-normal — reproducible AND parallel (chunk-subseed engine).
     #[staticmethod]
     pub fn randn_seeded(shape: Vec<usize>, seed: u64) -> Self {
         let n: usize = shape.iter().product();
-        let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
-        let data: Vec<f64> = (0..n).map(|_| rng.sample(StandardNormal)).collect();
-        Self::from_flat(data, shape)
+        Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, Some(seed)), shape)
     }
 
     #[staticmethod]
-    #[pyo3(signature = (low, high, *shape))]
-    pub fn uniform(low: f64, high: f64, shape: Vec<usize>) -> Self {
+    #[pyo3(signature = (low, high, *shape, seed = None))]
+    pub fn uniform(low: f64, high: f64, shape: Vec<usize>, seed: Option<u64>) -> Self {
         let n: usize = shape.iter().product();
-        let range = high - low;
-        let data: Vec<f64> = if n >= PAR_THRESHOLD {
-            (0..n)
-                .into_par_iter()
-                .map_init(thread_rng, move |rng, _| low + rng.r#gen::<f64>() * range)
-                .collect()
-        } else {
-            let mut rng = thread_rng();
-            (0..n).map(|_| low + rng.r#gen::<f64>() * range).collect()
-        };
-        Self::from_flat(data, shape)
+        let seed = seed.or_else(crate::rng::global_seed);
+        Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::UniformRange(low, high), seed), shape)
     }
 
     #[staticmethod]
-    #[pyo3(signature = (loc, scale, *shape))]
-    pub fn normal(loc: f64, scale: f64, shape: Vec<usize>) -> Self {
+    #[pyo3(signature = (loc, scale, *shape, seed = None))]
+    pub fn normal(loc: f64, scale: f64, shape: Vec<usize>, seed: Option<u64>) -> Self {
         let n: usize = shape.iter().product();
-        let data: Vec<f64> = if n >= PAR_THRESHOLD {
-            (0..n)
-                .into_par_iter()
-                .map_init(thread_rng, move |rng, _| loc + rng.sample::<f64, _>(StandardNormal) * scale)
-                .collect()
-        } else {
-            let mut rng = thread_rng();
-            (0..n).map(|_| loc + rng.sample::<f64, _>(StandardNormal) * scale).collect()
-        };
-        Self::from_flat(data, shape)
+        let seed = seed.or_else(crate::rng::global_seed);
+        Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::NormalLocScale(loc, scale), seed), shape)
     }
 
     /// Create a 1D Array with a range of values.

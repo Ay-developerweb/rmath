@@ -12,6 +12,7 @@ mod geometry;
 mod special;
 mod signal;
 mod calculus;
+mod rng;
 
 /// RMath: A high-performance, multi-threaded mathematical toolkit in Rust.
 #[pymodule]
