@@ -19,6 +19,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, RngCore, SeedableRng};
 use rand_distr::{Distribution, StandardNormal};
 use rayon::prelude::*;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::array::Array;
@@ -100,36 +101,86 @@ pub fn fill_f64(n: usize, dist: &Dist, seed: Option<u64>) -> Vec<f64> {
 }
 
 /// Windowed draw: n elements of the deterministic stream `base` starting at
-/// element offset `start`. Chunk-aligned pieces are generated in parallel;
-/// partial edge chunks are drawn sequentially and subsliced, so a big draw's
-/// prefix exactly equals a small draw from the same base.
+/// element offset `start`.
+///
+/// The stream is cut into fixed [`CHUNK`]-element pieces; piece `ci` is seeded
+/// with `mix(base + ci)` and filled serially by one worker.  That makes the
+/// output reproducible for a given (seed, start, n) regardless of thread count
+/// while still generating in parallel.
+///
+/// Interior chunks — the ones entirely inside the requested window — are
+/// generated *directly into their slice of the output*: no per-chunk scratch
+/// buffer, no second copy.  Only the (at most two) edge chunks, which are
+/// partly outside the window, go through [`draw_window_into`], because the
+/// elements before `start` still have to be *drawn* (to keep the stream
+/// positional) even though they are not returned.
+///
+/// Reproducibility invariant: a draw of n elements at offset 0 is the exact
+/// prefix of a draw of m > n elements at offset 0 from the same base.
 pub fn fill_f64_window(base: u64, start: usize, n: usize, dist: &Dist) -> Vec<f64> {
     if n == 0 {
         return Vec::new();
     }
+    let mut out = vec![0.0f64; n];
     let end = start + n;
     let first = start / CHUNK;
     let last = (end - 1) / CHUNK;
 
-    let pieces: Vec<(usize, Vec<f64>)> = (first..=last)
-        .into_par_iter()
-        .map(|ci| {
-            let mut rng = StdRng::seed_from_u64(mix(base.wrapping_add(ci as u64)));
-            let cstart = ci * CHUNK;
-            let skip = start.saturating_sub(cstart);
-            let take = end.min(cstart + CHUNK) - (cstart + skip);
-            let vals: Vec<f64> = (0..skip + take).map(|_| draw_one(&mut rng, dist)).collect();
-            (ci, vals[skip..].to_vec())
-        })
-        .collect();
-
-    let mut out = vec![0.0f64; n];
-    for (ci, vals) in pieces {
-        let cstart = ci * CHUNK;
-        let dest = cstart.max(start) - start;
-        out[dest..dest + vals.len()].copy_from_slice(&vals);
+    if first == last {
+        // Single chunk: everything is an edge, do it inline.  This is also the
+        // common small-draw case, so it never touches the thread pool.
+        draw_window_into(base, first, start, end, dist, &mut out);
+        return out;
     }
+
+    // Chunks (first+1)..last lie wholly inside [start, end): each one's output
+    // slice is disjoint, so `par_chunks_mut` parallelises them safely.
+    let inner_from = (first + 1) * CHUNK;
+    let inner_to = last * CHUNK;
+    if inner_from < inner_to {
+        out[inner_from - start..inner_to - start]
+            .par_chunks_mut(CHUNK)
+            .enumerate()
+            .for_each(|(k, dest)| {
+                let ci = first + 1 + k;
+                let mut rng = StdRng::seed_from_u64(mix(base.wrapping_add(ci as u64)));
+                for v in dest.iter_mut() {
+                    *v = draw_one(&mut rng, dist);
+                }
+            });
+    }
+
+    // Edge chunks (serial, at most two, disjoint from the interior above).
+    draw_window_into(base, first, start, end, dist, &mut out);
+    draw_window_into(base, last, start, end, dist, &mut out);
     out
+}
+
+/// Draw the `[max(cstart, start), min(cend, end))` overlap of chunk `ci` into
+/// `out`.  Elements of the chunk that fall before `start` are drawn and
+/// discarded — the stream is positional, so they must still be consumed for a
+/// windowed draw to line up with a full draw.
+fn draw_window_into(
+    base: u64,
+    ci: usize,
+    start: usize,
+    end: usize,
+    dist: &Dist,
+    out: &mut [f64],
+) {
+    let cstart = ci * CHUNK;
+    let from = start.max(cstart);
+    let to = end.min(cstart + CHUNK);
+    if from >= to {
+        return;
+    }
+    let mut rng = StdRng::seed_from_u64(mix(base.wrapping_add(ci as u64)));
+    for _ in 0..from - cstart {
+        let _ = draw_one(&mut rng, dist);
+    }
+    for v in out[from - start..to - start].iter_mut() {
+        *v = draw_one(&mut rng, dist);
+    }
 }
 
 /// Uniform integers in [low, high), chunked + parallel + deterministic.
@@ -154,11 +205,40 @@ pub fn integers_i64(n: usize, low: i64, high: i64, seed: u64) -> PyResult<Vec<i6
 }
 
 /// Fisher-Yates permutation of 0..n, seeded from the stream base.
+///
+/// The swap chain in Fisher-Yates is inherently sequential — swap i depends on
+/// swap i-1 — but the *random index* generation is not, and generation is what
+/// costs the time.  So all n random indices are drawn in parallel up front
+/// (same chunked-scheme as [`integers_i64`], so it scales with cores), then the
+/// cheap serial swap pass runs over them.
+///
+/// Uniformity is untouched: this is exactly the standard Fisher-Yates
+/// distribution, only the order of work changed.
 pub fn permutation_indices(n: usize, seed: u64) -> Vec<usize> {
+    if n <= 1 {
+        return (0..n).collect();
+    }
+
+    // i-th draw picks j in [0, i+1) (iterating i from 1..n), i.e. n-1 draws.
+    let draws = n - 1;
+    let ranges: Vec<(usize, usize)> = (0..draws)
+        .step_by(CHUNK)
+        .map(|s| (s, (s + CHUNK).min(draws)))
+        .collect();
+
+    let picks: Vec<u64> = ranges
+        .par_iter()
+        .flat_map_iter(|&(s, e)| {
+            let mut rng = StdRng::seed_from_u64(mix(seed.wrapping_add((s / CHUNK) as u64)));
+            (s..e).map(move |_| rng.next_u64())
+        })
+        .collect();
+
     let mut idx: Vec<usize> = (0..n).collect();
-    let mut rng = StdRng::seed_from_u64(mix(seed));
-    for i in (1..n).rev() {
-        let j = (rng.next_u64() % (i as u64 + 1)) as usize;
+    // i is 1-based here: idx is shuffled by drawing j in [0, i].
+    for (k, &p) in picks.iter().enumerate() {
+        let i = k + 1;
+        let j = (p % (i as u64 + 1)) as usize;
         idx.swap(i, j);
     }
     idx
@@ -177,8 +257,55 @@ pub fn choice_indices(n: usize, size: usize, replace: bool, seed: u64) -> PyResu
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "choice: cannot take {} samples from {} without replacement", size, n)));
         }
-        Ok(permutation_indices(n, seed)[..size].to_vec())
+        Ok(sample_without_replacement(n, size, seed))
     }
+}
+
+/// Sample `size` distinct indices from `0..n` in O(size) — a *partial*
+/// Fisher-Yates that stops after `size` steps.
+///
+/// Sampling without replacement is not the same as permuting and slicing: a
+/// full permutation costs O(n) even when only a handful of items are wanted,
+/// which for a large `n` and small `size` is the entire cost of the call for no
+/// benefit.  Here the swap partners for untouched slots are held in a sparse
+/// map (`slot -> value`, absent = identity), so memory and time track `size`,
+/// not `n`.
+///
+/// Uniformity matches "take the first `size` entries of a random permutation",
+/// which is what the old full-permutation version produced.
+fn sample_without_replacement(n: usize, size: usize, seed: u64) -> Vec<usize> {
+    if size == 0 {
+        return Vec::new();
+    }
+    let ranges: Vec<(usize, usize)> = (0..size)
+        .step_by(CHUNK)
+        .map(|s| (s, (s + CHUNK).min(size)))
+        .collect();
+
+    // Draw every random index up front so the swap loop stays a tight serial
+    // pass and the draws still parallelise across cores.
+    let draws: Vec<u64> = ranges
+        .par_iter()
+        .flat_map_iter(|&(s, e)| {
+            let mut rng = StdRng::seed_from_u64(mix(seed.wrapping_add((s / CHUNK) as u64)));
+            (s..e).map(move |_| rng.next_u64())
+        })
+        .collect();
+
+    let mut map: HashMap<usize, usize> = HashMap::with_capacity(size * 2);
+    let mut out = Vec::with_capacity(size);
+
+    for (i, &d) in draws.iter().enumerate() {
+        // Partner j ranges over [i, n): shrinking tail, exactly as FY does it.
+        let span = (n - i) as u64;
+        let j = i + ((d as u128 * span as u128) >> 64) as usize;
+        let vi = *map.get(&i).unwrap_or(&i);
+        let vj = *map.get(&j).unwrap_or(&j);
+        map.insert(j, vi);
+        map.insert(i, vj);
+        out.push(vj);
+    }
+    out
 }
 
 fn indices_to_vectorint(idxs: Vec<usize>) -> VectorInt {
