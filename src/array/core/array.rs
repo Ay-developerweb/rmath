@@ -866,6 +866,27 @@ impl Array {
         }
     }
 
+    /// Full transpose: reverse ALL axes (numpy `.T` rule). Zero-copy view.
+    pub fn transpose_full_internal(&self) -> Self {
+        let nd = self.ndim();
+        if nd < 2 {
+            return self.clone();
+        }
+
+        let mut new_shape = self.shape.clone();
+        let mut new_strides = self.strides.clone();
+        new_shape.reverse();
+        new_strides.reverse();
+
+        Array {
+            storage: self.storage.clone(),
+            shape: new_shape,
+            strides: new_strides,
+            offset: self.offset,
+            dtype: self.dtype.clone(),
+        }
+    }
+
     /// Check if the array is stored contiguously in row-major order.
     pub fn is_contiguous(&self) -> bool {
         let expected = Self::compute_strides(&self.shape);
@@ -1120,6 +1141,12 @@ impl Array {
         data: Bound<'_, PyAny>,
         kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
     ) -> PyResult<Self> {
+        // Tuples are accepted anywhere lists are (numpy-style constructors).
+        if let Ok(tup) = data.downcast::<pyo3::types::PyTuple>() {
+            let list = pyo3::types::PyList::new(data.py(), tup.iter())?;
+            return Self::new(list.into_any(), kwargs);
+        }
+
         // Handshake: If passing a Vector, convert instantly
         if let Ok(v) = data.extract::<PyRef<Vector>>() {
             let d = v.with_slice(|s| s.to_vec());

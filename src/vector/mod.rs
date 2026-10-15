@@ -7,6 +7,7 @@ pub mod numeric;
 pub mod predicates;
 pub mod sorting;
 pub mod simd_trig;
+mod aliases;
 
 pub use core::{Vector, Vector32, Vector32Iter, VectorBool, VectorBoolIter, VectorInt, VectorIntIter, VectorInt32, VectorInt32Iter, VectorIter};
 

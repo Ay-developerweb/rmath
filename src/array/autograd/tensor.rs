@@ -171,8 +171,9 @@ impl Tensor {
         }
     }
 
-    /// Set requires_grad in place (Torch alias)
+    /// Set requires_grad in place (Torch alias). Bare call defaults to True.
     #[pyo3(name = "requires_grad_")]
+    #[pyo3(signature = (requires_grad = true))]
     pub fn requires_grad_(&mut self, requires_grad: bool) -> Self {
         self.requires_grad = requires_grad;
         self.clone()
@@ -260,8 +261,17 @@ impl Tensor {
     /// Example:
     ///     >>> loss = (model(x) - y).pow(2).mean()
     ///     >>> loss.backward()
-    pub fn backward(&self) {
-        if !self.requires_grad { return; }
+    pub fn backward(&self) -> PyResult<()> {
+        if !self.requires_grad { return Ok(()); }
+        // Torch rule: an implicit root gradient (ones) exists only for
+        // scalar outputs. Silently backpropagating ones through a
+        // non-scalar result produces wrong gradients.
+        let numel = self.data_ptr.read().unwrap().len();
+        if numel > 1 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "backward can be implicitly created only for scalar outputs; \
+                 reduce the output (e.g. .sum().mean()) before calling backward()"));
+        }
         
         // Ensure root gradient is 1.0
         {
@@ -284,6 +294,7 @@ impl Tensor {
         for tensor in topo.iter().rev() {
             tensor.backward_step();
         }
+        Ok(())
     }
 
     // ── Arithmetic Operators ─────────────────────────────────────────────
@@ -597,7 +608,8 @@ impl Tensor {
         res
     }
 
-    /// Leaky ReLU activation.
+    /// Leaky ReLU activation (torch default alpha = 0.01).
+    #[pyo3(signature = (alpha = 0.01))]
     pub fn leaky_relu(&self, alpha: f64) -> Self {
         let res_data = self.data_ptr.read().unwrap().leaky_relu(alpha);
         let requires_grad = self.requires_grad;
@@ -630,26 +642,59 @@ impl Tensor {
         res
     }
 
-    /// Softmax activation.
-    pub fn softmax(&self) -> Self {
-        let res_data = self.data_ptr.read().unwrap().softmax();
+    /// Softmax activation. Default: last axis (torch/numpy). `axis=0` on a
+    /// 2-D Tensor is supported; non-last-axis use is not grad-tracked.
+    #[pyo3(signature = (axis = None))]
+    pub fn softmax(&self, axis: Option<isize>) -> PyResult<Self> {
+        let d = self.data_ptr.read().unwrap().clone();
+        let nd = d.ndim();
+        let resolved = resolve_axis(axis, nd)?;
+        let default_axis = nd.saturating_sub(1);
+        let grad_ok = resolved.is_none() || resolved == Some(default_axis);
+        let res_data = match resolved {
+            Some(a) if a != default_axis => {
+                if nd == 2 && a == 0 {
+                    d.transpose_internal().softmax().transpose_internal()
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "softmax axis must be the last axis (or 0 on 2-D)"));
+                }
+            }
+            _ => d.softmax(),
+        };
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
-        if is_grad_enabled_internal() && res.requires_grad {
+        if grad_ok && is_grad_enabled_internal() && res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::Softmax, inputs: vec![self.clone()] }));
         }
-        res
+        Ok(res)
     }
 
-    /// Log Softmax activation.
-    pub fn log_softmax(&self) -> Self {
-        let res_data = self.data_ptr.read().unwrap().log_softmax();
+    /// Log Softmax activation. Default: last axis; `axis=0` on 2-D supported.
+    #[pyo3(signature = (axis = None))]
+    pub fn log_softmax(&self, axis: Option<isize>) -> PyResult<Self> {
+        let d = self.data_ptr.read().unwrap().clone();
+        let nd = d.ndim();
+        let resolved = resolve_axis(axis, nd)?;
+        let default_axis = nd.saturating_sub(1);
+        let grad_ok = resolved.is_none() || resolved == Some(default_axis);
+        let res_data = match resolved {
+            Some(a) if a != default_axis => {
+                if nd == 2 && a == 0 {
+                    d.transpose_internal().log_softmax().transpose_internal()
+                } else {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "log_softmax axis must be the last axis (or 0 on 2-D)"));
+                }
+            }
+            _ => d.log_softmax(),
+        };
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
-        if is_grad_enabled_internal() && res.requires_grad {
+        if grad_ok && is_grad_enabled_internal() && res.requires_grad {
             res.node = Some(Arc::new(GraphNode { op: OpType::LogSoftmax, inputs: vec![self.clone()] }));
         }
-        res
+        Ok(res)
     }
 
     // ── Differentiable Loss Functions ───────────────────────────────────
@@ -771,8 +816,10 @@ impl Tensor {
     // ── Reduction Ops ────────────────────────────────────────────────────
 
     /// Sum all elements, returning a scalar Tensor with autograd support.
-    /// If `dim` is provided, reduces along that axis and returns a Tensor.
-    pub fn sum(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    /// `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn sum(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        let dim = merge_axis_dim(axis, dim)?;
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
@@ -783,7 +830,7 @@ impl Tensor {
                     _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
                 };
                 drop(d);
-                let arr = vec_result.into_array();
+                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -791,6 +838,7 @@ impl Tensor {
                 let total: f64 = d.sum_all();
                 drop(d);
                 let res_data = Array::from_flat(vec![total], vec![1]);
+                let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 let requires_grad = self.requires_grad;
                 let mut res = Tensor::from_array(res_data, requires_grad);
                 if is_grad_enabled_internal() && res.requires_grad {
@@ -802,8 +850,10 @@ impl Tensor {
     }
 
     /// Mean of all elements, returning a scalar Tensor.
-    /// If `dim` is provided, reduces along that axis.
-    pub fn mean(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    /// `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn mean(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        let dim = merge_axis_dim(axis, dim)?;
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
@@ -814,7 +864,7 @@ impl Tensor {
                     _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
                 };
                 drop(d);
-                let arr = vec_result.into_array();
+                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -823,6 +873,7 @@ impl Tensor {
                 let total: f64 = d.sum_all();
                 drop(d);
                 let res_data = Array::from_flat(vec![total / n], vec![1]);
+                let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 let requires_grad = self.requires_grad;
                 let mut res = Tensor::from_array(res_data, requires_grad);
                 if is_grad_enabled_internal() && res.requires_grad {
@@ -834,8 +885,10 @@ impl Tensor {
     }
 
     /// Minimum value across all elements.
-    /// If `dim` is provided, reduces along that axis.
-    pub fn min(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    /// `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn min(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        let dim = merge_axis_dim(axis, dim)?;
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
@@ -846,7 +899,7 @@ impl Tensor {
                     _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
                 };
                 drop(d);
-                let arr = vec_result.into_array();
+                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -854,14 +907,17 @@ impl Tensor {
                 let val = d.min_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
+                let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 Ok(Tensor::from_array(res_data, false))
             }
         }
     }
 
     /// Maximum value across all elements.
-    /// If `dim` is provided, reduces along that axis.
-    pub fn max(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    /// `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn max(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        let dim = merge_axis_dim(axis, dim)?;
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
@@ -872,7 +928,7 @@ impl Tensor {
                     _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
                 };
                 drop(d);
-                let arr = vec_result.into_array();
+                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -880,6 +936,7 @@ impl Tensor {
                 let val = d.max_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
+                let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 Ok(Tensor::from_array(res_data, false))
             }
         }
@@ -887,8 +944,10 @@ impl Tensor {
 
 
     /// Standard deviation of all elements.
-    /// If `dim` is provided, reduces along that axis.
-    pub fn std_dev(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    /// `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn std_dev(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        let dim = merge_axis_dim(axis, dim)?;
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
@@ -899,7 +958,7 @@ impl Tensor {
                     _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
                 };
                 drop(d);
-                let arr = vec_result.into_array();
+                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -907,14 +966,17 @@ impl Tensor {
                 let val = d.std_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
+                let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 Ok(Tensor::from_array(res_data, false))
             }
         }
     }
 
     /// Variance of all elements.
-    /// If `dim` is provided, reduces along that axis.
-    pub fn variance(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    /// `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn variance(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        let dim = merge_axis_dim(axis, dim)?;
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
@@ -925,7 +987,7 @@ impl Tensor {
                     _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
                 };
                 drop(d);
-                let arr = vec_result.into_array();
+                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -933,13 +995,17 @@ impl Tensor {
                 let val = d.var_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
+                let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 Ok(Tensor::from_array(res_data, false))
             }
         }
     }
 
     /// Index of maximum value along axis.
-    pub fn argmax(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    /// `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn argmax(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        let dim = merge_axis_dim(axis, dim)?;
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
@@ -953,7 +1019,7 @@ impl Tensor {
                     _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
                 };
                 drop(d);
-                let arr = vec_result.to_f64().into_array();
+                let arr = self.apply_keepdims(vec_result.to_f64().into_array(), resolved, keepdims)?;
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -961,13 +1027,17 @@ impl Tensor {
                 let val = d.argmax_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val as f64], vec![1]);
+                let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 Ok(Tensor::from_array(res_data, false))
             }
         }
     }
 
     /// Index of minimum value along axis.
-    pub fn argmin(&self, _py: Python<'_>, dim: Option<isize>) -> PyResult<Self> {
+    /// `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn argmin(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        let dim = merge_axis_dim(axis, dim)?;
         match dim {
             Some(axis) => {
                 let d = self.data_ptr.read().unwrap();
@@ -981,7 +1051,7 @@ impl Tensor {
                     _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
                 };
                 drop(d);
-                let arr = vec_result.to_f64().into_array();
+                let arr = self.apply_keepdims(vec_result.to_f64().into_array(), resolved, keepdims)?;
                 Ok(Tensor::from_array(arr, false))
             }
             None => {
@@ -989,6 +1059,7 @@ impl Tensor {
                 let val = d.argmin_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val as f64], vec![1]);
+                let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 Ok(Tensor::from_array(res_data, false))
             }
         }
@@ -1013,7 +1084,8 @@ impl Tensor {
         self.reshape(vec![-1])
     }
 
-    /// Top-k elements. Returns (values_vector, indices).
+    /// Top-k elements. Returns (values_vector, indices). Torch default: largest=True.
+    #[pyo3(signature = (k, largest = true))]
     pub fn topk(&self, k: usize, largest: bool) -> PyResult<(Vector, Vec<usize>)> {
         let d = self.data_ptr.read().unwrap();
         let (vals, idxs) = d.topk(k, largest)?;
@@ -1327,7 +1399,10 @@ impl Tensor {
     pub fn __getattr__<'py>(&self, py: Python<'py>, name: &str) -> PyResult<PyObject> {
         let arr = self.data();
         let py_arr = Bound::new(py, arr)?;
-        py_arr.getattr(name).map(|attr| attr.into_any().unbind())
+        py_arr.getattr(name).map(|attr| attr.into_any().unbind()).map_err(|_| {
+            pyo3::exceptions::PyAttributeError::new_err(
+                format!("'Tensor' object has no attribute '{}'", name))
+        })
     }
 }
 
@@ -1820,5 +1895,105 @@ impl Tensor {
         } else {
             *g = Some(target_grad);
         }
+    }
+}
+
+// ── API aliases & quality-of-life helpers ──────────────────────────────
+
+/// Accept both numpy-style `axis=` and torch-style `dim=` for reductions.
+fn merge_axis_dim(axis: Option<isize>, dim: Option<isize>) -> PyResult<Option<isize>> {
+    match (axis, dim) {
+        (Some(a), Some(d)) if a != d => Err(pyo3::exceptions::PyValueError::new_err(
+            "specify only one of axis= or dim= (they are aliases)")),
+        (Some(a), _) => Ok(Some(a)),
+        (None, d) => Ok(d),
+    }
+}
+
+impl Tensor {
+    /// Reshape a reduction result so the reduced axis stays as size 1
+    /// (numpy/torch `keepdims=True`).
+    fn apply_keepdims(&self, arr: Array, axis: Option<usize>, keepdims: bool) -> PyResult<Array> {
+        if !keepdims {
+            return Ok(arr);
+        }
+        let in_shape = self.data_ptr.read().unwrap().shape.clone();
+        let target: Vec<usize> = match axis {
+            Some(a) => in_shape.iter().enumerate().map(|(i, &s)| if i == a { 1 } else { s }).collect(),
+            None => vec![1; in_shape.len()],
+        };
+        // reshape() rejects 0-size dims; empty results are rebuilt directly.
+        if target.contains(&0) {
+            return Ok(Array::from_flat(Vec::new(), target));
+        }
+        arr.reshape(target.iter().map(|&s| s as isize).collect())
+    }
+}
+
+#[pymethods]
+impl Tensor {
+    /// Alias of `std_dev` (numpy-style name).
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn std(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        self.std_dev(_py, axis, dim, keepdims)
+    }
+
+    /// Alias of `variance` (numpy-style name).
+    #[pyo3(signature = (axis = None, dim = None, keepdims = false))]
+    pub fn var(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
+        self.variance(_py, axis, dim, keepdims)
+    }
+
+    /// Elementwise power with a scalar exponent (same as `**`).
+    #[pyo3(name = "pow")]
+    pub fn pow_scalar(&self, py: Python<'_>, exp: f64) -> PyResult<Self> {
+        let e = pyo3::types::PyFloat::new(py, exp).into_any();
+        let modulo = py.None().into_bound(py);
+        self.__pow__(&e, &modulo)
+    }
+
+    /// Number of elements in the first dimension (numpy/torch `len`).
+    pub fn __len__(&self) -> usize {
+        let d = self.data_ptr.read().unwrap();
+        d.shape.first().copied().unwrap_or(0)
+    }
+
+    /// Alias of `recip` (the name used by Array/Vector).
+    pub fn reciprocal(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let r = d.recip();
+        drop(d);
+        Tensor::from_array(r, false)
+    }
+
+    /// Alias of `abs` (the name used by Array/Vector).
+    pub fn absolute(&self) -> Self {
+        let d = self.data_ptr.read().unwrap();
+        let a = d.abs();
+        drop(d);
+        Tensor::from_array(a, false)
+    }
+
+    /// Alias of `sign`.
+    pub fn signum(&self) -> Self {
+        self.sign()
+    }
+
+    /// Alias of `reciprocal`.
+    pub fn recip(&self) -> Self {
+        self.reciprocal()
+    }
+
+    /// Full transpose: reverses all axes (numpy `.T` rule). Grad-tracked
+    /// for ≤2-D (same semantics as `t()`); higher-D drops the graph link.
+    #[getter]
+    #[pyo3(name = "T")]
+    pub fn get_t(&self) -> PyResult<Self> {
+        let nd = self.data_ptr.read().unwrap().ndim();
+        if nd <= 2 {
+            return Ok(self.transpose());
+        }
+        let t = self.data_ptr.read().unwrap().transpose_full_internal();
+        Ok(Tensor::from_array(t, false))
     }
 }

@@ -802,7 +802,7 @@ pub fn softmax(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     if let Ok(arr) = a.extract::<PyRef<Array>>() {
         Ok(arr.softmax().into_pyobject(py)?.into_any().unbind())
     } else if let Ok(tensor) = a.extract::<PyRef<Tensor>>() {
-        Ok(tensor.softmax().into_pyobject(py)?.into_any().unbind())
+        Ok(tensor.softmax(None)?.into_pyobject(py)?.into_any().unbind())
     } else {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
     }

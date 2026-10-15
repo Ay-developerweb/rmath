@@ -8,6 +8,7 @@ pub mod linalg;
 pub mod autograd;
 pub mod ml;
 pub mod lazy;
+mod aliases;
 
 // Preserve legacy module paths referenced by lib.rs and cross-module code.
 pub use linalg::gemm;

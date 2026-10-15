@@ -140,3 +140,103 @@ def test_tensor_linalg_no_copy_still_correct():
     assert sign == pytest.approx(np_sign)
     assert logabs == pytest.approx(np_logabs)
     assert t.norm_frobenius() == pytest.approx(np.linalg.norm(A, "fro"), rel=1e-12)
+
+
+# -- 0.2.0 batch: Tensor quirk fixes -------------------------------------
+
+def test_tensor_reduction_axis_keywords_and_keepdims():
+    from rmath import Tensor
+    t = Tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    # positional, numpy-style axis=, torch-style dim= all give the same result
+    for got in (t.sum(0), t.sum(axis=0), t.sum(dim=0)):
+        assert got.to_flat_list() == pytest.approx([5.0, 7.0, 9.0])
+    assert t.sum().to_flat_list() == [21.0]
+    kd = t.sum(axis=0, keepdims=True)
+    assert list(kd.shape) == [1, 3]
+    assert kd.to_flat_list() == pytest.approx([5.0, 7.0, 9.0])
+    # axis= and dim= disagreeing is an error
+    with pytest.raises(ValueError):
+        t.sum(axis=0, dim=1)
+    # std/var accept the same keywords and match std_dev/variance
+    assert t.std(axis=0).to_flat_list() == pytest.approx(t.std_dev(0).to_flat_list())
+    assert t.var(dim=1).to_flat_list() == pytest.approx(t.variance(1).to_flat_list())
+
+
+def test_tensor_softmax_axis_backward_guard_len_pow():
+    from rmath import Tensor
+    t = Tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    # default softmax = last axis: rows sum to 1
+    row = t.softmax().to_flat_list()
+    assert sum(row[0:3]) == pytest.approx(1.0)
+    assert sum(row[3:6]) == pytest.approx(1.0)
+    # axis=0: columns sum to 1
+    col = t.softmax(0).to_flat_list()
+    for j in range(3):
+        assert col[j] + col[j + 3] == pytest.approx(1.0)
+    # pow matches **
+    assert t.pow(2).to_flat_list() == pytest.approx([1.0, 4.0, 9.0, 16.0, 25.0, 36.0])
+    assert len(t) == 2
+    assert list(t.T.shape) == [3, 2]
+    # backward on a non-scalar output now raises (torch rule)
+    t.requires_grad_(True)
+    with pytest.raises(ValueError):
+        t.backward()
+
+
+def test_tensor_torch_defaults_and_tuple_ctor():
+    from rmath import Tensor
+    from rmath.array import Array
+    # torch defaults
+    assert Tensor([-1.0]).leaky_relu().to_flat_list() == [-0.01]
+    vals, idx = Tensor([5.0, 1.0, 9.0, 3.0]).topk(2)
+    assert sorted(idx) == [0, 2]          # largest=True default
+    vals, idx = Tensor([5.0, 1.0, 9.0, 3.0]).topk(2, largest=False)
+    assert sorted(idx) == [1, 3]
+    # bare requires_grad_() defaults to True
+    u = Tensor([1.0])
+    u.requires_grad_()
+    assert u.requires_grad is True
+    # tuple constructor works like a list
+    assert Tensor((1.0, 2.0)).to_flat_list() == [1.0, 2.0]
+    assert Array((1.0, 2.0)).to_flat_list() == [1.0, 2.0]
+    # unknown attributes report the Tensor, not the inner Array
+    t = Tensor([1.0])
+    with pytest.raises(AttributeError, match="Tensor"):
+        t.no_such_thing
+
+
+# -- 0.2.0 batch: cross-class method aliases -----------------------------
+
+def test_cross_class_method_aliases():
+    from rmath.array import Array, Tensor
+    from rmath.vector import Vector, Vector32
+
+    v = Vector([1.0, 4.0, 9.0])
+    assert v.std() == pytest.approx(v.std_dev())
+    assert v.var() == pytest.approx(v.variance())
+    assert v.sign().to_list() == v.signum().to_list()
+    assert v.reciprocal().to_list() == v.recip().to_list()
+    assert v.absolute().to_list() == v.abs().to_list()
+
+    v32 = Vector32([1.0, 4.0, 9.0])
+    assert float(v32.std()) == pytest.approx(float(v32.std_dev()))
+    assert float(v32.var()) == pytest.approx(float(v32.variance()))
+    assert list(v32.sign().to_list()) == list(v32.signum().to_list())
+    assert list(v32.reciprocal().to_list()) == list(v32.recip().to_list())
+    assert list(v32.absolute().to_list()) == list(v32.abs().to_list())
+
+    a = Array([[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]])
+    assert a.var() == pytest.approx(a.variance())
+    assert a.sign().to_flat_list() == a.signum().to_flat_list()
+    assert a.reciprocal().to_flat_list() == a.recip().to_flat_list()
+    assert a.absolute().to_flat_list() == a.abs().to_flat_list()
+    assert list(a.T.shape) == [3, 2]
+    assert a.T.tolist() == [[1.0, -4.0], [-2.0, 5.0], [3.0, -6.0]]
+
+    t = Tensor([[1.0, -2.0], [3.0, 0.5]])
+    assert t.signum().to_flat_list() == t.sign().to_flat_list()
+    assert t.recip().to_flat_list() == t.reciprocal().to_flat_list()
+    assert t.absolute().to_flat_list() == t.abs().to_flat_list()
+    assert t.var(axis=0).to_flat_list() == pytest.approx(t.variance(0).to_flat_list())
+    assert t.std(axis=0).to_flat_list() == pytest.approx(t.std_dev(0).to_flat_list())
+    assert t.T.tolist() == [[1.0, 3.0], [-2.0, 0.5]]
