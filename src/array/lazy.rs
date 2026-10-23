@@ -682,3 +682,274 @@ fn bin_load_rows(path: &str, s: &[usize], start: usize, end: usize) -> PyResult<
     let data = (0..n).map(|i| f64::from_le_bytes(buf[i*8..(i+1)*8].try_into().unwrap())).collect();
     Ok(Array::from_flat(data, vec![end-start, c]))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write as _;
+
+    /// Write `bytes` to a unique temp file and return its path.
+    fn temp_file(tag: &str, bytes: &[u8]) -> String {
+        let mut p = std::env::temp_dir();
+        p.push(format!("rmath_lazy_{}_{}.dat", tag, std::process::id()));
+        let mut f = std::fs::File::create(&p).unwrap();
+        f.write_all(bytes).unwrap();
+        drop(f);
+        p.to_str().unwrap().to_string()
+    }
+
+    fn f64_bytes(vals: &[f64]) -> Vec<u8> {
+        vals.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    fn map(path: &str) -> memmap2::Mmap {
+        let f = std::fs::File::open(path).unwrap();
+        unsafe { memmap2::Mmap::map(&f) }.unwrap()
+    }
+
+    // ---- byte-level mmap decode ------------------------------------------
+
+    #[test]
+    fn mmap_decode_reads_f64_values() {
+        let vals = [1.5f64, -2.25, 3.0, 4.75];
+        let path = temp_file("f64", &f64_bytes(&vals));
+        let mm = map(&path);
+
+        let arr = read_mmap_slice(&mm, 0, 0, 4, false, vec![2, 2]).unwrap();
+        assert_eq!(arr.shape, vec![2, 2]);
+        assert_eq!(arr.to_vec_f64(), vals);
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn mmap_decode_is_alignment_safe_at_unaligned_offset() {
+        // The f32 payload sits behind ONE stray byte, so data_offset = 1 is not
+        // 4-byte aligned.  A typed slice read would be UB / mis-decoded here;
+        // byte-level decode must cope.  This is the whole reason the reader
+        // goes through `from_le_bytes` instead of a cast.
+        let vals = [0.5f32, 1.25, -8.0, 100.0];
+        let mut bytes = vec![0xAAu8];
+        for v in &vals {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        let path = temp_file("f32_unaligned", &bytes);
+        let mm = map(&path);
+
+        let arr = read_mmap_slice(&mm, 1, 0, 4, true, vec![2, 2]).unwrap();
+        let got = arr.to_vec_f64();
+        assert_eq!(got.len(), 4);
+        for (i, v) in vals.iter().enumerate() {
+            assert_eq!(got[i], *v as f64, "element {i}");
+        }
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn mmap_decode_reads_a_window_not_the_whole_file() {
+        let vals: Vec<f64> = (0..10).map(|i| i as f64 * 1.5).collect();
+        let path = temp_file("window", &f64_bytes(&vals));
+        let mm = map(&path);
+
+        // elements [3, 7) of a 10-element file
+        let arr = read_mmap_slice(&mm, 0, 3, 4, false, vec![4]).unwrap();
+        assert_eq!(arr.to_vec_f64(), vals[3..7]);
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn mmap_decode_rejects_a_truncated_file() {
+        // promises 4 f64s (32 bytes) but the file only holds 2
+        let path = temp_file("short", &f64_bytes(&[1.0, 2.0]));
+        let mm = map(&path);
+
+        assert!(read_mmap_slice(&mm, 0, 0, 4, false, vec![4]).is_err());
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    // ---- .rmath header ---------------------------------------------------
+
+    /// v1: `RMTH` + version(1) + u16 ndim + ndim*u64 dims  ->  7 + ndim*8
+    fn rmath_v1(shape: &[usize]) -> Vec<u8> {
+        let mut b = b"RMTH".to_vec();
+        b.push(1u8);
+        b.extend_from_slice(&(shape.len() as u16).to_le_bytes());
+        for d in shape {
+            b.extend_from_slice(&(*d as u64).to_le_bytes());
+        }
+        b
+    }
+
+    /// v2: `RMTH` + version(2) + u8 dtype marker + u16 ndim + dims
+    ///                                                        ->  8 + ndim*8
+    fn rmath_v2(shape: &[usize], f32s: bool) -> Vec<u8> {
+        let mut b = b"RMTH".to_vec();
+        b.push(2u8);
+        b.push(if f32s { 1u8 } else { 0u8 });
+        b.extend_from_slice(&(shape.len() as u16).to_le_bytes());
+        for d in shape {
+            b.extend_from_slice(&(*d as u64).to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn rmath_meta_reads_v1_as_f64() {
+        let path = temp_file("v1", &rmath_v1(&[3, 4]));
+        let m = rmath_read_meta(&path).unwrap();
+        assert_eq!(m.shape, vec![3, 4]);
+        assert!(!m.f32, "v1 has no dtype byte, must default to f64");
+        assert_eq!(m.header_len, 7 + 2 * 8);
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn rmath_meta_reads_v2_dtype_marker() {
+        // v2 is the format that carries the dtype byte; both markers round-trip
+        let p64 = temp_file("v2_64", &rmath_v2(&[2, 3], false));
+        let m = rmath_read_meta(&p64).unwrap();
+        assert_eq!(m.shape, vec![2, 3]);
+        assert!(!m.f32);
+        assert_eq!(m.header_len, 8 + 2 * 8);
+        std::fs::remove_file(&p64).ok();
+
+        let p32 = temp_file("v2_32", &rmath_v2(&[2, 3], true));
+        let m = rmath_read_meta(&p32).unwrap();
+        assert!(m.f32);
+        std::fs::remove_file(&p32).ok();
+    }
+
+    #[test]
+    fn rmath_meta_rejects_bad_files() {
+        // wrong magic
+        let p = temp_file("badmagic", b"XXXX\x01\x00\x00");
+        assert!(rmath_read_meta(&p).is_err());
+        std::fs::remove_file(&p).ok();
+
+        // unsupported version byte
+        let p = temp_file("badver", b"RMTH\x09\x00\x00");
+        assert!(rmath_read_meta(&p).is_err());
+        std::fs::remove_file(&p).ok();
+
+        // v2 with an out-of-range dtype marker (7 is neither f64 nor f32)
+        let mut b = b"RMTH".to_vec();
+        b.push(2u8);
+        b.push(7u8);
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&4u64.to_le_bytes());
+        let p = temp_file("baddtype", &b);
+        assert!(rmath_read_meta(&p).is_err());
+        std::fs::remove_file(&p).ok();
+
+        // truncated header (magic + version only)
+        let p = temp_file("trunc", b"RMTH\x02");
+        assert!(rmath_read_meta(&p).is_err());
+        std::fs::remove_file(&p).ok();
+    }
+
+    // ---- CSV chunk resume ------------------------------------------------
+
+    #[test]
+    fn csv_shape_and_row_parse() {
+        let mut csv = String::new();
+        for r in 0..6 {
+            csv.push_str(&format!("{r},{}.5\n", r));
+        }
+        let path = temp_file("shape", csv.as_bytes());
+
+        let (rows, cols) = csv_count_shape(&path).unwrap();
+        assert_eq!((rows, cols), (6, 2));
+
+        let arr = csv_load_rows(&path, 1, 4).unwrap();
+        assert_eq!(arr.shape, vec![3, 2]);
+        assert_eq!(arr.to_vec_f64(), vec![1.0, 1.5, 2.0, 2.5, 3.0, 3.5]);
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn csv_chunk_resume_walks_the_file_without_skips_or_repeats() {
+        // The resume offset is the whole point: chunk k must start exactly
+        // where chunk k-1 stopped, so a full pass reads every row once.
+        let mut csv = String::new();
+        for r in 0..10 {
+            csv.push_str(&format!("{r},{}.5\n", r));
+        }
+        let path = temp_file("resume", csv.as_bytes());
+
+        let mut from = 0u64;
+        let mut seen: Vec<f64> = Vec::new();
+        for _ in 0..8 {
+            let (arr, next) = csv_load_rows_from(&path, 0, 3, from).unwrap();
+            seen.extend(arr.to_vec_f64());
+            if next <= from {
+                break; // no progress: EOF
+            }
+            from = next;
+        }
+
+        let expected: Vec<f64> = (0..10)
+            .flat_map(|r| vec![r as f64, r as f64 + 0.5])
+            .collect();
+        assert_eq!(seen, expected, "resumed chunks must tile the file exactly");
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn csv_resume_matches_the_equivalent_whole_file_slice() {
+        let mut csv = String::new();
+        for r in 0..10 {
+            csv.push_str(&format!("{},{}\n", r, r * 2));
+        }
+        let path = temp_file("equiv", csv.as_bytes());
+
+        // whole-file read of rows [4, 7)
+        let direct = csv_load_rows(&path, 4, 7).unwrap();
+
+        // same rows reached by resuming: two chunks of 3 then read [1, 4)
+        let (_, off3) = csv_load_rows_from(&path, 0, 3, 0).unwrap();
+        let (_, off4) = csv_load_rows_from(&path, 0, 1, off3).unwrap();
+        let (resumed, _) = csv_load_rows_from(&path, 0, 3, off4).unwrap();
+
+        assert_eq!(resumed.shape, direct.shape);
+        assert_eq!(resumed.to_vec_f64(), direct.to_vec_f64());
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn csv_resume_past_end_yields_empty_and_makes_no_progress() {
+        let path = temp_file("eof", b"1,2\n3,4\n");
+        let (_, eof) = csv_load_rows_from(&path, 0, 2, 0).unwrap();
+
+        let (arr, next) = csv_load_rows_from(&path, 0, 3, eof).unwrap();
+        assert_eq!(arr.shape, vec![0, 0]);
+        assert!(arr.to_vec_f64().is_empty());
+        assert_eq!(next, eof, "a chunk at EOF must not advance the offset");
+
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn csv_line_ranges_tolerate_a_missing_trailing_newline() {
+        // the resume scan walks forward for a '\n' and must not run off the end
+        let buf = b"1.0,2.0\n3.0,4.0";
+        let ranges = csv_line_ranges(buf);
+        assert_eq!(ranges.len(), 2);
+        assert_eq!(csv_parse_row(&buf[ranges[0].0..ranges[0].1]), vec![1.0, 2.0]);
+        assert_eq!(csv_parse_row(&buf[ranges[1].0..ranges[1].1]), vec![3.0, 4.0]);
+        assert_eq!(csv_cols(buf, ranges[0]), 2);
+    }
+
+    #[test]
+    fn csv_empty_file_is_zero_by_zero() {
+        let path = temp_file("empty", b"");
+        let (rows, cols) = csv_count_shape(&path).unwrap();
+        assert_eq!((rows, cols), (0, 0));
+        std::fs::remove_file(&path).ok();
+    }
+}

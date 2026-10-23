@@ -173,7 +173,7 @@ class Array:
         """
         ...
     @staticmethod
-    def randn(*shape: int) -> "Array":
+    def randn(*shape: int, seed: Optional[int] = None) -> "Array":
         """Create an Array with standard normal random values (Z ~ N(0,1)).
 
         Args:
@@ -188,7 +188,7 @@ class Array:
         """
         ...
     @staticmethod
-    def rand_uniform(*shape: int) -> "Array":
+    def rand_uniform(*shape: int, seed: Optional[int] = None) -> "Array":
         """Create an Array with uniform random values in [0, 1).
 
         Args:
@@ -203,7 +203,7 @@ class Array:
         """
         ...
     @staticmethod
-    def rand(*shape: int) -> "Array":
+    def rand(*shape: int, seed: Optional[int] = None) -> "Array":
         """Create an Array with uniform random values in [0, 1) (alias for rand_uniform)."""
         ...
     @staticmethod
@@ -215,11 +215,11 @@ class Array:
         """Create a reproducible standard normal random Array from a fixed seed."""
         ...
     @staticmethod
-    def uniform(low: float, high: float, *shape: int) -> "Array":
+    def uniform(low: float, high: float, *shape: int, seed: Optional[int] = None) -> "Array":
         """Create an Array with uniform random values in [low, high)."""
         ...
     @staticmethod
-    def normal(loc: float, scale: float, *shape: int) -> "Array":
+    def normal(loc: float, scale: float, *shape: int, seed: Optional[int] = None) -> "Array":
         """Create an Array with normal random values from N(loc, scale^2)."""
         ...
     @staticmethod
@@ -254,7 +254,7 @@ class Array:
         """
         ...
     @staticmethod
-    def linspace(start: float, stop: float, num: int) -> "Array":
+    def linspace(start: float, stop: float, n: int) -> "Array":
         """Create a 1D Array with ``num`` evenly spaced values over [start, stop].
 
         Args:
@@ -561,7 +561,7 @@ class Array:
             A NumPy ndarray with the Array data.
         """
         ...
-    def __dlpack__(self, stream: Any = None) -> Any:
+    def __dlpack__(self, _stream: Any = None) -> Any:
         """DLPack protocol for zero-copy exchange with other frameworks."""
         ...
     def __dlpack_device__(self) -> Tuple[int, int]:
@@ -569,7 +569,7 @@ class Array:
         ...
 
     # --- Arithmetic Operators ---
-    def __add__(self, other: Any) -> "Array":
+    def __add__(self, value: Any) -> "Array":
         """Element-wise addition.
 
         Args:
@@ -585,7 +585,7 @@ class Array:
             Array([6.0000, 7.0000])
         """
         ...
-    def __radd__(self, other: Any) -> "Array":
+    def __radd__(self, value: Any) -> "Array":
         """Reflected element-wise addition (scalar + array).
 
         Example:
@@ -593,10 +593,10 @@ class Array:
             Array([6.0000, 7.0000])
         """
         ...
-    def __iadd__(self, other: Any) -> None:
+    def __iadd__(self, value: Any) -> None:
         """In-place element-wise addition."""
         ...
-    def __sub__(self, other: Any) -> "Array":
+    def __sub__(self, value: Any) -> "Array":
         """Element-wise subtraction.
 
         Example:
@@ -604,7 +604,7 @@ class Array:
             Array([-9.0000, -18.0000])
         """
         ...
-    def __rsub__(self, other: Any) -> "Array":
+    def __rsub__(self, value: Any) -> "Array":
         """Reflected element-wise subtraction (scalar - array).
 
         Example:
@@ -612,10 +612,10 @@ class Array:
             Array([9.0000, 8.0000])
         """
         ...
-    def __isub__(self, other: Any) -> None:
+    def __isub__(self, value: Any) -> None:
         """In-place element-wise subtraction."""
         ...
-    def __mul__(self, other: Any) -> "Array":
+    def __mul__(self, value: Any) -> "Array":
         """Element-wise multiplication.
 
         Example:
@@ -625,7 +625,7 @@ class Array:
             Array([20.0000, 30.0000])
         """
         ...
-    def __rmul__(self, other: Any) -> "Array":
+    def __rmul__(self, value: Any) -> "Array":
         """Reflected element-wise multiplication (scalar * array).
 
         Example:
@@ -633,10 +633,10 @@ class Array:
             Array([20.0000, 30.0000])
         """
         ...
-    def __imul__(self, other: Any) -> None:
+    def __imul__(self, value: Any) -> None:
         """In-place element-wise multiplication."""
         ...
-    def __truediv__(self, other: Any) -> "Array":
+    def __truediv__(self, value: Any) -> "Array":
         """Element-wise division.
 
         Example:
@@ -646,7 +646,7 @@ class Array:
             Array([2.0000, 4.0000])
         """
         ...
-    def __rtruediv__(self, other: Any) -> "Array":
+    def __rtruediv__(self, value: Any) -> "Array":
         """Reflected element-wise division (scalar / array).
 
         Example:
@@ -654,10 +654,10 @@ class Array:
             Array([15.0000, 10.0000, 6.0000])
         """
         ...
-    def __itruediv__(self, other: Any) -> None:
+    def __itruediv__(self, value: Any) -> None:
         """In-place element-wise division."""
         ...
-    def __pow__(self, other: Any) -> "Array":
+    def __pow__(self, value: Any, mod: Optional[int] = None) -> "Array":
         """Element-wise exponentiation.
 
         Example:
@@ -681,7 +681,7 @@ class Array:
             Array([3.0000, 4.0000])
         """
         ...
-    def __matmul__(self, other: Any) -> Any:
+    def __matmul__(self, value: Any) -> Any:
         """Matrix multiplication (``self @ other``).
 
         Supports 2D @ 2D (matrix multiply) and 2D @ 1D (matrix-vector).
@@ -695,7 +695,7 @@ class Array:
         ...
 
     # --- Named Arithmetic ---
-    def add(self, other: Any) -> "Array":
+    def add(self, rhs: Any) -> "Array":
         """Element-wise addition.
 
         Args:
@@ -709,7 +709,7 @@ class Array:
             Array([11.0000, 22.0000])
         """
         ...
-    def sub(self, other: Any) -> "Array":
+    def sub(self, rhs: Any) -> "Array":
         """Element-wise subtraction.
 
         Example:
@@ -717,7 +717,7 @@ class Array:
             Array([9.0000, 18.0000])
         """
         ...
-    def mul(self, other: Any) -> "Array":
+    def mul(self, rhs: Any) -> "Array":
         """Element-wise multiplication.
 
         Example:
@@ -725,7 +725,7 @@ class Array:
             Array([8.0000, 15.0000])
         """
         ...
-    def div(self, other: Any) -> "Array":
+    def div(self, rhs: Any) -> "Array":
         """Element-wise division.
 
         Example:
@@ -733,7 +733,7 @@ class Array:
             Array([5.0000, 5.0000])
         """
         ...
-    def pow(self, other: Any) -> "Array":
+    def pow(self, rhs: Any) -> "Array":
         """Element-wise exponentiation.
 
         Example:
@@ -779,7 +779,7 @@ class Array:
             Array([5.0000, 5.0000])
         """
         ...
-    def matmul(self, other: Any) -> Any:
+    def matmul(self, rhs: Any) -> Any:
         """Matrix multiplication.
 
         Supports 2D @ 2D (matrix multiply) and 2D @ 1D (matrix-vector).
@@ -791,7 +791,7 @@ class Array:
                    [43.0000, 50.0000]])
         """
         ...
-    def matmul_trans(self, other: Vector) -> Vector:
+    def matmul_trans(self, v: Any) -> Vector:
         """Multiply this matrix by a Vector (treated as column vector).
 
         Args:
@@ -901,7 +901,7 @@ class Array:
         ...
 
     # --- Shape & Layout ---
-    def reshape(self, shape: List[int]) -> "Array":
+    def reshape(self, new_shape_raw: Any) -> "Array":
         """Reshape without copying data (total size must match).
 
         Args:
@@ -1291,7 +1291,7 @@ class Array:
         ...
 
     # --- Geometry & Stats ---
-    def distance(self, other: "Array") -> float:
+    def distance(self, query: Any) -> float:
         """Euclidean distance between two 2D arrays (row-wise).
 
         Args:
@@ -1369,7 +1369,7 @@ class Array:
         ...
 
     # --- Reductions ---
-    def sum(self, axis: Optional[int] = None) -> Any:
+    def sum(self, axis: Optional[int] = None, keepdims: bool = False) -> Any:
         """Sum elements.
 
         Args:
@@ -1400,7 +1400,7 @@ class Array:
             10.0
         """
         ...
-    def mean(self) -> float:
+    def mean(self, axis: Optional[int] = None, keepdims: bool = False) -> float:
         """Mean of all elements.
 
         Returns:
@@ -1436,7 +1436,7 @@ class Array:
             Vector([2.0, 5.0], dtype=float64)
         """
         ...
-    def variance(self) -> float:
+    def variance(self, axis: Optional[int] = None, keepdims: bool = False) -> float:
         """Sample variance (Bessel's correction, n-1 divisor).
 
         Returns:
@@ -1458,7 +1458,7 @@ class Array:
             Vector([4.5, 4.5, 4.5], dtype=float64)
         """
         ...
-    def std_dev(self) -> float:
+    def std_dev(self, axis: Optional[int] = None, keepdims: bool = False) -> float:
         """Sample standard deviation.
 
         Returns:
@@ -1480,7 +1480,7 @@ class Array:
             Vector([2.1213, 2.1213, 2.1213], dtype=float64)
         """
         ...
-    def min(self) -> float:
+    def min(self, axis: Optional[int] = None, keepdims: bool = False) -> float:
         """Global minimum element.
 
         Example:
@@ -1488,7 +1488,7 @@ class Array:
             1.0
         """
         ...
-    def max(self) -> float:
+    def max(self, axis: Optional[int] = None, keepdims: bool = False) -> float:
         """Global maximum element.
 
         Example:
@@ -1496,7 +1496,7 @@ class Array:
             4.0
         """
         ...
-    def argmin(self) -> int:
+    def argmin(self, axis: Optional[int] = None, keepdims: bool = False) -> int:
         """Flat index of the minimum element.
 
         Example:
@@ -1504,7 +1504,7 @@ class Array:
             0
         """
         ...
-    def argmax(self) -> int:
+    def argmax(self, axis: Optional[int] = None, keepdims: bool = False) -> int:
         """Flat index of the maximum element.
 
         Example:
@@ -1897,7 +1897,7 @@ class Array:
             Array([0.0000, 0.0000, 0.7500])
         """
         ...
-    def mse_loss(self, target: "Array") -> float:
+    def mse_loss(self, target: "Array", reduction: str = "mean") -> float:
         """Mean Squared Error loss: ``mean((pred - target)^2)``.
 
         Args:
@@ -1911,7 +1911,7 @@ class Array:
             0.3333333333333333
         """
         ...
-    def mae_loss(self, target: "Array") -> float:
+    def mae_loss(self, target: "Array", reduction: str = "mean") -> float:
         """Mean Absolute Error loss: ``mean(|pred - target|)``.
 
         Args:
@@ -1925,7 +1925,7 @@ class Array:
             0.3333333333333333
         """
         ...
-    def binary_cross_entropy(self, target: "Array") -> float:
+    def binary_cross_entropy(self, target: "Array", reduction: str = "mean") -> float:
         """Binary cross-entropy loss.
 
         Args:
@@ -1939,7 +1939,7 @@ class Array:
             0.10536051565782628
         """
         ...
-    def cross_entropy_loss(self, labels: List[int]) -> float:
+    def cross_entropy_loss(self, target: Any, reduction: str = "mean", ignore_index: int = ..., weight: Optional[Any] = None) -> float:
         """Categorical cross-entropy loss.
 
         Args:
@@ -2196,6 +2196,425 @@ class Array:
         """
         ...
 
+    T: "Array"
+    def absolute(self) -> "Array":
+        """
+        Alias of `abs`.
+        """
+        ...
+    def argmax_axis0(self) -> "VectorInt": ...
+    def argmax_axis1(self) -> "VectorInt": ...
+    def argmax_no_axis(self) -> int: ...
+    def argmin_axis0(self) -> "VectorInt": ...
+    def argmin_axis1(self) -> "VectorInt": ...
+    def argmin_no_axis(self) -> int: ...
+    def argsort(self) -> list:
+        """
+        Return sorted indices (argsort) for the flattened array.
+        """
+        ...
+    def argsort_desc(self) -> list:
+        """
+        Return sorted indices in descending order.
+        """
+        ...
+    def bce_with_logits_loss(self, target: Any, reduction: str = "mean") -> float:
+        """
+        Torch-style alias of `binary_cross_entropy_with_logits`.
+        """
+        ...
+    def binary_cross_entropy_with_logits(self, target: Any, reduction: str = "mean") -> float:
+        """
+        Binary cross-entropy with logits (fused sigmoid — stable for any logits)
+        """
+        ...
+    def broadcast_to(self, shape: Tuple[int, ...]) -> "Array":
+        """
+        Materialize this array broadcast to `shape` (numpy right-aligned rules).
+        """
+        ...
+    def clamp_deriv(self, min: float, max: float) -> Any:
+        """
+        Derivative of clamp: 1 inside bounds, 0 outside
+        """
+        ...
+    def cumprod(self) -> "Array":
+        """
+        Cumulative product along flattened array.
+        """
+        ...
+    def cumsum(self) -> "Array":
+        """
+        Cumulative sum (prefix sum) along flattened array.
+        Uses parallel Blelloch scan for large arrays â€” O(n/p + p) work.
+        """
+        ...
+    def diff(self, n: int = 1, axis: Optional[int] = None) -> "Array":
+        """
+        Finite differences: diff[i] = data[i+1] - data[i].
+        Returns array of length n-1 (or empty if n < 2).
+        """
+        ...
+    def dot(self, other: Any) -> float:
+        """
+        Inner product (dot product) of flattened arrays.
+        Returns a scalar f64. Uses 8x unrolled branchless kernel + parallel reduction.
+        """
+        ...
+    def dot_vec(self, other: Any) -> Any:
+        """
+        Dot product with a Vector (mixed type).
+        """
+        ...
+    def gelu_deriv(self) -> "Array":
+        """
+        Derivative of GELU (approximation)
+        """
+        ...
+    def head(self, n: int) -> "Array":
+        """
+        First N elements.
+        """
+        ...
+    def huber_loss(self, target: Any, delta: float = 1.0, reduction: str = "mean") -> float:
+        """
+        Huber loss (smooth L1)
+        """
+        ...
+    def hypot_scalar(self, other: Any) -> 'Vector': ...
+    def is_prime(self) -> list: ...
+    def kl_div(self, target: Any, reduction: str = "batchmean") -> float:
+        """
+        Kullback–Leibler divergence. `self` holds log-probs of q; `target`
+        holds probs of p. element = p * (log p - log q).
+        """
+        ...
+    def l1_loss(self, target: Any, reduction: str = "mean") -> float:
+        """
+        Torch-style alias of `mae_loss`.
+        """
+        ...
+    @staticmethod
+    def load_bin(path: str, rows: Any, cols: Any, dtype: str = "float64") -> Any:
+        """
+        `Array.load_bin(path, rows, cols, dtype="float64")` — raw little-endian
+        binary blob into an array.
+        """
+        ...
+    @staticmethod
+    def load_npy(path: str) -> Any:
+        """
+        `Array.load_npy(path)` — read a `.npy` file (static method).
+        
+        Accepts versions 1.0/2.0/3.0, C and (by value-order conversion) rejects
+        Fortran order with a clear message.  Returns a float64 `Array`.
+        """
+        ...
+    @staticmethod
+    def load_npz(path: str) -> Any:
+        """
+        `Array.load_npz(path)` — read a `.npz` archive into a dict.
+        
+        Keys are member names with any `.npy` suffix stripped, matching
+        NumPy's `allow_pickle=False` naming.
+        """
+        ...
+    def log_softmax_deriv(self, grad: Any) -> Any:
+        """
+        Derivative of log_softmax: grad - exp(log_softmax) * sum(grad, dim=-1)
+        """
+        ...
+    def loss_target_arr(self, target: Any) -> "Array":
+        """
+        Broadcast a loss target to this array's shape (cheap Arc clone if
+        shapes already match).
+        """
+        ...
+    def max_axis0(self) -> "Vector": ...
+    def max_axis1(self) -> "Vector": ...
+    def max_no_axis(self) -> float:
+        """
+        Find the maximum element in the array.
+        """
+        ...
+    def mean_no_axis(self) -> float:
+        """
+        Calculate the arithmetic mean of all elements in the array.
+        """
+        ...
+    def median(self) -> float:
+        """
+        Median of flattened array (uses quickselect).
+        """
+        ...
+    def min_axis0(self) -> "Vector": ...
+    def min_axis1(self) -> "Vector": ...
+    def min_no_axis(self) -> float:
+        """
+        Find the minimum element in the array.
+        """
+        ...
+    def nanargmax(self) -> int:
+        """
+        Index of max ignoring NaN values.
+        """
+        ...
+    def nanargmin(self) -> int:
+        """
+        Index of min ignoring NaN values.
+        """
+        ...
+    def nanmax(self) -> float:
+        """
+        Max ignoring NaN values.
+        """
+        ...
+    def nanmean(self) -> float:
+        """
+        Mean ignoring NaN values.
+        """
+        ...
+    def nanmin(self) -> float:
+        """
+        Min ignoring NaN values.
+        """
+        ...
+    def nanprod(self) -> float:
+        """
+        Product ignoring NaN values.
+        """
+        ...
+    def nanstd(self) -> float:
+        """
+        Standard deviation ignoring NaN values (population, ddof=0).
+        """
+        ...
+    def nansum(self) -> float:
+        """
+        Sum ignoring NaN values.
+        """
+        ...
+    def nanvar(self) -> float:
+        """
+        Variance ignoring NaN values (population, ddof=0).
+        """
+        ...
+    def nll_loss(self, labels: Any, ignore_index: int = ..., weight: Optional[Any] = None, reduction: str = "mean") -> Any:
+        """
+        Negative log-likelihood on log-probabilities; `labels` are class
+        indices, one per row.
+        """
+        ...
+    def nonzero(self) -> list:
+        """
+        Indices of non-zero elements. Returns flat indices.
+        """
+        ...
+    def norm(self) -> float:
+        """
+        Euclidean norm (L2): sqrt(sum(xÂ²)).
+        Hybrid: parallel chunked sum-of-squares for large, serial 8x unrolled for small.
+        """
+        ...
+    def nunique(self) -> int:
+        """
+        Number of unique elements.
+        """
+        ...
+    def percentile(self, q: int) -> float:
+        """
+        Percentile at given q (0-100).
+        """
+        ...
+    def pop_std_dev(self) -> float:
+        """
+        Population standard deviation (ddof=0).
+        """
+        ...
+    def pop_variance(self) -> float:
+        """
+        Population variance (ddof=0).
+        """
+        ...
+    def ptp(self) -> float:
+        """
+        Peak-to-peak (max - min).
+        """
+        ...
+    def reciprocal(self) -> "Array":
+        """
+        Alias of `recip`.
+        """
+        ...
+    def reverse(self) -> "Array":
+        """
+        Reverse element order.
+        """
+        ...
+    def save_npy(self, path: str) -> Any:
+        """
+        `a.save_npy(path)` — write a `.npy` file NumPy can read.
+        
+        Dtype round-trips: a float32-backed `Array` writes `'<f4'`, so
+        `np.load(path)` sees `float32`.
+        """
+        ...
+    def save_npz(self, path: str, arrays: Any) -> Any:
+        """
+        `a.save_npz(path, {"x": arr, ...})` — write a `.npz` archive.
+        
+        Members are stored uncompressed and CRC-checked; NumPy's
+        `np.load(path)` reads them directly.
+        """
+        ...
+    def searchsorted(self, values: Any) -> Any:
+        """
+        Binary search in sorted array. Adaptive: per-query binary search for small q,
+        sort+merge for large q (cache-friendly sequential scan).
+        """
+        ...
+    def set_element_flat(self, fi: Any, val: Any) -> Any: ...
+    def shape_ref(self) -> list: ...
+    def sign(self) -> "Array":
+        """
+        Alias of `signum`.
+        """
+        ...
+    def smooth_l1_loss(self, target: Any, beta: float = 1.0, reduction: str = "mean") -> float:
+        """
+        Torch-style alias of `huber_loss` (beta plays delta's role).
+        """
+        ...
+    def softmax_jvp(self, grad: Any) -> Any:
+        """
+        Softmax Jacobian-vector product: grad - sum(grad * softmax, dim=-1) * softmax
+        """
+        ...
+    def sort(self) -> "Array":
+        """
+        Sort all elements in flattened order, returning a new 1Ã—n Array.
+        Uses branchless f64â†’u64 bit transform for IEEE-754 total ordering.
+        Parallel via rayon above PAR_THRESHOLD.
+        """
+        ...
+    def sort_axis(self, axis: Optional[int] = None) -> "Array":
+        """
+        Sort along the given axis, returning a new Array of the same shape.
+        axis=0 sorts each column; axis=1 sorts each row (default for 2D).
+        """
+        ...
+    def sort_desc(self) -> "Array":
+        """
+        Sort in descending order, returning a new 1Ã—n Array.
+        """
+        ...
+    def sort_inplace(self) -> Any:
+        """
+        In-place sort (mutates self, returns sorted 1Ã—n Array).
+        """
+        ...
+    def sqrt_deriv(self) -> "Array":
+        """
+        Derivative of sqrt: 0.5 / sqrt(x)
+        """
+        ...
+    def standardize(self) -> "Array":
+        """
+        Z-score normalization: (x - mean) / std.
+        """
+        ...
+    def std(self, axis: Optional[int] = None, keepdims: bool = False) -> float: ...
+    def std_axis1(self) -> "Vector": ...
+    def std_no_axis(self) -> float:
+        """
+        Calculate the sample standard deviation of all elements in the array.
+        """
+        ...
+    def sum_axis0(self) -> "Vector":
+        """
+        Sum of each column (axis=0 reduction). Returns a Vector of
+        length ncols. Used by `sum` and by Tensor dim reductions.
+        """
+        ...
+    def sum_axis1(self) -> "Vector":
+        """
+        Sum of each row (axis=1 reduction). Returns a Vector of length
+        nrows. Used by `sum` and by Tensor dim reductions.
+        """
+        ...
+    def sum_range(self, start: int, end: Any) -> float:
+        """
+        Partial sum over index range [start, end).
+        """
+        ...
+    def swish_deriv(self) -> "Array":
+        """
+        Derivative of swish: swish(x) + sigmoid(x) * (1 - swish(x))
+        """
+        ...
+    def tail(self, n: int) -> "Array":
+        """
+        Last N elements.
+        """
+        ...
+    def take(self, key: str) -> Any:
+        """
+        Public take() method — mirrors np.take / ndarray.take
+        """
+        ...
+    def topk(self, k: int, largest: bool = True) -> tuple:
+        """
+        Top-k largest or smallest elements. Returns (values, indices).
+        """
+        ...
+    def unique(self) -> "Array":
+        """
+        Unique elements (sorted, deduplicated). Returns sorted unique values.
+        """
+        ...
+    def value_counts(self) -> tuple:
+        """
+        Count occurrences of each unique value. Returns (values, counts) sorted by value.
+        """
+        ...
+    def var(self, axis: Optional[int] = None, keepdims: bool = False) -> float:
+        """
+        Alias of `variance` (numpy-style name).
+        """
+        ...
+    def var_axis1(self) -> "Vector": ...
+    def var_no_axis(self) -> float:
+        """
+        Calculate the sample variance of all elements in the array.
+        
+        Two-pass: pairwise-summation mean, then a pairwise sum of squared
+        deviations (ddof=1).
+        """
+        ...
+    def var_two_pass(self, ddof: Any) -> Any:
+        """
+        Two-pass variance with pairwise (tree) summation in both passes.
+        
+        Pass 1 computes the mean through `sum_all()` (pairwise, parallel,
+        deterministic). Pass 2 sums `(x - mean)^2` with the same pairwise
+        scheme, so the error grows like O(log8(n)) additions instead of the
+        O(n) dependency chain of a naive scalar sum. Pass 2 runs in
+        parallel above 524_288 elements (matching `sum_all`), collecting
+        chunk sums in input order so the result is deterministic. No
+        temporary buffer is allocated: each chunk's deviations are folded
+        into one accumulator as they are read.
+        """
+        ...
+    def where_bool(self, mask: Any, other: Any) -> Any:
+        """
+        Bit-packed where: keep elements where `mask` (ArrayBool) is set, else `other`.
+        Borrows the contiguous source (cheap Arc clone if already contiguous) and
+        delegates to a scalar-broadcast AVX2 blend — the false-side is a
+        broadcast scalar, never a materialized n-element buffer. The blend reads
+        the packed words directly (branch-free): no `trailing_zeros` scatter, no
+        `Vec<bool>`, no per-element branch mispredicts at ~50% density.
+        """
+        ...
 class Tensor:
     """Array wrapper with Autograd support for deep learning."""
 
@@ -2242,6 +2661,7 @@ class Tensor:
         """Accumulated gradient (None if not computed)."""
         ...
     @grad.setter
+    @property
     def grad(self, value: Optional[Array]) -> None: ...
     @property
     def shape(self) -> Tuple[int, ...]:
@@ -2256,6 +2676,7 @@ class Tensor:
         """Whether this Tensor is tracking gradients."""
         ...
     @requires_grad.setter
+    @property
     def requires_grad(self, value: bool) -> None: ...
     
     def backward(self) -> None:
@@ -2359,34 +2780,34 @@ class Tensor:
         Returns:
             A Tensor for integer index, or an Array for slice.
         """
-    def __add__(self, other: Any) -> "Tensor":
+    def __add__(self, value: Any) -> "Tensor":
         """Element-wise addition (tracked by autograd)."""
         ...
-    def __radd__(self, other: Any) -> "Tensor":
+    def __radd__(self, value: Any) -> "Tensor":
         """Reflected element-wise addition (tracked by autograd)."""
         ...
-    def __sub__(self, other: Any) -> "Tensor":
+    def __sub__(self, value: Any) -> "Tensor":
         """Element-wise subtraction (tracked by autograd)."""
         ...
-    def __rsub__(self, other: Any) -> "Tensor":
+    def __rsub__(self, value: Any) -> "Tensor":
         """Reflected element-wise subtraction (tracked by autograd)."""
         ...
-    def __mul__(self, other: Any) -> "Tensor":
+    def __mul__(self, value: Any) -> "Tensor":
         """Element-wise multiplication (tracked by autograd)."""
         ...
-    def __rmul__(self, other: Any) -> "Tensor":
+    def __rmul__(self, value: Any) -> "Tensor":
         """Reflected element-wise multiplication (tracked by autograd)."""
         ...
-    def __truediv__(self, other: Any) -> "Tensor":
+    def __truediv__(self, value: Any) -> "Tensor":
         """Element-wise division (tracked by autograd)."""
         ...
-    def __rtruediv__(self, other: Any) -> "Tensor":
+    def __rtruediv__(self, value: Any) -> "Tensor":
         """Reflected element-wise division (tracked by autograd)."""
         ...
-    def __matmul__(self, other: Any) -> "Tensor":
+    def __matmul__(self, value: Any) -> "Tensor":
         """Matrix multiplication (tracked by autograd)."""
         ...
-    def __rmatmul__(self, other: Any) -> "Tensor":
+    def __rmatmul__(self, value: Any) -> "Tensor":
         """Reflected matrix multiplication (tracked by autograd)."""
         ...
     def matmul(self, other: Any) -> "Tensor":
@@ -2523,14 +2944,14 @@ class Tensor:
             A new Tensor.
         """
         ...
-    def softmax(self) -> "Tensor":
+    def softmax(self, axis: Optional[int] = None) -> "Tensor":
         """Softmax activation.
 
         Returns:
             A new Tensor.
         """
         ...
-    def log_softmax(self) -> "Tensor":
+    def log_softmax(self, axis: Optional[int] = None) -> "Tensor":
         """Log Softmax activation.
 
         Returns:
@@ -2572,28 +2993,28 @@ class Tensor:
             A new Tensor.
         """
         ...
-    def min(self) -> "Tensor":
+    def min(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> "Tensor":
         """Minimum value across all elements.
 
         Returns:
             A scalar Tensor.
         """
         ...
-    def max(self) -> "Tensor":
+    def max(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> "Tensor":
         """Maximum value across all elements.
 
         Returns:
             A scalar Tensor.
         """
         ...
-    def std_dev(self) -> "Tensor":
+    def std_dev(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> "Tensor":
         """Standard deviation of all elements.
 
         Returns:
             A scalar Tensor.
         """
         ...
-    def variance(self) -> "Tensor":
+    def variance(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> "Tensor":
         """Variance of all elements.
 
         Returns:
@@ -2601,14 +3022,14 @@ class Tensor:
         """
         ...
 
-    def sum(self) -> "Tensor":
+    def sum(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> "Tensor":
         """Sum all elements into a scalar Tensor (tracked by autograd).
 
         Returns:
             A scalar Tensor.
         """
         ...
-    def mean(self) -> "Tensor":
+    def mean(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> "Tensor":
         """Mean of all elements as a scalar Tensor (tracked by autograd).
 
         Returns:
@@ -2616,7 +3037,7 @@ class Tensor:
         """
         ...
     # ── Differentiable Loss Functions ─────────────────────────────
-    def mse_loss(self, target: Any) -> "Tensor":
+    def mse_loss(self, target: Any, reduction: str = "mean") -> "Tensor":
         """Mean Squared Error loss (tracked by autograd).
 
         Args:
@@ -2626,7 +3047,7 @@ class Tensor:
             A scalar Tensor with the loss value.
         """
         ...
-    def mae_loss(self, target: Any) -> "Tensor":
+    def mae_loss(self, target: Any, reduction: str = "mean") -> "Tensor":
         """Mean Absolute Error loss (tracked by autograd).
 
         Args:
@@ -2636,7 +3057,7 @@ class Tensor:
             A scalar Tensor with the loss value.
         """
         ...
-    def huber_loss(self, target: Any, delta: float = 1.0) -> "Tensor":
+    def huber_loss(self, target: Any, delta: float = 1.0, reduction: str = "mean") -> "Tensor":
         """Huber (Smooth L1) loss (tracked by autograd).
 
         Args:
@@ -2647,7 +3068,7 @@ class Tensor:
             A scalar Tensor with the loss value.
         """
         ...
-    def binary_cross_entropy(self, target: Any) -> "Tensor":
+    def binary_cross_entropy(self, target: Any, reduction: str = "mean") -> "Tensor":
         """Binary Cross-Entropy loss (tracked by autograd).
         Predictions must be probabilities in (0, 1).
 
@@ -2658,7 +3079,7 @@ class Tensor:
             A scalar Tensor with the loss value.
         """
         ...
-    def cross_entropy_loss(self, labels: List[int]) -> "Tensor":
+    def cross_entropy_loss(self, target: Any, reduction: str = "mean", ignore_index: int = ..., weight: Optional[Any] = None) -> "Tensor":
         """Cross-Entropy loss on raw logits (tracked by autograd).
         Expects raw logits (not log-probs). Applies log-softmax internally.
 
@@ -2669,7 +3090,7 @@ class Tensor:
             A scalar Tensor with the loss value.
         """
         ...
-    def reshape(self, shape: List[int]) -> "Tensor":
+    def reshape(self, new_shape: Tuple[int, ...]) -> "Tensor":
         """Reshape the Tensor (tracked by autograd).
 
         Args:
@@ -2729,6 +3150,258 @@ class Tensor:
         Returns:
             A new Tensor.
         """
+    T: "Tensor"
+    def absolute(self) -> "Tensor":
+        """
+        Alias of `abs` (the name used by Array/Vector).
+        """
+        ...
+    def all(self) -> bool:
+        """
+        All elements nonzero.
+        """
+        ...
+    def any(self) -> bool:
+        """
+        Any element nonzero.
+        """
+        ...
+    def argmax(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> int:
+        """
+        Index of maximum value along axis.
+        `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+        """
+        ...
+    def argmin(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> int:
+        """
+        Index of minimum value along axis.
+        `axis=` (numpy) and `dim=` (torch) are accepted aliases.
+        """
+        ...
+    def bce_with_logits_loss(self, target: Any, reduction: str = "mean") -> "Tensor":
+        """
+        Torch-style alias of `binary_cross_entropy_with_logits`.
+        """
+        ...
+    def binary_cross_entropy_with_logits(self, target: Any, reduction: str = "mean") -> "Tensor":
+        """
+        Binary Cross-Entropy with logits (differentiable, fused sigmoid — fully
+        numerically stable even for saturating logits).
+        """
+        ...
+    def cholesky(self) -> 'Array':
+        """
+        Cholesky decomposition of a positive-definite symmetric matrix.
+        """
+        ...
+    def clamp_max(self, max: float) -> Any:
+        """
+        Clamp values to maximum.
+        """
+        ...
+    def clamp_min(self, min: float) -> Any:
+        """
+        Clamp values to minimum.
+        """
+        ...
+    def clone_tensor(self) -> "Tensor":
+        """
+        Deep clone of tensor data and graph
+        """
+        ...
+    def cos(self) -> "Tensor":
+        """
+        Element-wise cosine with autograd support.
+        """
+        ...
+    def detach(self) -> "Tensor":
+        """
+        Detach from computation graph (no gradient tracking)
+        """
+        ...
+    def eigh(self) -> tuple:
+        """
+        Eigenvalues/eigenvectors of a symmetric matrix.
+        """
+        ...
+    def flatten(self) -> "Tensor":
+        """
+        Flatten to 1D (zero-copy view for contiguous input). Returns a Tensor.
+        """
+        ...
+    def fmod(self, divisor: Any) -> Any:
+        """
+        Elementwise remainder (fmod).
+        """
+        ...
+    @staticmethod
+    def from_array(arr: Any, requires_grad: bool) -> Any:
+        """
+        Internal wrapper to instantiate Tensor with an existing array safely
+        """
+        ...
+    def inv(self) -> "Array":
+        """
+        Matrix inverse (releases the GIL while computing).
+        """
+        ...
+    def kl_div(self, target: Any, reduction: str = "batchmean") -> "Tensor":
+        """
+        Kullback–Leibler divergence (differentiable). `self` holds log-probs
+        of q; `target` holds probs of p. loss element = p * (log p - log q).
+        """
+        ...
+    def l1_loss(self, target: Any, reduction: str = "mean") -> "Tensor":
+        """
+        Torch-style alias of `mae_loss`.
+        """
+        ...
+    def log2(self) -> "Tensor":
+        """
+        Element-wise base-2 logarithm.
+        """
+        ...
+    def logical_and(self, other: Any) -> "Tensor":
+        """
+        Logical AND (elementwise, treats nonzero as true).
+        """
+        ...
+    def logical_not(self) -> "Tensor":
+        """
+        Logical NOT (elementwise).
+        """
+        ...
+    def logical_or(self, other: Any) -> "Tensor":
+        """
+        Logical OR (elementwise).
+        """
+        ...
+    def neg(self) -> "Tensor":
+        """
+        Negate all elements.
+        """
+        ...
+    def nll_loss(self, labels: Any, ignore_index: int = ..., weight: Optional[Any] = None, reduction: str = "mean") -> Any:
+        """
+        Negative log-likelihood on log-probabilities (differentiable).
+        `labels` are integer class indices, one per row.
+        """
+        ...
+    def nonzero(self) -> list:
+        """
+        Indices of nonzero elements.
+        """
+        ...
+    def norm(self) -> float:
+        """
+        L2 norm of the flattened elements.
+        """
+        ...
+    def norm_frobenius(self) -> float:
+        """
+        Frobenius norm: sqrt of the sum of squares of all elements.
+        """
+        ...
+    def pop_std_dev(self) -> float:
+        """
+        Population standard deviation of all elements.
+        """
+        ...
+    def pop_variance(self) -> float:
+        """
+        Population variance of all elements.
+        """
+        ...
+    def pow(self, exp: int) -> "Tensor":
+        """
+        Elementwise power with a scalar exponent (same as `**`).
+        """
+        ...
+    def qr(self, mode: str = "reduced") -> Tuple['Array', 'Array']:
+        """
+        QR decomposition; `mode` is "reduced" (default) or "complete".
+        """
+        ...
+    def recip(self) -> "Tensor":
+        """
+        Alias of `reciprocal`.
+        """
+        ...
+    def reciprocal(self) -> "Tensor":
+        """
+        Alias of `recip` (the name used by Array/Vector).
+        """
+        ...
+    def remainder(self, divisor: Any) -> Any:
+        """
+        Elementwise remainder (alias for fmod).
+        """
+        ...
+    def rsqrt(self) -> "Tensor":
+        """
+        Reciprocal square root (1/sqrt(x)).
+        """
+        ...
+    def sign(self) -> "Tensor":
+        """
+        Sign of each element (-1, 0, 1).
+        """
+        ...
+    def signum(self) -> "Tensor":
+        """
+        Alias of `sign`.
+        """
+        ...
+    def sin(self) -> "Tensor":
+        """
+        Element-wise sine with autograd support.
+        """
+        ...
+    def slogdet(self) -> tuple:
+        """
+        Sign and natural log of the absolute value of the determinant.
+        """
+        ...
+    def smooth_l1_loss(self, target: Any, beta: float = 1.0, reduction: str = "mean") -> "Tensor":
+        """
+        Torch-style alias of `huber_loss` (beta plays delta's role).
+        """
+        ...
+    def solve(self, b: Any) -> "Array":
+        """
+        Solve the linear system Ax = b for x.
+        """
+        ...
+    def std(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> float:
+        """
+        Alias of `std_dev` (numpy-style name).
+        """
+        ...
+    def svd(self, full_matrices: bool = False, compute_uv: bool = True) -> Tuple['Array', Vector, 'Array'] | Vector:
+        """
+        Singular value decomposition.
+        """
+        ...
+    def topk(self, k: int, largest: bool = True) -> tuple:
+        """
+        Top-k elements. Returns (values_vector, indices). Torch default: largest=True.
+        """
+        ...
+    def trace(self) -> float:
+        """
+        Trace of a square matrix (sum of diagonal elements).
+        """
+        ...
+    def unique(self) -> "Tensor":
+        """
+        Unique elements (sorted).
+        """
+        ...
+    def var(self, axis: Optional[int] = None, dim: Optional[int] = None, keepdims: bool = False) -> float:
+        """
+        Alias of `variance` (numpy-style name).
+        """
+        ...
         ...
 
 class SGD:
@@ -2890,6 +3563,17 @@ class MmapArray:
         Returns:
             An iterator yielding Array chunks.
         """
+    def get_row(self, i: Any) -> List[float]: ...
+    is_f32: Any
+    def load_rows(self, start: int, end: Any) -> Array: ...
+    @staticmethod
+    def open(path: str) -> 'LazyArray':
+        """
+        Open a `.rmath` or `.npy` file with memory mapping — shape and dtype
+        come from the file header (no rows/cols needed). Raw `.bin` files
+        still need `MmapArray.mmap(path, rows, cols)`.
+        """
+        ...
         ...
 
 class MmapChunkIterator:
@@ -2907,13 +3591,13 @@ def zeros(rows: int, cols: int) -> Array:
 def ones(rows: int, cols: int) -> Array:
     """Create a ones-filled Array."""
     ...
-def randn(*shape: int) -> Array:
+def randn(*shape: int, seed: Optional[int] = None) -> Array:
     """Create an Array with standard normal random values."""
     ...
-def rand_uniform(*shape: int) -> Array:
+def rand_uniform(*shape: int, seed: Optional[int] = None) -> Array:
     """Create an Array with uniform random values in [0, 1)."""
     ...
-def rand(*shape: int) -> Array:
+def rand(*shape: int, seed: Optional[int] = None) -> Array:
     """Create an Array with uniform random values in [0, 1) (alias for rand_uniform)."""
     ...
 def rand_seeded(shape: Sequence[int], seed: int) -> Array:
@@ -2922,13 +3606,74 @@ def rand_seeded(shape: Sequence[int], seed: int) -> Array:
 def randn_seeded(shape: Sequence[int], seed: int) -> Array:
     """Create a reproducible standard normal random Array from a fixed seed."""
     ...
-def uniform(low: float, high: float, *shape: int) -> Array:
+def uniform(low: float, high: float, *shape: int, seed: Optional[int] = None) -> Array:
     """Create an Array with uniform random values in [low, high)."""
     ...
-def normal(loc: float, scale: float, *shape: int) -> Array:
+def normal(loc: float, scale: float, *shape: int, seed: Optional[int] = None) -> Array:
     """Create an Array with normal random values from N(loc, scale^2)."""
     ...
 
 # Submodules
 linalg: Any
+class ArrayBool:
+    """ArrayBool (see the live module)."""
+    def __init__(self, *args: Any, **kwargs: Any) -> None: ...
+    def all(self, *args: Any, **kwargs: Any) -> bool: ...
+    def any(self, *args: Any, **kwargs: Any) -> bool: ...
+    def astype(self, dtype: str) -> "Array": ...
+    def count(self, value: Any = None) -> Any: ...
+    dtype: str
+    ndim: int
+    def nonzero(self, *args: Any, **kwargs: Any) -> list: ...
+    shape: list
+    size: int
+    def sum(self, *args: Any, **kwargs: Any) -> int: ...
+    def to_numpy(self, *args: Any, **kwargs: Any) -> Any: ...
+    def tolist(self, *args: Any, **kwargs: Any) -> list: ...
+class Generator:
+    """Generator (see the live module)."""
+    def __init__(self, *args: Any, **kwargs: Any) -> None: ...
+    def choice(self, n: int, size: Optional[int] = None, replace: bool = True) -> "VectorInt": ...
+    def integers(self, low: int, high: int, n: int) -> Any: ...
+    def normal(self, loc: float, scale: float, *shape: int) -> "Array": ...
+    def permutation(self, n: int) -> "VectorInt": ...
+    position: int
+    def rand(self, *shape: int) -> "Array": ...
+    def randint(self, low: int, high: int, n: int) -> Any: ...
+    def randn(self, *shape: int) -> "Array": ...
+    def uniform(self, low: int, high: int, *shape: int) -> "Array": ...
+def choice(n: int, size: Optional[int] = None, replace: bool = True, seed: Optional[int] = None) -> "VectorInt":
+    """
+    Choice indices from 0..n (numpy semantics: replace=True default).
+    """
+    ...
+def integers(low: int, high: int, n: int, seed: Optional[int] = None) -> Any:
+    """
+    Uniform integers in [low, high) → VectorInt.
+    """
+    ...
+def is_grad_enabled() -> bool: ...
+def manual_seed(seed: Optional[int]) -> Any:
+    """
+    torch.manual_seed / np.random.seed pattern: fixes the seed for all
+    subsequent unseeded generation (parallel + reproducible).
+    """
+    ...
+def permutation(n: int, seed: Optional[int] = None) -> "VectorInt":
+    """
+    Random permutation of 0..n as an index VectorInt.
+    """
+    ...
+def randint(low: int, high: int, n: int, seed: Optional[int] = None) -> Any:
+    """
+    torch-style alias of `integers`.
+    """
+    ...
+def range(start: int, stop: int, step: Any) -> Union[VectorInt, Vector]: ...
+def seed(seed: Optional[int]) -> Any:
+    """
+    numpy-style alias of `manual_seed`.
+    """
+    ...
+def set_grad_enabled(enabled: Any) -> None: ...
 nn: Any

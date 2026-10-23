@@ -11,11 +11,11 @@ from typing import Union, Tuple, List
 from .array import Array
 from .vector import Vector
 
-def inv(matrix: Array) -> Array:
+def inv(a: Any) -> Array:
     """Compute the inverse of a square matrix."""
     ...
 
-def det(matrix: Array) -> float:
+def det(a: Any) -> float:
     """Compute the determinant of a square matrix."""
     ...
 
@@ -27,7 +27,7 @@ def solve(a: Array, b: Union[Array, Vector]) -> Union[Array, Vector]:
     """
     ...
 
-def qr(matrix: Array, mode: str = "reduced") -> Tuple[Array, Array]:
+def qr(a: Any, mode: str = "reduced") -> Tuple[Array, Array]:
     """Perform QR decomposition.
 
     mode is "reduced" (default) or "complete"; the diagonal of R is
@@ -35,11 +35,11 @@ def qr(matrix: Array, mode: str = "reduced") -> Tuple[Array, Array]:
     """
     ...
 
-def svd(matrix: Array) -> Tuple[Array, Vector, Array]:
+def svd(a: Any, full_matrices: bool = False, compute_uv: bool = True) -> Tuple[Array, Vector, Array]:
     """Perform Singular Value Decomposition."""
     ...
 
-def eigh(matrix: Array) -> Tuple[Vector, Array]:
+def eigh(a: Any) -> Tuple[Vector, Array]:
     """Eigenvalues and eigenvectors of a symmetric matrix.
     
     Returns:
@@ -47,16 +47,18 @@ def eigh(matrix: Array) -> Tuple[Vector, Array]:
     """
     ...
 
-def cholesky(matrix: Array) -> Array:
+def cholesky(a: Any) -> Array:
     """Cholesky decomposition of a PD matrix."""
     ...
 
-def transpose(matrix: Array) -> Array:
+def transpose(a: Any) -> Array:
     """Return the transpose of a matrix."""
     ...
-def rank(matrix: Array) -> int:
+def rank(a: Any) -> int:
     """Compute the numerical rank of a matrix."""
     ...
-def pseudo_inv(matrix: Array) -> Array:
+def pseudo_inv(a: Any) -> Array:
     """Compute the Moore-Penrose pseudo-inverse."""
     ...
+
+def slogdet(a: Any) -> Any: ...

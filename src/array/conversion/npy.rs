@@ -841,3 +841,139 @@ fn npy_slice_from_bytes(bytes: &[u8]) -> Result<Array, String> {
     }
     npy_bytes_to_array(&header, &bytes[start..])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Declared header length (the u16 in the 10-byte preamble).
+    fn declared_len(h: &[u8]) -> usize {
+        u16::from_le_bytes([h[8], h[9]]) as usize
+    }
+
+    /// The header dict as text.  Skips the 10-byte preamble, which starts with
+    /// the 0x93 magic byte and is not valid UTF-8.
+    fn header_text(h: &[u8]) -> String {
+        String::from_utf8(h[10..].to_vec()).expect("header dict must be UTF-8")
+    }
+
+    // -----------------------------------------------------------------------
+    // Regression: the header length must include the terminating newline.
+    //
+    // NumPy reads exactly `hlen` bytes after the preamble and treats the very
+    // next byte as payload.  When `hlen` excluded the newline, every file we
+    // wrote made NumPy read `b'\n'` as element 0 -- silently corrupting both
+    // `.npy` and every member of a `.npz` archive.
+    // -----------------------------------------------------------------------
+    #[test]
+    fn header_length_covers_terminating_newline() {
+        for shape in [vec![], vec![5], vec![2, 3], vec![2, 3, 4]] {
+            let h = build_npy_header(&shape, NpyKind::F64).unwrap();
+            let hdr = &h[10..];
+            assert!(hdr.ends_with(b"\n"), "header must end with a newline");
+            assert_eq!(
+                declared_len(&h),
+                hdr.len(),
+                "declared hlen must cover the newline (shape {shape:?})"
+            );
+        }
+    }
+
+    #[test]
+    fn payload_starts_on_64_byte_boundary() {
+        // NumPy requires the data segment to begin at a multiple of 64 bytes.
+        for kind in [NpyKind::F64, NpyKind::F32, NpyKind::I64, NpyKind::I8, NpyKind::Bool] {
+            for shape in [vec![], vec![7], vec![3, 5], vec![2, 2, 2, 2]] {
+                let h = build_npy_header(&shape, kind).unwrap();
+                let start = 10 + declared_len(&h);
+                assert_eq!(start % 64, 0, "payload must start on a 64-byte boundary");
+                assert_eq!(start, h.len(), "nothing may follow the header");
+            }
+        }
+    }
+
+    #[test]
+    fn header_round_trips_through_parser() {
+        let h = build_npy_header(&[2, 3], NpyKind::F32).unwrap();
+        let len = declared_len(&h);
+        let parsed = parse_npy_header_bytes(&h[10..10 + len], 10).unwrap();
+        assert_eq!(parsed.shape, vec![2, 3]);
+        assert_eq!(parsed.itemsize, 4);
+        assert!(parsed.little);
+        assert!(!parsed.fortran);
+        assert_eq!(parsed.data_start as usize, h.len());
+    }
+
+    #[test]
+    fn one_dimensional_shape_keeps_trailing_comma() {
+        // NumPy writes `(5,)`, not `(5)`: a bare `(5)` evaluates to an int and
+        // the shape round-trips wrong.
+        let h = build_npy_header(&[5], NpyKind::F64).unwrap();
+        let text = header_text(&h);
+        assert!(text.contains("'shape': (5,)"), "got: {text}");
+        let len = declared_len(&h);
+        let parsed = parse_npy_header_bytes(&h[10..10 + len], 10).unwrap();
+        assert_eq!(parsed.shape, vec![5]);
+    }
+
+    #[test]
+    fn scalar_shape_is_empty_tuple() {
+        let h = build_npy_header(&[], NpyKind::I32).unwrap();
+        let len = declared_len(&h);
+        let p = parse_npy_header_bytes(&h[10..10 + len], 10).unwrap();
+        assert!(p.shape.is_empty());
+        assert_eq!(p.itemsize, 4);
+        assert_eq!(p.kind.descr(), "<i4");
+    }
+
+    #[test]
+    fn multi_dim_shape_formatting() {
+        let h = build_npy_header(&[2, 3], NpyKind::F64).unwrap();
+        let text = header_text(&h);
+        assert!(text.contains("'shape': (2, 3)"), "got: {text}");
+    }
+
+    // -----------------------------------------------------------------------
+    // descr parsing -- this is where the F32 `.npy` hard crash started life.
+    // -----------------------------------------------------------------------
+    #[test]
+    fn descr_round_trips_every_kind() {
+        let kinds = [
+            NpyKind::F64, NpyKind::F32, NpyKind::I64, NpyKind::I32, NpyKind::I16,
+            NpyKind::I8, NpyKind::U64, NpyKind::U32, NpyKind::U16, NpyKind::U8,
+            NpyKind::Bool,
+        ];
+        for kind in kinds {
+            let d = kind.descr();
+            let (k2, width, little) = descr_info(d).unwrap_or_else(|| panic!("{d} rejected"));
+            assert_eq!(k2.descr(), d, "descr mismatch for {d}");
+            assert_eq!(width, k2.itemsize(), "width mismatch for {d}");
+            assert!(little, "{d} should read as little-endian");
+        }
+    }
+
+    #[test]
+    fn descr_accepts_native_and_explicit_byte_order() {
+        assert!(descr_info("f8").unwrap().2, "no prefix means native");
+        assert!(descr_info("=i4").unwrap().2, "'=' is little-endian");
+        assert!(descr_info("|b1").unwrap().2, "'|' is not-applicable");
+        assert!(!descr_info(">u2").unwrap().2, "'>' is big-endian");
+    }
+
+    #[test]
+    fn descr_rejects_unsupported_types() {
+        for bad in ["", "f16", "c16", "x", "f0", "S10", "V8"] {
+            assert!(descr_info(bad).is_none(), "{bad:?} should be rejected");
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // CRC-32, used by the STORED-zip `.npz` writer.
+    // -----------------------------------------------------------------------
+    #[test]
+    fn crc32_matches_ieee_check_value() {
+        // The canonical CRC-32/ISO-HDLC check value.
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32(b""), 0);
+    }
+}

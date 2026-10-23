@@ -151,7 +151,7 @@ class Vector:
         ...
 
     @staticmethod
-    def random(n: int) -> "Vector":
+    def random(n: int, seed: Optional[int] = None) -> "Vector":
         """Create a Vector of uniform random values in [0, 1).
 
         Args:
@@ -167,7 +167,7 @@ class Vector:
         ...
 
     @staticmethod
-    def randn(n: int) -> "Vector":
+    def randn(n: int, seed: Optional[int] = None) -> "Vector":
         """Create a Vector of standard normal random values (Z ~ N(0,1)).
 
         Args:
@@ -200,7 +200,7 @@ class Vector:
         ...
 
     @staticmethod
-    def sum_range(start: float, stop: Optional[float] = None, step: float = 1.0) -> float:
+    def sum_range(start_or_stop: Any, stop: Optional[float] = None, step: float = 1.0) -> float:
         """Closed-form arithmetic sum of a range in O(1) time without allocation.
 
         Args:
@@ -317,7 +317,7 @@ class Vector:
             [1.0, 2.0, 3.0]
         """
         ...
-    def __contains__(self, val: float) -> bool:
+    def __contains__(self, key: str) -> bool:
         """Check if a value exists in the vector.
 
         Args:
@@ -331,7 +331,7 @@ class Vector:
             True
         """
         ...
-    def __getitem__(self, index: Union[int, slice, List[int]]) -> Union[float, "Vector"]:
+    def __getitem__(self, key: str) -> Union[float, "Vector"]:
         """Element access by index, slice, or index list.
 
         Args:
@@ -350,7 +350,7 @@ class Vector:
             Vector([10.0, 20.0], dtype=float64)
         """
         ...
-    def __setitem__(self, index: int, value: float) -> None:
+    def __setitem__(self, key: str, value: float) -> None:
         """Set element at index.
 
         Args:
@@ -366,7 +366,7 @@ class Vector:
         ...
 
     # --- Arithmetic Operators ---
-    def __add__(self, other: Union[float, "Vector"]) -> "Vector":
+    def __add__(self, value: Any) -> "Vector":
         """Element-wise addition.
 
         Args:
@@ -382,7 +382,7 @@ class Vector:
             Vector([6.0, 7.0], dtype=float64)
         """
         ...
-    def __radd__(self, other: float) -> "Vector":
+    def __radd__(self, value: Any) -> "Vector":
         """Reflected element-wise addition (scalar + vector).
 
         Args:
@@ -396,7 +396,7 @@ class Vector:
             Vector([6.0, 7.0], dtype=float64)
         """
         ...
-    def __sub__(self, other: Union[float, "Vector"]) -> "Vector":
+    def __sub__(self, value: Any) -> "Vector":
         """Element-wise subtraction.
 
         Args:
@@ -410,7 +410,7 @@ class Vector:
             Vector([9.0, 18.0], dtype=float64)
         """
         ...
-    def __rsub__(self, other: float) -> "Vector":
+    def __rsub__(self, value: Any) -> "Vector":
         """Reflected element-wise subtraction (scalar - vector).
 
         Args:
@@ -424,7 +424,7 @@ class Vector:
             Vector([9.0, 8.0], dtype=float64)
         """
         ...
-    def __mul__(self, other: Union[float, "Vector"]) -> "Vector":
+    def __mul__(self, value: Any) -> "Vector":
         """Element-wise multiplication.
 
         Args:
@@ -440,7 +440,7 @@ class Vector:
             Vector([20.0, 30.0], dtype=float64)
         """
         ...
-    def __rmul__(self, other: float) -> "Vector":
+    def __rmul__(self, value: Any) -> "Vector":
         """Reflected element-wise multiplication (scalar * vector).
 
         Args:
@@ -454,7 +454,7 @@ class Vector:
             Vector([20.0, 30.0], dtype=float64)
         """
         ...
-    def __truediv__(self, other: Union[float, "Vector"]) -> "Vector":
+    def __truediv__(self, value: Any) -> "Vector":
         """Element-wise division.
 
         Args:
@@ -473,7 +473,7 @@ class Vector:
             Vector([2.0, 4.0], dtype=float64)
         """
         ...
-    def __rtruediv__(self, other: float) -> "Vector":
+    def __rtruediv__(self, value: Any) -> "Vector":
         """Reflected element-wise division (scalar / vector).
 
         Args:
@@ -487,7 +487,7 @@ class Vector:
             Vector([15.0, 10.0, 6.0], dtype=float64)
         """
         ...
-    def __floordiv__(self, other: Union[float, "Vector"]) -> "Vector":
+    def __floordiv__(self, value: Any) -> "Vector":
         """Element-wise floor division.
 
         Args:
@@ -501,7 +501,7 @@ class Vector:
             Vector([3.0, 3.0], dtype=float64)
         """
         ...
-    def __mod__(self, other: Union[float, "Vector"]) -> "Vector":
+    def __mod__(self, value: Any) -> "Vector":
         """Element-wise modulo.
 
         Args:
@@ -515,7 +515,7 @@ class Vector:
             Vector([1.0, 3.0], dtype=float64)
         """
         ...
-    def __pow__(self, other: Union[float, "Vector"]) -> "Vector":
+    def __pow__(self, value: Any, mod: Optional[int] = None) -> "Vector":
         """Element-wise exponentiation.
 
         Args:
@@ -566,7 +566,7 @@ class Vector:
         ...
 
     # --- Comparison Operators (Returns list of bool) ---
-    def __eq__(self, other: Any) -> List[bool]:
+    def __eq__(self, value: Any) -> List[bool]:
         """Element-wise equality check (Vector == Vector).
 
         Args:
@@ -640,14 +640,11 @@ class Vector:
         """
         ...
 
-    def to_numpy(self, dtype: Optional[Any] = None) -> Any:
+    def to_numpy(self) -> Any:
         """Export to a 1D NumPy ndarray via native memcpy.
 
-        Args:
-            dtype: Optional NumPy dtype to cast to. If None, keeps float64.
-
         Returns:
-            A ``numpy.ndarray`` with the same data.
+            A ``numpy.ndarray`` with the same data (``float64``).
 
         Example:
             >>> import numpy as np
@@ -769,7 +766,7 @@ class Vector:
             Vector([2.0, 2.0], dtype=float64)
         """
         ...
-    def pow(self, other: Union[float, "Vector"]) -> "Vector":
+    def pow(self, exp: int) -> "Vector":
         """Element-wise exponentiation.
 
         Args:
@@ -2018,7 +2015,7 @@ class Vector:
             Vector([3.0, 2.0, 1.0], dtype=float64)
         """
         ...
-    def unique(self) -> "Vector":
+    def unique(self, sorted: bool = True) -> "Vector":
         """Return a new Vector containing only unique elements (sorted).
 
         Returns:
@@ -2160,6 +2157,314 @@ class Vector:
         """
         ...
 
+    def abs_(self) -> None:
+        """
+        In-place element-wise absolute value.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([-1, 2, -3])
+            >>> v.abs_(); v
+            Vector([1.0, 2.0, 3.0], dtype=float64)
+        """
+        ...
+    def absolute(self) -> "Vector":
+        """
+        Alias of `abs`.
+        """
+        ...
+    def add_(self, other: Any) -> 'Tensor':
+        """
+        In-place addition. Accepts a float, Vector, or Vector32.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([1, 2, 3])
+            >>> v.add_(10); v
+            Vector([11.0, 12.0, 13.0], dtype=float64)
+        """
+        ...
+    def add_scalar_(self, s: Any) -> None:
+        """
+        In-place addition of a scalar.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([1, 2, 3])
+            >>> v.add_scalar_(10); v
+            Vector([11.0, 12.0, 13.0], dtype=float64)
+        """
+        ...
+    def astype(self, dtype: str) -> "Vector":
+        """
+        Cast vector to a different dtype.
+        
+        Supported dtypes: `"float64"`, `"float32"`, `"int64"`, `"int32"`, `"bool"`.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> Vector([1, 2]).astype("float32").dtype
+            'float32'
+            >>> Vector([0.0, 2.0]).astype("bool").dtype
+            'bool'
+        """
+        ...
+    def clamp_(self, min: float, max: float) -> None:
+        """
+        In-place clamp elements to [min, max].
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([-3, 0, 4])
+            >>> v.clamp_(-1, 2); v
+            Vector([-1.0, 0.0, 2.0], dtype=float64)
+        """
+        ...
+    def clone(self) -> "Vector":
+        """
+        Return a shallow/COW clone of this Vector (PyTorch alias).
+        """
+        ...
+    def copy(self) -> "Vector":
+        """
+        Return a shallow/COW clone of this Vector.
+        """
+        ...
+    def copy_to_vec(self) -> List[float]:
+        """
+        Internal: copy data to Vec (for benchmarking).
+        """
+        ...
+    def cos_(self) -> None:
+        """
+        In-place element-wise cosine.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([0, 1, 2])
+            >>> v.cos_(); v
+            Vector([1.0, 0.54030231, -0.41614684], dtype=float64)
+        """
+        ...
+    def cumulative_product(self) -> "Vector":
+        """
+        Alias of `cumprod()`.
+        """
+        ...
+    def cumulative_sum(self) -> "Vector":
+        """
+        Alias of `cumsum()`.
+        """
+        ...
+    def div_(self, other: Any) -> 'Tensor':
+        """
+        In-place division. Accepts a float, Vector, or Vector32. Raises `ZeroDivisionError` on zero divisor.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([10, 20, 30])
+            >>> v.div_(2); v
+            Vector([5.0, 10.0, 15.0], dtype=float64)
+        """
+        ...
+    def div_scalar_(self, s: Any) -> None:
+        """
+        In-place division by a scalar. Raises `ZeroDivisionError` on zero divisor.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([10, 20, 30])
+            >>> v.div_scalar_(2); v
+            Vector([5.0, 10.0, 15.0], dtype=float64)
+        """
+        ...
+    def exp_(self) -> None:
+        """
+        In-place element-wise natural exponential: e^x.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([0, 1, 2])
+            >>> v.exp_(); v
+            Vector([1.0, 2.71828183, 7.3890561], dtype=float64)
+        """
+        ...
+    def floordiv(self, other: Any) -> "Vector":
+        """
+        Floor division (alias of `__floordiv__`).
+        """
+        ...
+    @staticmethod
+    def from_buffer(buffer: Any) -> 'Vector32':
+        """
+        Create a Vector from any buffer-protocol compliant Python object.
+        """
+        ...
+    @staticmethod
+    def from_numpy(arr: Any) -> 'Array':
+        """
+        Create a Vector directly from a NumPy ndarray without Python iteration.
+        """
+        ...
+    def is_negative(self) -> "VectorBool":
+        """
+        Returns a boolean mask: `True` if element is negative.
+        """
+        ...
+    def is_positive(self) -> "VectorBool":
+        """
+        Returns a boolean mask: `True` if element is positive.
+        """
+        ...
+    def is_zero(self) -> "VectorBool":
+        """
+        Returns a boolean mask: `True` if element is zero.
+        """
+        ...
+    def modulo(self, other: Any) -> "Vector":
+        """
+        Modulo (alias of `__mod__`).
+        """
+        ...
+    def mul_(self, other: Any) -> 'Tensor':
+        """
+        In-place multiplication. Accepts a float, Vector, or Vector32.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([1, 2, 3])
+            >>> v.mul_(2); v
+            Vector([2.0, 4.0, 6.0], dtype=float64)
+        """
+        ...
+    def mul_scalar_(self, s: Any) -> None:
+        """
+        In-place multiplication by a scalar.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([1, 2, 3])
+            >>> v.mul_scalar_(2); v
+            Vector([2.0, 4.0, 6.0], dtype=float64)
+        """
+        ...
+    def reciprocal(self) -> "Vector":
+        """
+        Alias of `recip`.
+        """
+        ...
+    def searchsorted(self, values: Any) -> Any:
+        """
+        Binary search insertion indices for `values` in this sorted vector
+        (np.searchsorted semantics, side='left').
+        Adaptive: per-query binary search for small q, sort+merge for large q.
+        
+        Examples:
+            >>> Vector([1, 3, 5]).searchsorted([2, 4, 5])
+            [1, 2, 2]
+        """
+        ...
+    def sign(self) -> "Vector":
+        """
+        Alias of `signum`.
+        """
+        ...
+    def sin_(self) -> None:
+        """
+        In-place element-wise sine.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([0, 1, 2])
+            >>> v.sin_(); v
+            Vector([0.0, 0.84147098, 0.90929743], dtype=float64)
+        """
+        ...
+    def sqrt_(self) -> None:
+        """
+        In-place element-wise square root.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([1, 4, 9])
+            >>> v.sqrt_(); v
+            Vector([1.0, 2.0, 3.0], dtype=float64)
+        """
+        ...
+    def std(self) -> float:
+        """
+        Alias of `std_dev`.
+        """
+        ...
+    def sub_(self, other: Any) -> 'Tensor':
+        """
+        In-place subtraction. Accepts a float, Vector, or Vector32.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([10, 20, 30])
+            >>> v.sub_(5); v
+            Vector([5.0, 15.0, 25.0], dtype=float64)
+        """
+        ...
+    def sub_scalar_(self, s: Any) -> None:
+        """
+        In-place subtraction of a scalar.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([10, 20, 30])
+            >>> v.sub_scalar_(5); v
+            Vector([5.0, 15.0, 25.0], dtype=float64)
+        """
+        ...
+    def to_f32(self) -> "Vector32":
+        """
+        Convert to float32 (Vector32). Data is narrowed with possible precision loss.
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([1.5, 2.5]).to_f32()
+            >>> v.dtype
+            'float32'
+        """
+        ...
+    def to_f64(self) -> "Vector":
+        """
+        Convert to float64 (identity conversion for Vector).
+        
+        Examples:
+            >>> from rmath import Vector
+            >>> v = Vector([1.5, 2.5]).to_f64()
+            >>> v.dtype
+            'float64'
+        """
+        ...
+    def topk(self, k: int, largest: bool = True) -> tuple:
+        """
+        Return the k largest (or smallest) elements and their indices.
+        """
+        ...
+    def var(self) -> float:
+        """
+        Alias of `variance`.
+        """
+        ...
+    def vmax(self) -> float:
+        """
+        Alias of `max()`.
+        """
+        ...
+    def vmin(self) -> float:
+        """
+        Alias of `min()`.
+        """
+        ...
+    def vsum(self) -> float:
+        """
+        Alias of `sum()`.
+        """
+        ...
 class VectorIter:
     """An iterator over Vector elements."""
     def __next__(self) -> float:
@@ -2313,27 +2618,27 @@ class VectorInt:
     def __repr__(self) -> str: ...
     def __str__(self) -> str: ...
     def __getitem__(self, key: Any) -> Any: ...
-    def __add__(self, other: Any) -> Any: ...
-    def __radd__(self, other: Any) -> Any: ...
-    def __sub__(self, other: Any) -> Any: ...
-    def __rsub__(self, other: Any) -> Any: ...
-    def __mul__(self, other: Any) -> Any: ...
-    def __rmul__(self, other: Any) -> Any: ...
-    def __truediv__(self, other: Any) -> Any: ...
-    def __rtruediv__(self, other: Any) -> Any: ...
-    def __floordiv__(self, other: Any) -> Any: ...
-    def __rfloordiv__(self, other: Any) -> Any: ...
-    def __mod__(self, other: Any) -> Any: ...
-    def __rmod__(self, other: Any) -> Any: ...
-    def __pow__(self, other: Any, modulus: Any = None) -> Any: ...
+    def __add__(self, value: Any) -> Any: ...
+    def __radd__(self, value: Any) -> Any: ...
+    def __sub__(self, value: Any) -> Any: ...
+    def __rsub__(self, value: Any) -> Any: ...
+    def __mul__(self, value: Any) -> Any: ...
+    def __rmul__(self, value: Any) -> Any: ...
+    def __truediv__(self, value: Any) -> Any: ...
+    def __rtruediv__(self, value: Any) -> Any: ...
+    def __floordiv__(self, value: Any) -> Any: ...
+    def __rfloordiv__(self, value: Any) -> Any: ...
+    def __mod__(self, value: Any) -> Any: ...
+    def __rmod__(self, value: Any) -> Any: ...
+    def __pow__(self, value: Any, mod: Optional[int] = None) -> Any: ...
     def __neg__(self) -> "VectorInt": ...
     def __pos__(self) -> "VectorInt": ...
     def __abs__(self) -> "VectorInt": ...
-    def __and__(self, other: Any) -> Any: ...
-    def __or__(self, other: Any) -> Any: ...
-    def __xor__(self, other: Any) -> Any: ...
-    def __lshift__(self, other: Any) -> Any: ...
-    def __rshift__(self, other: Any) -> Any: ...
+    def __and__(self, value: Any) -> Any: ...
+    def __or__(self, value: Any) -> Any: ...
+    def __xor__(self, value: Any) -> Any: ...
+    def __lshift__(self, value: Any) -> Any: ...
+    def __rshift__(self, value: Any) -> Any: ...
     def __invert__(self) -> "VectorInt": ...
 
     def add(self, other: Any) -> Any:
@@ -2754,8 +3059,8 @@ class VectorInt:
         ...
 
     def __iter__(self) -> Any: ...
-    def __contains__(self, val: int) -> bool: ...
-    def __setitem__(self, key: Any, val: Any) -> None: ...
+    def __contains__(self, key: str) -> bool: ...
+    def __setitem__(self, key: Any, value: Any) -> None: ...
     def __array__(self, dtype: Any = None, copy: Any = None) -> Any: ...
     def to_numpy(self) -> Any: ...
 
@@ -2769,6 +3074,142 @@ class VectorInt:
         """Alias for ``to_list()``."""
         ...
 
+    def abs_(self) -> None: ...
+    def add_scalar(self, s: Any) -> 'Vector': ...
+    def add_scalar_(self, s: Any) -> None: ...
+    def add_vec(self, other: Any) -> "VectorInt": ...
+    def append(self, val: Any) -> 'Vector':
+        """
+        Append a single value, returning a new VectorInt.
+        """
+        ...
+    def atan2_scalar(self, x: Any) -> 'Array': ...
+    def chunks(self, chunk_size: Any) -> Iterator[Array]:
+        """
+        Split into chunks of size `chunk_size`.  Last chunk may be smaller.
+        """
+        ...
+    def clamp(self, lo: float, hi: float) -> "Vector": ...
+    def clamp_(self, min: float, max: float) -> None: ...
+    def clip(self, lo: float, hi: float) -> "Vector": ...
+    def clone(self) -> "VectorInt":
+        """
+        Return a shallow/COW clone of this VectorInt (PyTorch alias).
+        """
+        ...
+    def copy_to_vec(self) -> List[float]:
+        """
+        Copy underlying data to a plain Vec<i64> (useful for benchmarking / interop).
+        """
+        ...
+    def div_scalar(self, s: Any) -> 'Vector':
+        """
+        True division by a scalar — promotes to float64 `Vector`.
+        """
+        ...
+    def div_scalar_(self, s: Any) -> None: ...
+    def div_vec(self, other: Any) -> "Vector":
+        """
+        True division by a vector — promotes to float64 `Vector`.
+        """
+        ...
+    def extend(self, other: Any) -> 'Vector':
+        """
+        Concatenate another VectorInt, returning a new VectorInt.
+        """
+        ...
+    def filter_by_masks(self, masks: Any) -> 'Vector':
+        """
+        Keep elements where ALL mask lists are true at that index.
+        Each mask may be a VectorBool, numpy bool array, or list of bools.
+        """
+        ...
+    def filter_where(self, conditions: Any, mode: str = "all") -> 'Vector':
+        """
+        Fully-fused conditional filter — no intermediate mask allocations.
+        
+        Each condition is `(VectorInt, operator_str, threshold_i64)`.
+        Supported operators: "lt" (<), "gt" (>), "le" (<=), "ge" (>=), "eq" (==), "ne" (!=).
+        `mode`: "all" (AND — default) or "any" (OR).
+        """
+        ...
+    @staticmethod
+    def from_buffer(buffer: Any) -> 'Vector32':
+        """
+        Create a VectorInt from any buffer-protocol compliant Python object.
+        """
+        ...
+    @staticmethod
+    def from_numpy(arr: Any) -> 'Array':
+        """
+        Create a VectorInt directly from a NumPy ndarray without Python iteration.
+        """
+        ...
+    def hypot_scalar(self, y: Any) -> 'Vector': ...
+    def into_array(self) -> "Array":
+        """
+        Consume this VectorInt into an Array (promoted to float64).
+        
+        After this call, the VectorInt becomes empty (shape [0]).
+        """
+        ...
+    def lazy(self) -> Any:
+        """
+        Return a LazyPipeline over this vector's data (promoted to f64 for pipeline compatibility).
+        """
+        ...
+    def lerp_scalar(self, other: Any, t: Any) -> 'Array': ...
+    def mul_scalar(self, s: Any) -> 'Vector': ...
+    def mul_scalar_(self, s: Any) -> None: ...
+    def mul_vec(self, other: Any) -> "VectorInt": ...
+    @staticmethod
+    def multi_filter_where(vectors: Any, conditions: Any, mode: str = "all") -> List['Vector']:
+        """
+        Filter multiple vectors simultaneously by conditions.
+        
+        `vectors` – list of data vectors to filter (all same length).
+        `conditions` – list of `(condition_vector, operator, threshold)` tuples.
+        `mode` – "all" (AND) or "any" (OR) across conditions.
+        
+        Returns a list of filtered vectors, one per input vector.
+        """
+        ...
+    def pow(self, exp: int) -> "VectorInt": ...
+    def pow_scalar(self, exp: int) -> "VectorInt":
+        """
+        Element-wise integer power `x ** exp` (non-negative exponent).
+        """
+        ...
+    def searchsorted(self, values: Any) -> Any:
+        """
+        Binary search insertion indices for `values` in this sorted vector
+        (np.searchsorted semantics, side='left').
+        Adaptive: per-query binary search for small q, sort+merge for large q.
+        """
+        ...
+    def softmax(self) -> "Vector":
+        """
+        Softmax via float64 promotion.
+        """
+        ...
+    def standardize(self) -> "Vector":
+        """
+        Standardize (zero-mean, unit-variance) via float64 promotion.
+        """
+        ...
+    def sub_scalar(self, s: Any) -> 'Vector': ...
+    def sub_scalar_(self, s: Any) -> None: ...
+    def sub_vec(self, other: Any) -> "VectorInt": ...
+    @staticmethod
+    def sum_range(start_or_stop: Any, stop: Optional[int] = None, step: float = 1.0) -> float:
+        """
+        Arithmetic sum of a range [start, stop) with `step`.
+        Matches `VectorInt.sum_range(stop)` or `VectorInt.sum_range(start, stop, step)`.
+        """
+        ...
+    def vmax(self) -> float: ...
+    def vmin(self) -> float: ...
+    def vsum(self) -> int: ...
 class ComplexVector:
     """A high-performance container for complex-valued signals (f64 + i*f64).
     
@@ -2844,7 +3285,7 @@ class ComplexVector:
 
 # ── Functional API (Functional Wrappers) ─────────────────────────────────────
 
-def rand(n: int) -> Vector:
+def rand(n: int, seed: Optional[int] = None) -> Vector:
     """Create a Vector of n uniform random values in [0, 1).
 
     Args:
@@ -2854,7 +3295,7 @@ def rand(n: int) -> Vector:
         A new Vector of length n with random values.
     """
     ...
-def randn(n: int) -> Vector:
+def randn(n: int, seed: Optional[int] = None) -> Vector:
     """Create a Vector of n standard normal random values (Z ~ N(0,1)).
 
     Args:
@@ -2930,7 +3371,7 @@ def range(start: Any, stop: Any = None, step: Any = None) -> Union[VectorInt, Ve
         A new VectorInt or Vector with evenly spaced values.
     """
     ...
-def sum_range(start: float, stop: Optional[float] = None, step: float = 1.0) -> float:
+def sum_range(start_or_stop: Any, stop: Optional[float] = None, step: float = 1.0) -> float:
     """Closed-form arithmetic sum of a range in O(1) time without allocation.
 
     Args:
@@ -3609,7 +4050,7 @@ class Vector32:
         """
         ...
     @staticmethod
-    def random(n: int) -> "Vector32":
+    def random(n: int, seed: Optional[int] = None) -> "Vector32":
         """Create a Vector32 of uniform random values in [0, 1).
 
         Args:
@@ -3620,7 +4061,7 @@ class Vector32:
         """
         ...
     @staticmethod
-    def randn(n: int) -> "Vector32":
+    def randn(n: int, seed: Optional[int] = None) -> "Vector32":
         """Create a Vector32 of standard normal random values (Z ~ N(0,1)).
 
         Args:
@@ -3657,7 +4098,7 @@ class Vector32:
         """
         ...
     @staticmethod
-    def from_buffer(buf: Any) -> "Vector32":
+    def from_buffer(buffer: Any) -> "Vector32":
         """Create a Vector32 from any Python object exposing the buffer protocol.
 
         Args:
@@ -3837,7 +4278,7 @@ class Vector32:
             [1.0, 2.0, 3.0]
         """
         ...
-    def __contains__(self, val: float) -> bool:
+    def __contains__(self, key: str) -> bool:
         """Check if a value exists in the vector.
 
         Args:
@@ -3851,7 +4292,7 @@ class Vector32:
             True
         """
         ...
-    def __getitem__(self, index: Union[int, slice, List[int]]) -> Union[float, "Vector32"]:
+    def __getitem__(self, key: str) -> Union[float, "Vector32"]:
         """Element access by index (slice and list-of-indices not supported).
 
         Args:
@@ -3868,7 +4309,7 @@ class Vector32:
             20.0
         """
         ...
-    def __setitem__(self, index: int, value: float) -> None:
+    def __setitem__(self, key: str, value: float) -> None:
         """Set element at index.
 
         Args:
@@ -3891,7 +4332,7 @@ class Vector32:
 
     # ── Arithmetic operators ─────────────────────────────────────────────────
     # f32 op f32  → Vector32;  f32 op f64 / Vector → Vector (upcast)
-    def __add__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+    def __add__(self, value: Any) -> Union["Vector32", "Vector"]:
         """Element-wise addition.
 
         Args:
@@ -3909,7 +4350,7 @@ class Vector32:
             Vector([101.0, 202.0], dtype=float64)
         """
         ...
-    def __radd__(self, other: Union[float, int]) -> "Vector32":
+    def __radd__(self, value: Any) -> "Vector32":
         """Reflected element-wise addition (scalar + vector).
 
         Args:
@@ -3923,7 +4364,7 @@ class Vector32:
             Vector32([6.0, 7.0], dtype=float32)
         """
         ...
-    def __sub__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+    def __sub__(self, value: Any) -> Union["Vector32", "Vector"]:
         """Element-wise subtraction.
 
         Args:
@@ -3939,7 +4380,7 @@ class Vector32:
             Vector32([5.0, 15.0], dtype=float32)
         """
         ...
-    def __rsub__(self, other: Union[float, int]) -> "Vector32":
+    def __rsub__(self, value: Any) -> "Vector32":
         """Reflected element-wise subtraction (scalar - vector).
 
         Args:
@@ -3953,7 +4394,7 @@ class Vector32:
             Vector32([4.0, 3.0], dtype=float32)
         """
         ...
-    def __mul__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+    def __mul__(self, value: Any) -> Union["Vector32", "Vector"]:
         """Element-wise multiplication.
 
         Args:
@@ -3969,7 +4410,7 @@ class Vector32:
             Vector32([20.0, 30.0], dtype=float32)
         """
         ...
-    def __rmul__(self, other: Union[float, int]) -> "Vector32":
+    def __rmul__(self, value: Any) -> "Vector32":
         """Reflected element-wise multiplication (scalar * vector).
 
         Args:
@@ -3983,7 +4424,7 @@ class Vector32:
             Vector32([20.0, 30.0], dtype=float32)
         """
         ...
-    def __truediv__(self, other: Union[float, int, "Vector32", "Vector"]) -> Union["Vector32", "Vector"]:
+    def __truediv__(self, value: Any) -> Union["Vector32", "Vector"]:
         """Element-wise division.
 
         Args:
@@ -4002,7 +4443,7 @@ class Vector32:
             Vector32([2.0, 4.0], dtype=float32)
         """
         ...
-    def __rtruediv__(self, other: Union[float, int]) -> "Vector32":
+    def __rtruediv__(self, value: Any) -> "Vector32":
         """Reflected element-wise division (scalar / vector).
 
         Args:
@@ -4016,7 +4457,7 @@ class Vector32:
             Vector32([15.0, 10.0, 6.0], dtype=float32)
         """
         ...
-    def __floordiv__(self, other: Union[float, int, "Vector32"]) -> "Vector32":
+    def __floordiv__(self, value: Any) -> "Vector32":
         """Element-wise floor division.
 
         Args:
@@ -4030,7 +4471,7 @@ class Vector32:
             Vector32([3.0, 3.0], dtype=float32)
         """
         ...
-    def __mod__(self, other: Union[float, int, "Vector32"]) -> "Vector32":
+    def __mod__(self, value: Any) -> "Vector32":
         """Element-wise modulo.
 
         Args:
@@ -4044,7 +4485,7 @@ class Vector32:
             Vector32([1.0, 3.0], dtype=float32)
         """
         ...
-    def __pow__(self, other: Union[float, int, "Vector32"]) -> "Vector32":
+    def __pow__(self, value: Any, mod: Optional[int] = None) -> "Vector32":
         """Element-wise exponentiation.
 
         Args:
@@ -4095,7 +4536,7 @@ class Vector32:
         ...
 
     # ── In-place operators ───────────────────────────────────────────────────
-    def __iadd__(self, other: Union[float, "Vector32"]) -> "Vector32":
+    def __iadd__(self, value: Any) -> "Vector32":
         """In-place element-wise addition.
 
         Args:
@@ -4106,7 +4547,7 @@ class Vector32:
             Vector32([6.0, 7.0, 8.0], dtype=float32)
         """
         ...
-    def __isub__(self, other: Union[float, "Vector32"]) -> "Vector32":
+    def __isub__(self, value: Any) -> "Vector32":
         """In-place element-wise subtraction.
 
         Args:
@@ -4117,7 +4558,7 @@ class Vector32:
             Vector32([9.0, 18.0, 27.0], dtype=float32)
         """
         ...
-    def __imul__(self, other: Union[float, "Vector32"]) -> "Vector32":
+    def __imul__(self, value: Any) -> "Vector32":
         """In-place element-wise multiplication.
 
         Args:
@@ -4128,7 +4569,7 @@ class Vector32:
             Vector32([2.0, 4.0, 6.0], dtype=float32)
         """
         ...
-    def __itruediv__(self, other: Union[float, "Vector32"]) -> "Vector32":
+    def __itruediv__(self, value: Any) -> "Vector32":
         """In-place element-wise division.
 
         Args:
@@ -4187,7 +4628,7 @@ class Vector32:
             ZeroDivisionError: If a scalar divisor is zero.
         """
         ...
-    def pow(self, other: Union[float, "Vector32"]) -> "Vector32":
+    def pow(self, exp: int) -> "Vector32":
         """Element-wise exponentiation.
 
         Args:
@@ -4413,7 +4854,7 @@ class Vector32:
             Vector32([1.0, 2.0, 3.0], dtype=float32)
         """
         ...
-    def clamp_(self, lo: float, hi: float) -> None:
+    def clamp_(self, min: float, max: float) -> None:
         """In-place clamp elements to [lo, hi].
 
         Args:
@@ -5020,10 +5461,10 @@ class Vector32:
             Vector32([3.0, 2.0, 1.0], dtype=float32)
         """
         ...
-    def unique(self) -> "Vector32":
+    def unique(self, sorted: Optional[bool] = None) -> "Vector32":
         """Return a new Vector32 containing only unique elements (sorted)."""
         ...
-    def topk(self, k: int) -> Tuple["Vector32", List[int]]:
+    def topk(self, k: int, largest: bool = True) -> Tuple["Vector32", List[int]]:
         """Return the top-k largest values and their original indices.
 
         Args:
@@ -5118,6 +5559,56 @@ class Vector32:
         ...
 
 
+    def absolute(self) -> "Vector32":
+        """
+        Alias of `abs`.
+        """
+        ...
+    def cumulative_product(self) -> "Vector32": ...
+    def cumulative_sum(self) -> "Vector32": ...
+    def floordiv(self, other: Any) -> "Vector32":
+        """
+        Floor division (alias of `__floordiv__`).
+        """
+        ...
+    def is_negative(self) -> "VectorBool": ...
+    def is_positive(self) -> "VectorBool": ...
+    def is_zero(self) -> "VectorBool": ...
+    def modulo(self, other: Any) -> "Vector32":
+        """
+        Modulo (alias of `__mod__`).
+        """
+        ...
+    @staticmethod
+    def range(start: int, stop: Optional[int] = None, step: float = 1.0) -> 'Array': ...
+    def reciprocal(self) -> "Vector32":
+        """
+        Alias of `recip`.
+        """
+        ...
+    def searchsorted(self, values: Any) -> Any:
+        """
+        Binary search insertion indices for `values` in this sorted vector
+        (np.searchsorted semantics, side='left').
+        Adaptive: per-query binary search for small q, sort+merge for large q.
+        """
+        ...
+    def sign(self) -> "Vector32":
+        """
+        Alias of `signum`.
+        """
+        ...
+    def std(self) -> float:
+        """
+        Alias of `std_dev`.
+        """
+        ...
+    def to_f32(self) -> "Vector32": ...
+    def var(self) -> float:
+        """
+        Alias of `variance`.
+        """
+        ...
 #: Alias: ``Float32Vector`` is the same class as ``Vector32``.
 Float32Vector = Vector32
 IntVector = VectorInt
@@ -5150,3 +5641,180 @@ __all__ = [
     "from_numpy",
     "sort", "argsort", "unique", "topk",
 ]
+
+class VectorInt32:
+    """VectorInt32 (see the live module)."""
+    def __init__(self, *args: Any, **kwargs: Any) -> None: ...
+    def abs(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def abs_(self, *args: Any, **kwargs: Any) -> None: ...
+    def acos(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def add(self, other: Any) -> "VectorInt32": ...
+    def add_(self, other: Any) -> 'Tensor': ...
+    def add_scalar(self, s: Any) -> 'Vector': ...
+    def add_scalar_(self, s: Any) -> None: ...
+    def add_vec(self, other: Any) -> "VectorInt32": ...
+    def all(self, *args: Any, **kwargs: Any) -> bool: ...
+    def any(self, *args: Any, **kwargs: Any) -> bool: ...
+    def append(self, val: Any) -> 'Vector': ...
+    @staticmethod
+    def arange(start: int, stop: Optional[int] = None, step: Any = None) -> 'Array': ...
+    def argmax(self, *args: Any, **kwargs: Any) -> int: ...
+    def argmin(self, *args: Any, **kwargs: Any) -> int: ...
+    def argsort(self, *args: Any, **kwargs: Any) -> list: ...
+    def asin(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def astype(self, dtype: str) -> "Vector": ...
+    def atan(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def atan2_scalar(self, x: Any) -> 'Array': ...
+    def cbrt(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def ceil(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def chunks(self, chunk_size: Any) -> Iterator[Array]: ...
+    def clamp(self, lo: float, hi: float) -> "Vector": ...
+    def clamp_(self, min: float, max: float) -> None: ...
+    def clip(self, lo: float, hi: float) -> "Vector": ...
+    def clone(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def copy(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def copy_to_vec(self, *args: Any, **kwargs: Any) -> List[float]: ...
+    def cos(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def cosh(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def cumprod(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def cumsum(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def cumulative_product(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def cumulative_sum(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def diff(self, n: int = 1) -> "VectorInt32": ...
+    def div(self, other: Any) -> "Vector": ...
+    def div_(self, other: Any) -> 'Tensor': ...
+    def div_scalar(self, s: Any) -> 'Vector': ...
+    def div_scalar_(self, s: Any) -> None: ...
+    def div_vec(self, other: Any) -> "Vector": ...
+    def dot(self, other: Any) -> int: ...
+    dtype: str
+    def eq_mask(self, val: Any) -> 'Vector': ...
+    def exp(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def exp2(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def expm1(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def extend(self, other: Any) -> 'Vector': ...
+    def filter_by_mask(self, mask: Any) -> 'Vector': ...
+    def filter_by_masks(self, masks: Any) -> 'Vector': ...
+    def filter_gt(self, val: Any) -> 'LazyPipeline': ...
+    def filter_lt(self, val: Any) -> 'LazyPipeline': ...
+    def filter_where(self, conditions: Any, mode: str = "all") -> 'Vector': ...
+    def floor(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def floordiv(self, other: Any) -> "VectorInt32": ...
+    def fract(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    @staticmethod
+    def from_buffer(buffer: Any) -> 'Vector32': ...
+    @staticmethod
+    def from_numpy(arr: Any) -> 'Array': ...
+    @staticmethod
+    def full(n: int, val: Any) -> 'Array': ...
+    def gt_mask(self, val: Any) -> 'Vector': ...
+    def head(self, n: int) -> "VectorInt32": ...
+    def hypot_scalar(self, y: Any) -> 'Vector': ...
+    def into_array(self, *args: Any, **kwargs: Any) -> "Array": ...
+    def is_integer(self, *args: Any, **kwargs: Any) -> "VectorBool": ...
+    def is_negative(self, *args: Any, **kwargs: Any) -> "VectorBool": ...
+    def is_positive(self, *args: Any, **kwargs: Any) -> "VectorBool": ...
+    def is_prime(self, *args: Any, **kwargs: Any) -> "VectorBool": ...
+    def is_zero(self, *args: Any, **kwargs: Any) -> "VectorBool": ...
+    def isfinite(self, *args: Any, **kwargs: Any) -> "VectorBool": ...
+    def isinf(self, *args: Any, **kwargs: Any) -> "VectorBool": ...
+    def isnan(self, *args: Any, **kwargs: Any) -> "VectorBool": ...
+    def lazy(self, *args: Any, **kwargs: Any) -> Any: ...
+    def lerp_scalar(self, other: Any, t: Any) -> 'Array': ...
+    def log(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def log10(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def log1p(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def log2(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def lt_mask(self, val: Any) -> 'Vector': ...
+    def map(self, f: Any) -> 'Vector': ...
+    def max(self, *args: Any, **kwargs: Any) -> float: ...
+    def min(self, *args: Any, **kwargs: Any) -> float: ...
+    def modulo(self, other: Any) -> "VectorInt32": ...
+    def mul(self, other: Any) -> "VectorInt32": ...
+    def mul_(self, other: Any) -> 'Tensor': ...
+    def mul_scalar(self, s: Any) -> 'Vector': ...
+    def mul_scalar_(self, s: Any) -> None: ...
+    def mul_vec(self, other: Any) -> "VectorInt32": ...
+    @staticmethod
+    def multi_filter_where(vectors: Any, conditions: Any, mode: str = "all") -> List['Vector']: ...
+    ndim: int
+    @staticmethod
+    def ones(n: int) -> 'Array': ...
+    def pow(self, exp: int) -> "VectorInt32": ...
+    def pow_scalar(self, exp: int) -> "VectorInt32": ...
+    def prod(self, *args: Any, **kwargs: Any) -> int: ...
+    @staticmethod
+    def range(start: int, stop: Optional[int] = None, step: Any = None) -> 'Array': ...
+    def recip(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def reverse(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def round(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def searchsorted(self, values: Any) -> Any: ...
+    shape: Tuple[int, ...]
+    def sigmoid(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def signum(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def sin(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def sinh(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    size: int
+    def softmax(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def sort(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def sort_desc(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def sqrt(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def standardize(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def sub(self, other: Any) -> "VectorInt32": ...
+    def sub_(self, other: Any) -> 'Tensor': ...
+    def sub_scalar(self, s: Any) -> 'Vector': ...
+    def sub_scalar_(self, s: Any) -> None: ...
+    def sub_vec(self, other: Any) -> "VectorInt32": ...
+    def sum(self, *args: Any, **kwargs: Any) -> int: ...
+    @staticmethod
+    def sum_range(start_or_stop: Any, stop: Optional[int] = None, step: float = 1.0) -> float: ...
+    def tail(self, n: int) -> "VectorInt32": ...
+    def tan(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def tanh(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def to_f32(self, *args: Any, **kwargs: Any) -> "Vector32": ...
+    def to_f64(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def to_list(self, *args: Any, **kwargs: Any) -> list: ...
+    def to_numpy(self, *args: Any, **kwargs: Any) -> Any: ...
+    def tolist(self, *args: Any, **kwargs: Any) -> list: ...
+    def topk(self, k: int) -> Tuple['VectorInt', List[int]]: ...
+    def trunc(self, *args: Any, **kwargs: Any) -> "Vector": ...
+    def unique(self, *args: Any, **kwargs: Any) -> "VectorInt32": ...
+    def vmax(self, *args: Any, **kwargs: Any) -> float: ...
+    def vmin(self, *args: Any, **kwargs: Any) -> float: ...
+    def vsum(self, *args: Any, **kwargs: Any) -> int: ...
+    def where_(self, mask: Any, other: Any) -> 'Vector': ...
+    @staticmethod
+    def zeros(n: int) -> 'Array': ...
+    def zip_map(self, other: Any, f: Any) -> 'Vector': ...
+Int32Vector = VectorInt32  # alias of VectorInt32
+def choice(n: int, size: Optional[int] = None, replace: bool = True, seed: Optional[int] = None) -> "VectorInt":
+    """
+    Choice indices from 0..n (numpy semantics: replace=True default).
+    """
+    ...
+def integers(low: int, high: int, n: int, seed: Optional[int] = None) -> Any:
+    """
+    Uniform integers in [low, high) → VectorInt.
+    """
+    ...
+def manual_seed(seed: Optional[int]) -> Any:
+    """
+    torch.manual_seed / np.random.seed pattern: fixes the seed for all
+    subsequent unseeded generation (parallel + reproducible).
+    """
+    ...
+def permutation(n: int, seed: Optional[int] = None) -> "VectorInt":
+    """
+    Random permutation of 0..n as an index VectorInt.
+    """
+    ...
+def randint(low: int, high: int, n: int, seed: Optional[int] = None) -> Any:
+    """
+    torch-style alias of `integers`.
+    """
+    ...
+def seed(seed: Optional[int]) -> Any:
+    """
+    numpy-style alias of `manual_seed`.
+    """
+    ...

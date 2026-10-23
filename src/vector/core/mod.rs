@@ -38,7 +38,17 @@ pub(crate) fn float_list_from<'py>(py: Python<'py>, data: &[f64]) -> PyResult<Bo
                 ffi::Py_DECREF(ptr);
                 return Err(PyErr::fetch(py));
             }
-            ffi::PyList_SET_ITEM(ptr, i as ffi::Py_ssize_t, f);
+            // `PyList_SET_ITEM` is a CPython-only macro, absent from the stable
+            // (limited) ABI, so abi3 builds must use `PyList_SetItem`.  Like
+            // SET_ITEM it STEALS a reference to `f` -- but only on success, and
+            // unlike SET_ITEM it bounds-checks.  `i` is always in range (the
+            // list was created with exactly `n` slots), so the failure branch
+            // is unreachable; it is handled without decref'ing `ptr` because a
+            // NULL slot would make the list's own dealloc unsafe.
+            if ffi::PyList_SetItem(ptr, i as ffi::Py_ssize_t, f) != 0 {
+                ffi::Py_DECREF(f);
+                return Err(PyErr::fetch(py));
+            }
         }
         let obj = Bound::<PyAny>::from_owned_ptr(py, ptr);
         obj.downcast_into::<PyList>()

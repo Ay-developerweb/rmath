@@ -452,3 +452,240 @@ pub fn choice(n: usize, size: Option<usize>, replace: bool, seed: Option<u64>) -
     let base = seed.or_else(global_seed).unwrap_or_else(random_base);
     Ok(indices_to_vectorint(choice_indices(n, size, replace, base)?))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ---- splitmix64 finalizer -------------------------------------------
+
+    #[test]
+    fn mix_matches_splitmix64_reference_value() {
+        // splitmix64(0) from the reference implementation.  Pinning this
+        // catches any accidental change to the finalizer, which would silently
+        // reshuffle every seeded stream.
+        assert_eq!(mix(0), 0xE220_A839_7B1D_CDAF);
+        assert_eq!(mix(1), 0x910A_2DEC_8902_5CC1);
+    }
+
+    #[test]
+    fn mix_is_deterministic_and_decorrelates_neighbours() {
+        for x in [0u64, 1, 2, 42, u64::MAX] {
+            assert_eq!(mix(x), mix(x));
+        }
+        // neighbouring seeds must not produce neighbouring outputs, or
+        // seed=1 and seed=2 would generate near-identical arrays
+        assert_ne!(mix(0), mix(1));
+        assert_ne!(mix(1), mix(2));
+        assert_ne!(mix(42), mix(43));
+    }
+
+    // ---- windowed f64 stream --------------------------------------------
+
+    #[test]
+    fn window_draw_of_zero_is_empty() {
+        assert!(fill_f64_window(7, 0, 0, &Dist::Uniform01).is_empty());
+        assert!(fill_f64_window(7, 100, 0, &Dist::Uniform01).is_empty());
+    }
+
+    #[test]
+    fn seeded_draw_is_reproducible_and_seed_sensitive() {
+        let a = fill_f64(1000, &Dist::Normal01, Some(123));
+        let b = fill_f64(1000, &Dist::Normal01, Some(123));
+        assert_eq!(a, b);
+        let c = fill_f64(1000, &Dist::Normal01, Some(124));
+        assert_ne!(a, c);
+    }
+
+    #[test]
+    fn window_is_exact_prefix_of_longer_draw() {
+        // Documented invariant: a draw of n elements at offset 0 is the exact
+        // prefix of a longer draw from the same base.
+        let full = fill_f64(3 * CHUNK + 100, &Dist::Uniform01, Some(9));
+        for n in [1usize, CHUNK - 1, CHUNK, CHUNK + 1, 2 * CHUNK, 3 * CHUNK] {
+            let prefix = fill_f64_window(9, 0, n, &Dist::Uniform01);
+            assert_eq!(prefix, full[..n], "prefix mismatch at n={n}");
+        }
+    }
+
+    #[test]
+    fn window_is_exact_slice_of_longer_draw() {
+        // The hard case: a window at a nonzero offset must equal the same
+        // slice of a full draw.  Starts straddling chunk boundaries exercise
+        // the two edge chunks (which must still consume the skipped draws),
+        // and interior offsets exercise the parallel interior path.
+        let base = 4242u64;
+        let full = fill_f64(4 * CHUNK, &Dist::Uniform01, Some(base));
+        let starts = [
+            0usize,
+            1,
+            CHUNK - 1,
+            CHUNK,
+            CHUNK + 1,
+            2 * CHUNK - 3,
+            2 * CHUNK,
+            3 * CHUNK + 17,
+        ];
+        for &s in &starts {
+            for n in [1usize, 7, CHUNK, CHUNK + 5] {
+                if s + n > full.len() {
+                    continue;
+                }
+                let w = fill_f64_window(base, s, n, &Dist::Uniform01);
+                assert_eq!(w, full[s..s + n], "window mismatch at start={s} n={n}");
+            }
+        }
+    }
+
+    #[test]
+    fn window_result_is_independent_of_thread_count() {
+        // Reproducibility must not depend on how the work happened to be
+        // scheduled.  Scoped pools leave the global pool untouched.
+        let base = 31337u64;
+        let n = 3 * CHUNK + 500;
+        let serial = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap()
+            .install(|| fill_f64_window(base, CHUNK / 2, n, &Dist::Normal01));
+        let parallel = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .unwrap()
+            .install(|| fill_f64_window(base, CHUNK / 2, n, &Dist::Normal01));
+        assert_eq!(serial, parallel);
+    }
+
+    #[test]
+    fn uniform_range_respects_bounds() {
+        let v = fill_f64(5000, &Dist::UniformRange(-2.0, 3.0), Some(11));
+        assert!(v.iter().all(|x| (-2.0..3.0).contains(x)));
+    }
+
+    #[test]
+    fn normal_loc_scale_shifts_the_mean() {
+        // std-error of the mean is 0.5/sqrt(20000) ~= 0.0035, so 0.05 is ~14 sigma
+        let v = fill_f64(20_000, &Dist::NormalLocScale(5.0, 0.5), Some(3));
+        let mean = v.iter().sum::<f64>() / v.len() as f64;
+        assert!((mean - 5.0).abs() < 0.05, "mean was {mean}");
+    }
+
+    // ---- integers ---------------------------------------------------------
+
+    #[test]
+    fn integers_i64_stays_in_range() {
+        let v = integers_i64(20_000, -5, 5, 77).unwrap();
+        assert_eq!(v.len(), 20_000);
+        assert!(v.iter().all(|&x| (-5..5).contains(&x)));
+    }
+
+    #[test]
+    fn integers_i64_is_reproducible_and_seed_sensitive() {
+        let a = integers_i64(5000, 0, 1_000_000, 5).unwrap();
+        let b = integers_i64(5000, 0, 1_000_000, 5).unwrap();
+        let c = integers_i64(5000, 0, 1_000_000, 6).unwrap();
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+    }
+
+    #[test]
+    fn integers_i64_spans_more_than_one_chunk() {
+        // crosses the CHUNK boundary so the per-chunk seeding is exercised
+        let v = integers_i64(CHUNK + 50, 0, i64::MAX, 2).unwrap();
+        assert!(v.iter().all(|&x| (0..i64::MAX).contains(&x)));
+        let distinct = v.iter().collect::<std::collections::HashSet<_>>();
+        assert!(distinct.len() > CHUNK, "only {} distinct", distinct.len());
+    }
+
+    #[test]
+    fn integers_i64_rejects_empty_range() {
+        assert!(integers_i64(4, 5, 5, 0).is_err());
+        assert!(integers_i64(4, 9, 2, 0).is_err());
+    }
+
+    #[test]
+    fn integers_i64_zero_draws_is_empty() {
+        assert!(integers_i64(0, 0, 10, 0).unwrap().is_empty());
+    }
+
+    // ---- permutation ------------------------------------------------------
+
+    #[test]
+    fn permutation_is_a_permutation_of_its_range() {
+        for n in [0usize, 1, 2, 17, 1000, CHUNK + 3] {
+            let p = permutation_indices(n, 8);
+            assert_eq!(p.len(), n);
+            let mut sorted = p.clone();
+            sorted.sort_unstable();
+            assert_eq!(sorted, (0..n).collect::<Vec<_>>(), "n={n}");
+        }
+    }
+
+    #[test]
+    fn permutation_trivial_sizes_are_identity() {
+        assert!(permutation_indices(0, 1).is_empty());
+        assert_eq!(permutation_indices(1, 1), vec![0]);
+    }
+
+    #[test]
+    fn permutation_is_reproducible_and_seed_sensitive() {
+        let a = permutation_indices(5000, 12345);
+        let b = permutation_indices(5000, 12345);
+        let c = permutation_indices(5000, 12346);
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+    }
+
+    #[test]
+    fn permutation_actually_shuffles() {
+        // Returning identity for a large n would mean the swap chain is dead.
+        // A genuine Fisher-Yates leaves ~1 - 1/e (~63%) of entries moved.
+        let n = 1000;
+        let p = permutation_indices(n, 99);
+        let moved = p.iter().enumerate().filter(|(i, &v)| *i != v).count();
+        assert!(moved > n / 4, "only {moved} of {n} entries moved");
+    }
+
+    // ---- choice -----------------------------------------------------------
+
+    #[test]
+    fn choice_with_replacement_stays_in_range() {
+        let c = choice_indices(10, 500, true, 3).unwrap();
+        assert_eq!(c.len(), 500);
+        assert!(c.iter().all(|&x| x < 10));
+    }
+
+    #[test]
+    fn choice_without_replacement_is_unique() {
+        for (n, size) in [(10usize, 10usize), (1000, 999), (7, 1)] {
+            let c = choice_indices(n, size, false, 17).unwrap();
+            assert_eq!(c.len(), size, "n={n} size={size}");
+            assert!(c.iter().all(|&x| x < n));
+            let mut sorted = c.clone();
+            sorted.sort_unstable();
+            sorted.dedup();
+            assert_eq!(sorted.len(), size, "duplicate draw for n={n} size={size}");
+        }
+    }
+
+    #[test]
+    fn choice_without_replacement_zero_size_is_empty() {
+        assert!(choice_indices(10, 0, false, 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn choice_rejects_impossible_requests() {
+        // empty population
+        assert!(choice_indices(0, 1, true, 1).is_err());
+        assert!(choice_indices(0, 1, false, 1).is_err());
+        // more samples than items, without replacement
+        assert!(choice_indices(5, 6, false, 1).is_err());
+    }
+
+    #[test]
+    fn choice_is_reproducible() {
+        let a = choice_indices(50, 20, false, 4).unwrap();
+        let b = choice_indices(50, 20, false, 4).unwrap();
+        assert_eq!(a, b);
+    }
+}

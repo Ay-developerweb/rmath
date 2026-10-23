@@ -188,12 +188,26 @@ impl Vector {
             let mut all_float = true;
             unsafe {
                 for i in 0..n {
-                    let it = pyo3::ffi::PyList_GET_ITEM(ptr, i as pyo3::ffi::Py_ssize_t);
+                    // `PyList_GET_ITEM` / `PyFloat_AS_DOUBLE` are CPython-only
+                    // macros that do not exist in the stable (limited) ABI, so
+                    // under abi3 they must go through the equivalent functions.
+                    // `PyList_GetItem` bounds-checks and borrows; `i` is always
+                    // in range here, and the element is type-checked below
+                    // before `PyFloat_AsDouble` reads it.
+                    let it = pyo3::ffi::PyList_GetItem(ptr, i as pyo3::ffi::Py_ssize_t);
+                    if it.is_null() {
+                        // Unreachable (i < len).  `PyList_GetItem` sets an
+                        // IndexError on failure, so drop it rather than leaving
+                        // a pending exception behind for the caller.
+                        pyo3::ffi::PyErr_Clear();
+                        all_float = false;
+                        break;
+                    }
                     if pyo3::ffi::PyFloat_Check(it) == 0 {
                         all_float = false;
                         break;
                     }
-                    out.push(pyo3::ffi::PyFloat_AS_DOUBLE(it));
+                    out.push(pyo3::ffi::PyFloat_AsDouble(it));
                 }
             }
             if all_float {
