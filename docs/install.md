@@ -6,7 +6,7 @@
 pip install rmath-py
 ```
 
-Pre-built wheels for Python 3.10-3.13 on Linux, macOS, and Windows.
+A single `abi3` wheel covers Python 3.8 and newer on Linux, macOS, and Windows — one build, no per-version wheels needed.
 
 ## From Source
 

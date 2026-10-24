@@ -21,7 +21,7 @@ U, S, V = la.svd(A)
 
 | Category | Names |
 |----------|-------|
-| **Basic** | `det`, `inv`, `pseudo_inv`, `rank`, `transpose` |
+| **Basic** | `det`, `slogdet`, `inv`, `pseudo_inv`, `rank`, `transpose` |
 | **Solve** | `solve` |
 | **Decompositions** | `qr`, `svd`, `eigh`, `cholesky` |
 
@@ -30,6 +30,7 @@ U, S, V = la.svd(A)
 | Function | Signature | Description |
 |----------|-----------|-------------|
 | `det` | `(matrix) -> float` | Determinant |
+| `slogdet` | `(matrix) -> (sign, logabsdet)` | Sign + log of |determinant| |
 | `inv` | `(matrix) -> Array` | Matrix inverse |
 | `pseudo_inv` | `(matrix) -> Array` | Moore-Penrose pseudo-inverse |
 | `rank` | `(matrix) -> int` | Numerical rank |
@@ -69,6 +70,58 @@ la.det(A)
 # 5.0
 ```
 
+### slogdet
+
+```python
+la.slogdet(matrix) -> tuple
+```
+
+Sign and log-absolute-value of the determinant, returned as
+`(sign, logabsdet)`.
+
+Use this instead of `det` for large matrices — the determinant itself
+overflows or underflows to `0.0`/`inf` long before the log does. The value is
+reconstructed as `sign * exp(logabsdet)`.
+
+- **Args:**
+    - `matrix` (Array): 2D square matrix.
+
+- **Returns:**
+    - `tuple`: `(sign, logabsdet)` where `sign` is `-1.0`, `0.0` or `1.0`.
+
+- **Example:**
+
+```python
+import rmath.array as ra
+import rmath.linalg as la
+
+A = ra.Array([[4.0, 7.0], [2.0, 6.0]])
+r = la.slogdet(A)
+print('type  ', type(r).__name__)
+print('value ', r)
+```
+
+```
+type   tuple
+value  (1.0, 2.302585092994046)
+```
+
+Here `det = 4*6 - 7*2 = 10`, so `sign` is `+1.0` and `logabsdet` is
+`log(10)`. A negative determinant flips only the sign — for
+`[[1, 2], [3, 4]]` the determinant is `-2`, so `logabsdet` is `log(2)`:
+
+```python
+import rmath.array as ra
+import rmath.linalg as la
+
+B = ra.Array([[1.0, 2.0], [3.0, 4.0]])
+print(la.slogdet(B))
+```
+
+```
+(-1.0, 0.6931471805599455)
+```
+
 ### inv
 
 ```python
@@ -90,9 +143,13 @@ import rmath as rm
 import rmath.linalg as la
 
 A = rm.Array([[2.0, 1.0], [1.0, 3.0]])
-la.inv(A)
-# Array([[ 0.6000, -0.2000],
-#        [-0.2000,  0.4000]])
+print(la.inv(A))
+```
+
+```
+Array([
+       [0.6, -0.2],
+       [-0.2, 0.4]], dtype=float64)
 ```
 
 ### pseudo_inv
@@ -116,9 +173,13 @@ import rmath as rm
 import rmath.linalg as la
 
 B = rm.Array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
-la.pseudo_inv(B)
-# Array([[-0.3333, -0.1333,  0.0667],
-#        [ 0.2667,  0.0667, -0.1333]])
+print(la.pseudo_inv(B))
+```
+
+```
+Array([
+       [-1.333333, -0.333333, 0.666667],
+       [1.083333, 0.333333, -0.416667]], dtype=float64)
 ```
 
 ### rank
@@ -167,9 +228,13 @@ import rmath as rm
 import rmath.linalg as la
 
 A = rm.Array([[2.0, 1.0], [1.0, 3.0]])
-la.transpose(A)
-# Array([[2.0, 1.0],
-#        [1.0, 3.0]])
+print(la.transpose(A))
+```
+
+```
+Array([
+       [2.0, 1.0],
+       [1.0, 3.0]], dtype=float64)
 ```
 
 ---
@@ -199,9 +264,13 @@ import rmath.linalg as la
 
 A = rm.Array([[2.0, 1.0], [1.0, 3.0]])
 b = rm.Array([[5.0], [7.0]])
-la.solve(A, b)
-# Array([[1.6000],
-#        [1.8000]])
+print(la.solve(A, b))
+```
+
+```
+Array([
+       [1.6],
+       [1.8]], dtype=float64)
 ```
 
 ---
@@ -230,11 +299,20 @@ import rmath.linalg as la
 
 A = rm.Array([[2.0, 1.0], [1.0, 3.0]])
 Q, R = la.qr(A)
-# Q: Array([[-0.3162, -0.9487],
-#           [-0.9487,  0.3162]])
-# R: Array([[-1.5811, -3.1623],
-#           [ 0.0000,  0.0000]])
+print("Q:", Q)
+print("R:", R)
 ```
+
+```
+Q: Array([
+       [0.894427, -0.447214],
+       [0.447214, 0.894427]], dtype=float64)
+R: Array([
+       [2.236068, 2.236068],
+       [0.0, 2.236068]], dtype=float64)
+```
+
+`Q @ R` reproduces the input exactly, and `R` is upper-triangular.
 
 ### svd
 
@@ -313,9 +391,13 @@ import rmath as rm
 import rmath.linalg as la
 
 A = rm.Array([[2.0, 1.0], [1.0, 3.0]])
-la.cholesky(A)
-# Array([[1.4142, 0.0000],
-#        [0.7071, 1.5811]])
+print(la.cholesky(A))
+```
+
+```
+Array([
+       [1.414214, 0.0],
+       [0.707107, 1.581139]], dtype=float64)
 ```
 
 ---

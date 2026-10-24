@@ -24,17 +24,21 @@ from rmath import Array
 A = Array.rand(100, 100)
 ```
 
-But `rmath.array` gives you the full namespace (23 names).
+But `rmath.array` gives you the full namespace (32 names).
 
 ## Namespace
 
 | Category | Names |
 |----------|-------|
-| **Types** | `Array`, `Tensor`, `LazyArray`, `MmapArray`, `ChunkIterator`, `MmapChunkIterator` |
+| **Types** | `Array`, `Tensor`, `LazyArray`, `MmapArray`, `ChunkIterator`, `MmapChunkIterator`, `ArrayBool`, `ArrayBoolIter` |
+| **Random** | `Generator`, `permutation`, `integers`, `randint`, `choice`, `manual_seed`, `seed` |
 | **Creation** | `zeros`, `ones`, `arange`, `range`, `rand`, `randn`, `rand_uniform`, `normal`, `uniform`, `rand_seeded`, `randn_seeded` |
 | **Optimizers** | `SGD`, `Adam` |
 | **Autograd** | `is_grad_enabled`, `set_grad_enabled` |
 | **Submodules** | `linalg`, `nn` |
+
+Random draws are documented separately on the [RNG / Generators](/api/rng)
+page.
 
 ## Creation Functions
 
@@ -66,6 +70,80 @@ ra.normal(0.0, 1.0, 5)            # 5 samples from N(0, 1)
 ra.uniform(0.0, 1.0, 5)           # 5 samples from U(0, 1)
 ra.rand_seeded([3, 3], 42)        # reproducible 3x3 uniform
 ra.randn_seeded([3, 3], 42)       # reproducible 3x3 normal
+```
+
+## Boolean Arrays
+
+Comparisons on `Array` return an `ArrayBool` — a bit-packed boolean array
+(1 bit per element), not a 0.0/1.0 float array.
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `sum` / `count` | `() -> int` | Number of `True` |
+| `all` / `any` | `() -> bool` | Reductions |
+| `nonzero` | `() -> VectorInt` | Indices where the value is `True` |
+| `tolist` | `() -> list[bool]` | Python list |
+| `to_numpy` | `() -> ndarray` | NumPy `bool_` array |
+| `astype` | `(dtype) -> Array` | Cast to a numeric `Array` |
+
+Properties: `dtype`, `ndim`, `shape`, `size`.
+
+```python
+import rmath.array as ra
+
+m = ra.ArrayBool([True, False, True, True, False])
+print(m)
+print('dtype', m.dtype, 'ndim', m.ndim, 'shape', m.shape, 'size', m.size)
+print('sum  ', m.sum(), 'count', m.count())
+print('all  ', m.all(), 'any', m.any())
+print('list ', m.tolist())
+print('nz   ', m.nonzero())
+```
+
+```
+ArrayBool([True, False, True, True, False], dtype=bool)
+dtype bool ndim 1 shape [5] size 5
+sum   3 count 3
+all   False any True
+list  [True, False, True, True, False]
+nz    [0, 2, 3]
+```
+
+Comparison operators produce one directly:
+
+```python
+import rmath.array as ra
+
+a = ra.Array([1.0, 2.0, 3.0, 4.0])
+b = ra.Array([1.0, 9.0, 3.0, 9.0])
+m = a == b
+print(m)
+print(type(m).__name__)
+print('a > 2   ', (a > 2.0).tolist())
+print('astype  ', (a > 2.0).astype('float64'))
+```
+
+```
+ArrayBool([True, False, True, False], dtype=bool)
+ArrayBool
+a > 2    [False, False, True, True]
+astype   Array([0.0, 0.0, 1.0, 1.0], dtype=float64)
+```
+
+`ArrayBoolIter` is the iterator yielded by `iter()` over an `ArrayBool`; you
+rarely need to name it directly.
+
+```python
+import rmath.array as ra
+
+m = ra.ArrayBool([True, False, True])
+print('iter type', type(iter(m)).__name__)
+print('list     ', list(m))
+```
+
+```
+iter type ArrayBoolIter
+list      [True, False, True]
 ```
 
 ## Autograd Control

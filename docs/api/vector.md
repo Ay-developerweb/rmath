@@ -16,7 +16,87 @@ import rmath as rm           # also works
 | `Vector` | f64 | 64-bit float vector |
 | `Vector32` | f32 | 32-bit float vector (same API as Vector) |
 | `VectorInt` | i64 | 64-bit integer vector |
+| `VectorInt32` | i32 | 32-bit integer vector |
+| `VectorBool` | 1-bit packed | Boolean mask vector (8x smaller than f64) |
 | `ComplexVector` | f64 pairs | Complex numbers (to_mags, to_phases) |
+
+### Aliases
+
+These names are the **same class objects**, not subclasses:
+
+| Alias | Canonical |
+|-------|-----------|
+| `Float32Vector` | `Vector32` |
+| `IntVector` | `VectorInt` |
+| `Int32Vector` | `VectorInt32` |
+
+`VectorBool` is a distinct class, not an alias.
+
+### Iterators
+
+`iter()` on any vector returns a lightweight iterator. You rarely need to
+name these directly, but they are what `type(iter(v))` reports:
+
+| Iterator | Produced by |
+|----------|-------------|
+| `VectorIter` | `iter(Vector)` |
+| `Vector32Iter` | `iter(Vector32)` |
+| `VectorIntIter` | `iter(VectorInt)` |
+| `VectorInt32Iter` | `iter(VectorInt32)` |
+| `VectorBoolIter` | `iter(VectorBool)` — yields Python `bool` |
+
+```python
+import rmath.vector as rv
+
+v = rv.Vector([1.0, 2.0, 3.0])
+it = iter(v)
+print('iter type', type(it).__name__)
+print('next     ', next(it), next(it))
+print('list(v)  ', list(v))
+```
+
+```
+iter type VectorIter
+next      1.0 2.0
+list(v)   [1.0, 2.0, 3.0]
+```
+
+## Random
+
+`rmath.vector` re-exports the stateless RNG functions. They return
+`VectorInt`.
+
+| Function | Signature |
+|----------|-----------|
+| `permutation` | `(n, seed=None) -> VectorInt` |
+| `integers` | `(low, high, n, seed=None) -> VectorInt` |
+| `randint` | `(low, high, n, seed=None) -> VectorInt` — alias of `integers` |
+| `choice` | `(n, size=None, replace=True, seed=None) -> VectorInt` |
+| `manual_seed` | `(seed) -> None` |
+
+```python
+import rmath.vector as rv
+
+p = rv.permutation(6, seed=11)
+print('perm    ', p, type(p).__name__)
+i = rv.integers(0, 100, 4, seed=11)
+print('integers', i, type(i).__name__)
+c = rv.choice(50, size=3, seed=11)
+print('choice  ', c, type(c).__name__)
+print('manual_seed:', rv.manual_seed(11))
+```
+
+```
+perm     VectorInt([0, 5, 2, 4, 3, 1], dtype=int64) VectorInt
+integers VectorInt([6, 75, 62, 13], dtype=int64) VectorInt
+choice   VectorInt([3, 37, 31], dtype=int64) VectorInt
+manual_seed: None
+```
+
+::: tip Generator is array-only
+The stateful `Generator` class lives in `rmath.array`, not `rmath.vector`.
+See [RNG / Generators](/api/rng).
+:::
 
 ## Creation
 

@@ -219,7 +219,42 @@ def predict(x):
 
 ## Aliases
 
+Several names are aliases of the same class object, so either spelling works:
+
 ```python
-rm.Float32Vector is rm.Vector32   # True
-rm.IntVector is rm.VectorInt      # True
+import rmath as rm
+import rmath.vector as rv
+
+print('Float32Vector is Vector32 :', rv.Float32Vector is rv.Vector32)
+print('IntVector     is VectorInt:', rv.IntVector is rv.VectorInt)
+print('Int32Vector   is VectorInt32:', rv.Int32Vector is rv.VectorInt32)
+print('rm.VectorInt32 is rv.VectorInt32:', rm.VectorInt32 is rv.VectorInt32)
+print('rm.VectorBool  is rv.VectorBool :', rm.VectorBool is rv.VectorBool)
+print('rm.Int32Vector is rv.Int32Vector:', rm.Int32Vector is rv.Int32Vector)
+f = rv.Float32Vector([1.5, 2.5])
+print('Float32Vector dtype:', f.dtype, type(f).__name__)
 ```
+
+```
+Float32Vector is Vector32 : True
+IntVector     is VectorInt: True
+Int32Vector   is VectorInt32: True
+rm.VectorInt32 is rv.VectorInt32: True
+rm.VectorBool  is rv.VectorBool : True
+rm.Int32Vector is rv.Int32Vector: True
+Float32Vector dtype: float32 Vector32
+```
+
+| Alias | Canonical class | Storage |
+|-------|-----------------|---------|
+| `Float32Vector` | `Vector32` | `f32` |
+| `IntVector` | `VectorInt` | `i64` |
+| `Int32Vector` | `VectorInt32` | `i32` |
+
+`VectorBool` is **not** an alias — it is its own class, a packed 1-bit-per-item
+boolean vector. It is re-exported at the top level as `rm.VectorBool`.
+
+::: tip Array has no integer dtype
+`Array` stores only `float32` / `float64`. Integer data belongs in
+`VectorInt` (`i64`) or `VectorInt32` (`i32`).
+:::

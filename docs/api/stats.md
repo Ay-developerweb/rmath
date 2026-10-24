@@ -26,12 +26,12 @@ print(rs.median(data))      # 3.0
 
 | Category | Names |
 |----------|-------|
-| **Central Tendency** | `mean`, `median`, `mode` |
+| **Central Tendency** | `mean`, `median`, `mode`, `geometric_mean`, `harmonic_mean` |
 | **Spread** | `variance`, `std_dev`, `iqr`, `mad` |
 | **Shape** | `skewness`, `kurtosis` |
 | **Descriptive** | `describe`, `sum` |
 | **Correlation & Regression** | `correlation`, `correlation_matrix`, `covariance`, `spearman_correlation`, `linear_regression` |
-| **Hypothesis Testing** | `t_test_independent`, `anova_oneway` |
+| **Hypothesis Testing** | `t_test_independent` (alias: `t_test`), `anova_oneway` |
 | **Scores** | `z_scores` |
 
 ---
@@ -106,6 +106,86 @@ import rmath.stats as rs
 rs.mode([1.0, 1.0, 2.0, 3.0])
 # 1.0
 ```
+
+### geometric_mean
+
+```python
+rs.geometric_mean(data) -> float
+```
+
+Geometric mean — the nth root of the product of n values. The right mean for
+ratios, growth rates and log-normal data.
+
+- **Args:**
+    - `data` (list[float] | Array): Input values.
+
+- **Returns:**
+    - `float`: Geometric mean.
+
+- **Example:**
+
+```python
+import rmath.stats as st
+
+d = [2.0, 8.0, 12.0, 4.0]
+print('data          ', d)
+print('geometric_mean', st.geometric_mean(d))
+```
+
+```
+data           [2.0, 8.0, 12.0, 4.0]
+geometric_mean 5.26429605180997
+```
+
+Accepts plain lists (ints included) and `Array` alike:
+
+```python
+import rmath.stats as st
+import rmath.array as ra
+
+print(st.geometric_mean([2, 8]))
+print(st.geometric_mean(ra.Array([2.0, 8.0])))
+```
+
+```
+4.0
+4.0
+```
+
+### harmonic_mean
+
+```python
+rs.harmonic_mean(data) -> float
+```
+
+Harmonic mean — the reciprocal of the arithmetic mean of reciprocals. The
+right mean for rates and speeds.
+
+- **Args:**
+    - `data` (list[float] | Array): Input values.
+
+- **Returns:**
+    - `float`: Harmonic mean.
+
+- **Example:**
+
+```python
+import rmath.stats as st
+
+d = [2.0, 8.0, 12.0, 4.0]
+print('data          ', d)
+print('harmonic_mean ', st.harmonic_mean(d))
+```
+
+```
+data           [2.0, 8.0, 12.0, 4.0]
+harmonic_mean  4.173913043478261
+```
+
+::: tip Order always holds
+For the same data the three means satisfy
+`harmonic <= geometric <= arithmetic` — here `4.174 <= 5.264 <= 6.5`.
+:::
 
 ---
 
@@ -352,8 +432,13 @@ import rmath as rm
 import rmath.stats as rs
 
 data = rm.Array([[1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0]])
-rs.correlation_matrix(data)
-# Array([[1.0000, 0.7746], [0.7746, 1.0000]])
+print(rs.correlation_matrix(data))
+```
+
+```
+Array([
+       [1.0, 0.774597],
+       [0.774597, 1.0]], dtype=float64)
 ```
 
 ### covariance
@@ -438,7 +523,16 @@ rs.linear_regression([1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0])
 rs.t_test_independent(x, y) -> tuple
 ```
 
-Independent two-sample t-test.
+Independent two-sample t-test (Welch's — unequal variances assumed).
+
+::: tip Alias
+`t_test` is an **alias** of `t_test_independent` — the same function object.
+Both names work and return identical results.
+```python
+import rmath.stats as st
+print(st.t_test is st.t_test_independent)   # True
+```
+:::
 
 - **Args:**
     - `x` (list[float]): First sample.
@@ -450,10 +544,18 @@ Independent two-sample t-test.
 - **Example:**
 
 ```python
-import rmath.stats as rs
+import rmath.stats as st
 
-rs.t_test_independent([1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0])
-# (-1.1180, 0.5609)
+a = [2.1, 3.5, 4.0, 5.2, 6.1]
+b = [3.0, 3.9, 4.4, 5.0]
+r = st.t_test(a, b)
+print('type', type(r).__name__)
+print(r)
+```
+
+```
+type tuple
+(0.12960411692693663, 0.9916475213653)
 ```
 
 ### anova_oneway

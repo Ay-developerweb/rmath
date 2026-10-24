@@ -12,11 +12,54 @@ print(sc.log(2.71828))    # 0.9999...
 
 ## Module Overview
 
-68 module-level functions, 8 constants, 3 classes (Scalar, Complex, LazyPipeline).
+64 module-level functions, 8 constants, 3 classes (Scalar, Complex, LazyPipeline).
 
 The module-level functions are direct Rust calls -- comparable to Python's `math`
 module in speed. For LazyPipeline loop fusion (28-122x faster), see
 [LazyPipeline](/api/scalar-pipeline).
+
+---
+
+## Arithmetic
+
+### div
+
+```python
+rs.div(a, b) -> float
+```
+
+Division. Inputs are promoted, so integers are accepted and the result is
+always a float.
+
+```python
+import rmath.scalar as rs
+
+print('div(10.0, 4.0) =', rs.div(10.0, 4.0))
+print('div(7, 2)      =', rs.div(7, 2))
+```
+
+```
+div(10.0, 4.0) = 2.5
+div(7, 2)      = 3.5
+```
+
+### sub
+
+```python
+rs.sub(a, b) -> float
+```
+
+Subtraction.
+
+```python
+import rmath.scalar as rs
+
+print('sub(10.0, 4.0) =', rs.sub(10.0, 4.0))
+```
+
+```
+sub(10.0, 4.0) = 6.0
+```
 
 ---
 

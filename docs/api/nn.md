@@ -100,6 +100,171 @@ print(rm.nn.cross_entropy_loss(pred, [0, 1, 0]))
 |----------|-----------|-------------|
 | `mse_loss` | `(pred, target) -> float` | Mean Squared Error |
 | `cross_entropy_loss` | `(pred, labels) -> float` | Cross-Entropy |
+| `l1_loss` | `(a, target, reduction="mean")` | Mean Absolute Error |
+| `smooth_l1_loss` | `(a, target, beta=1.0, reduction="mean")` | Smooth L1 / Huber |
+| `huber_loss` | `(a, target, delta=1.0, reduction="mean")` | Alias of `smooth_l1_loss` |
+| `bce_with_logits_loss` | `(a, target, reduction="mean")` | BCE, numerically stable |
+| `binary_cross_entropy_with_logits` | `(a, target, reduction="mean")` | Alias of the above |
+| `kl_div` | `(a, target, reduction="batchmean")` | Kullback–Leibler divergence |
+| `nll_loss` | `(a, labels, ignore_index=..., weight=None, reduction="mean")` | Negative log-likelihood |
+
+::: warning These take `Array`, not `Vector`
+Unlike most of rmath, the loss functions require `Array` or `Tensor`
+arguments. Passing a `Vector` raises `TypeError: Expected Array or Tensor`.
+:::
+
+### l1_loss
+
+```python
+nn.l1_loss(a, target, reduction="mean") -> float | Array
+```
+
+Mean absolute error. `reduction` may be `"mean"`, `"sum"` or `"none"`
+(`"none"` returns a per-element `Array`).
+
+```python
+import rmath.array as ra
+import rmath.nn as nn
+
+a = ra.Array([0.2, 0.7, 0.9, -0.3])
+t = ra.Array([0.0, 1.0, 1.0,  0.0])
+for red in ('none', 'sum', 'mean'):
+    print(f'l1_loss reduction={red!r:8}', nn.l1_loss(a, t, reduction=red))
+```
+
+```
+l1_loss reduction='none'   Array([0.2, 0.3, 0.1, 0.3], dtype=float64)
+l1_loss reduction='sum'    0.8999999999999999
+l1_loss reduction='mean'   0.22499999999999998
+```
+
+### smooth_l1_loss / huber_loss
+
+```python
+nn.smooth_l1_loss(a, target, beta=1.0, reduction="mean") -> float | Array
+nn.huber_loss(a, target, delta=1.0, reduction="mean") -> float | Array
+```
+
+These are the **same function** — `huber_loss`'s `delta` plays
+`smooth_l1_loss`'s `beta`. Both follow the **PyTorch** definition:
+
+```
+0.5 * e^2 / beta    when |e| < beta
+|e| - 0.5 * beta    otherwise
+```
+
+```python
+import rmath.array as ra
+import rmath.nn as nn
+
+a = ra.Array([0.2, 0.7, 0.9, -0.3])
+t = ra.Array([0.0, 1.0, 1.0,  0.0])
+print('smooth_l1_loss        ', nn.smooth_l1_loss(a, t))
+print('huber_loss            ', nn.huber_loss(a, t))
+```
+
+```
+smooth_l1_loss         0.028750000000000005
+huber_loss             0.028750000000000005
+```
+
+### bce_with_logits_loss
+
+```python
+nn.bce_with_logits_loss(a, target, reduction="mean") -> float
+```
+
+Binary cross-entropy computed from **logits** (not probabilities), using the
+log-sum-exp trick for numerical stability. `binary_cross_entropy_with_logits`
+is an alias — both names return the same value.
+
+```python
+import rmath.array as ra
+import rmath.nn as nn
+
+a = ra.Array([0.2, 0.7, 0.9, -0.3])
+t = ra.Array([0.0, 1.0, 1.0,  0.0])
+print('bce_with_logits_loss            ', nn.bce_with_logits_loss(a, t))
+print('binary_cross_entropy_with_logits', nn.binary_cross_entropy_with_logits(a, t))
+```
+
+```
+bce_with_logits_loss             0.5242085093669161
+binary_cross_entropy_with_logits 0.5242085093669161
+```
+
+### kl_div
+
+```python
+nn.kl_div(a, target, reduction="batchmean") -> float
+```
+
+Kullback–Leibler divergence. Note the default reduction is `"batchmean"`,
+not `"mean"`.
+
+```python
+import rmath.array as ra
+import rmath.nn as nn
+
+a = ra.Array([0.2, 0.7, 0.9, -0.3])
+t = ra.Array([0.0, 1.0, 1.0,  0.0])
+print('kl_div', nn.kl_div(a, t))
+```
+
+```
+kl_div -0.4
+```
+
+### nll_loss
+
+```python
+nn.nll_loss(a, labels, ignore_index=-100, weight=None, reduction="mean") -> float | Array
+```
+
+Negative log-likelihood.
+
+::: danger Input must be log-probabilities
+`nll_loss` expects **log-probabilities**, the output of `log_softmax` — not
+raw logits. Passing raw logits returns a mathematically meaningless number
+without any error. Use `cross_entropy_loss` if you have logits.
+:::
+
+`a` must be 2-D with shape `(N, C)`, and `labels` must be an **integer**
+vector (`VectorInt`) of length `N`. `Array` has no integer dtype, so
+`Array([...])` produces floats and will be rejected.
+
+```python
+import math
+import rmath.array as ra
+import rmath.vector as rv
+import rmath.nn as nn
+
+def log_softmax(row):
+    m = max(row)
+    shifted = [math.exp(x - m) for x in row]
+    s = math.log(sum(shifted))
+    return [x - m - s for x in row]
+
+logits = [[-2.0, -1.0, 0.5], [-0.3, -3.0, 1.2]]
+logp = ra.Array([log_softmax(r) for r in logits])
+labels = rv.VectorInt([2, 0])
+
+print('reduction=mean ', nn.nll_loss(logp, labels))
+print('reduction=sum  ', nn.nll_loss(logp, labels, reduction='sum'))
+print('reduction=none ', nn.nll_loss(logp, labels, reduction='none'))
+print('ignore_index=0 ', nn.nll_loss(logp, labels, ignore_index=0))
+```
+
+```
+reduction=mean  0.9899833167537221
+reduction=sum   1.9799666335074442
+reduction=none  Array([0.266368, 1.713599], dtype=float64)
+ignore_index=0  0.26636789980713366
+```
+
+With `ignore_index=0` the second row is dropped, so only row 0 contributes.
+Note `reduction="none"` returns **positive** per-element losses, consistent
+with the `mean`/`sum` results.
 
 ## Differentiable Losses (Tensor)
 
@@ -194,6 +359,11 @@ W = rm.nn.initializers.he_normal(128, 64)
 
 ```python
 import rmath as rm
+import rmath.array as ra
+
+# Pin the initial weights — without this the outcome varies per run and
+# training can stall (e.g. seed=1 fails to learn XOR).
+ra.manual_seed(42)
 
 # Data
 X = rm.Tensor([
@@ -244,7 +414,8 @@ h1 = X.matmul(W1).add(b1).relu()
 probs = h1.matmul(W2).add(b2).sigmoid()
 print("Probabilities:", probs.data.to_flat_list())
 print("Classes:", [1 if p > 0.5 else 0 for p in probs.data.to_flat_list()])
-# [0, 1, 1, 0]
+# Probabilities: [0.0036522374508186745, 0.9973201996167744, 0.9916261841095831, 0.0031954845878343317]
+# Classes: [0, 1, 1, 0]
 ```
 
 ---
