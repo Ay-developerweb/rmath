@@ -2,7 +2,7 @@ use crate::vector::Vector;
 use crate::array::core::array_bool::ArrayBool;
 use faer::Mat;
 use pyo3::prelude::*;
-use pyo3::types::{PySlice, PyTuple};
+use pyo3::types::{PyList, PySlice, PyTuple};
 use rand::prelude::*;
 use rand_distr::StandardNormal;
 use rayon::prelude::*;
@@ -2880,8 +2880,18 @@ impl Array {
             .collect()
     }
 
-    pub fn tolist(&self) -> Vec<Vec<f64>> {
-        self.to_list()
+    /// Convert to Python lists, matching NumPy's `ndarray.tolist()`.
+    ///
+    /// A 1-D array yields a **flat** list; 2-D and above yield nested lists.
+    /// `to_list()` is the always-2-D variant and is unchanged.
+    pub fn tolist(&self, py: Python<'_>) -> PyResult<PyObject> {
+        if self.ndim() <= 1 {
+            let flat = self.to_vec_f64();
+            Ok(PyList::new(py, flat)?.into_any().unbind())
+        } else {
+            let rows = self.to_list();
+            Ok(PyList::new(py, rows)?.into_any().unbind())
+        }
     }
 
     pub fn to_flat_list(&self) -> Vec<f64> {

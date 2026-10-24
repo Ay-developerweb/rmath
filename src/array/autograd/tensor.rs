@@ -814,7 +814,9 @@ impl Tensor {
         let n = diff.len() as f64;
         let loss_data = diff.map_elements(|e| {
             let ae = e.abs();
-            if ae <= delta { 0.5 * e * e } else { delta * (ae - 0.5 * delta) }
+            // PyTorch convention (matches the backward pass below):
+            // 0.5*e^2/delta inside the quadratic region, |e| - 0.5*delta outside.
+            if ae <= delta { 0.5 * e * e / delta } else { ae - 0.5 * delta }
         });
         let loss_total: f64 = loss_data.sum_all();
         drop(p); drop(t);
@@ -2201,7 +2203,8 @@ impl Tensor {
                 }
             }
             OpType::HuberLoss(delta, red) => {
-                // ∂loss/∂pred = (pred-target)*scale if |e|≤delta, else delta*sign*scale
+                // ∂loss/∂pred = (pred-target)/delta*scale if |e|≤delta, else sign*scale
+                // (PyTorch convention — must mirror the forward at huber_loss)
                 let pred = &node.inputs[0];
                 let target = &node.inputs[1];
                 if pred.requires_grad {
@@ -2212,7 +2215,7 @@ impl Tensor {
                     let diff = p.sub_array(&t).unwrap();
                     drop(p); drop(t);
                     let local_grad = diff.map_elements(|e| {
-                        if e.abs() <= delta { e * s } else { delta * e.signum() * s }
+                        if e.abs() <= delta { e / delta * s } else { e.signum() * s }
                     });
                     let ig = grad.mul_array_elementwise(&local_grad).unwrap();
                     pred.accumulate_grad(&ig);

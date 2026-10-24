@@ -549,7 +549,10 @@ impl Array {
         let n = self.len() as f64;
         let f = move |p: f64, ti: f64| {
             let e = (p - ti).abs();
-            if e <= delta { 0.5 * e * e } else { delta * (e - 0.5 * delta) }
+            // PyTorch convention: 0.5*e^2/delta inside the quadratic region,
+            // |e| - 0.5*delta outside.  (Keras scales the quadratic branch by
+            // delta instead of dividing, which differs by a factor of delta.)
+            if e <= delta { 0.5 * e * e / delta } else { e - 0.5 * delta }
         };
         let (sum, per_elem) = if red.is_none() {
             let v = self.with_slice_f64(|sd| {

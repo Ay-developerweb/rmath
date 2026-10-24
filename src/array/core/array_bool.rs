@@ -721,12 +721,18 @@ impl ArrayBool {
         self.count_ones()
     }
 
-    pub fn tolist(&self) -> PyObject {
-        Python::with_gil(|py| {
-            let bits = self.to_bool_vec();
-            let list = PyList::new(py, bits).unwrap();
-            list.into_any().unbind()
-        })
+    /// Convert to Python lists of bools, matching NumPy's `ndarray.tolist()`.
+    ///
+    /// A 1-D array yields a flat list; 2-D and above yield nested lists.
+    pub fn tolist(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let bits = self.to_bool_vec();
+        if self.ndim() <= 1 {
+            Ok(PyList::new(py, bits)?.into_any().unbind())
+        } else {
+            let cols = self.shape.get(1).copied().unwrap_or(1).max(1);
+            let rows: Vec<Vec<bool>> = bits.chunks(cols).map(<[bool]>::to_vec).collect();
+            Ok(PyList::new(py, rows)?.into_any().unbind())
+        }
     }
 
     pub fn to_numpy(&self, py: Python<'_>) -> PyResult<PyObject> {
