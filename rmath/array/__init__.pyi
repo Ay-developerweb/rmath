@@ -2025,13 +2025,18 @@ class Array:
         ...
 
     # --- Interop ---
-    def to_list(self) -> List[List[float]]:
-        """Convert to a nested Python list.
+    def to_list(self) -> List[Any]:
+        """Convert to Python lists, matching NumPy's `ndarray.tolist()`.
+
+        A 1-D array yields a **flat** list; 2-D and above yield nested lists.
+        `tolist()` is an alias of this method.
 
         Returns:
-            A list of lists (2D) or list of floats (1D).
+            A list of floats (1D) or a list of lists (2D and above).
 
         Example:
+            >>> Array([1, 2, 3]).to_list()
+            [1.0, 2.0, 3.0]
             >>> Array([[1, 2], [3, 4]]).to_list()
             [[1.0, 2.0], [3.0, 4.0]]
         """
@@ -2142,13 +2147,17 @@ class Array:
             [1.0, 2.0, 3.0, 4.0]
         """
         ...
-    def tolist(self) -> List[List[float]]:
+    def tolist(self) -> List[Any]:
         """Alias for ``to_list``.
 
+        A 1-D array yields a **flat** list; 2-D and above yield nested lists.
+
         Returns:
-            A list of lists.
+            A list of floats (1D) or a list of lists (2D and above).
 
         Example:
+            >>> Array([1, 2, 3]).tolist()
+            [1.0, 2.0, 3.0]
             >>> Array([[1, 2], [3, 4]]).tolist()
             [[1.0, 2.0], [3.0, 4.0]]
         """

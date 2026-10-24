@@ -504,7 +504,7 @@ y_pred = forward(X)
 pred_data = y_pred.data.to_list()
 correct = sum(
     1 for i in range(256)
-    if (pred_data[i][0] >= 0.5) == (y_arr[i].to_list()[0][0] >= 0.5)
+    if (pred_data[i][0] >= 0.5) == (y_arr[i].to_list()[0] >= 0.5)
 )
 
 print(f"Accuracy: {correct}/256 ({correct/256*100:.1f}%)")

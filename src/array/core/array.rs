@@ -2823,14 +2823,26 @@ impl Array {
 
     // ── Conversion ────────────────────────────────────────────────────────
 
-    /// Convert the 2D array to a nested Python list (Vec<Vec<f64>>).
-    pub fn to_list(&self) -> Vec<Vec<f64>> {
-        let (r, c) = (self.nrows(), self.ncols());
-        let d = self.to_vec_f64();
-        (0..r)
-            .into_par_iter()
-            .map(|i| d[i * c..(i + 1) * c].to_vec())
-            .collect()
+    /// Convert to Python lists, matching NumPy's `ndarray.tolist()`.
+    ///
+    /// A 1-D array yields a **flat** list; 2-D and above yield nested lists.
+    /// `tolist()` is a thin alias of this.
+    pub fn to_list(&self, py: Python<'_>) -> PyResult<PyObject> {
+        if self.ndim() <= 1 {
+            let flat = self.to_vec_f64();
+            Ok(PyList::new(py, flat)?.into_any().unbind())
+        } else if self.ndim() == 2 {
+            let (r, c) = (self.nrows(), self.ncols());
+            let d = self.to_vec_f64();
+            let rows: Vec<Vec<f64>> = (0..r)
+                .into_par_iter()
+                .map(|i| d[i * c..(i + 1) * c].to_vec())
+                .collect();
+            Ok(PyList::new(py, rows)?.into_any().unbind())
+        } else {
+            let d = self.to_vec_f64();
+            Ok(nest_f64(py, &d, &self.shape)?.into_any().unbind())
+        }
     }
 
     /// Check if a 2D array is symmetric (A = A^T).
@@ -2880,18 +2892,9 @@ impl Array {
             .collect()
     }
 
-    /// Convert to Python lists, matching NumPy's `ndarray.tolist()`.
-    ///
-    /// A 1-D array yields a **flat** list; 2-D and above yield nested lists.
-    /// `to_list()` is the always-2-D variant and is unchanged.
+    /// Alias of [`Array::to_list`], provided to match NumPy's naming.
     pub fn tolist(&self, py: Python<'_>) -> PyResult<PyObject> {
-        if self.ndim() <= 1 {
-            let flat = self.to_vec_f64();
-            Ok(PyList::new(py, flat)?.into_any().unbind())
-        } else {
-            let rows = self.to_list();
-            Ok(PyList::new(py, rows)?.into_any().unbind())
-        }
+        self.to_list(py)
     }
 
     pub fn to_flat_list(&self) -> Vec<f64> {
@@ -3127,4 +3130,24 @@ impl Array {
     pub fn __len__(&self) -> usize {
         self.nrows()
     }
+}
+
+/// Recursively nest a flat buffer into Python lists following `shape`.
+///
+/// Needed for ndim > 2: chunking by `nrows()`/`ncols()` only ever reads the
+/// first two dimensions and silently discards every element past them.
+fn nest_f64<'py>(
+    py: Python<'py>,
+    data: &[f64],
+    shape: &[usize],
+) -> PyResult<Bound<'py, PyList>> {
+    if shape.len() <= 1 {
+        return PyList::new(py, data);
+    }
+    let inner: usize = shape[1..].iter().product();
+    let mut out = Vec::with_capacity(shape[0]);
+    for chunk in data.chunks(inner) {
+        out.push(nest_f64(py, chunk, &shape[1..])?);
+    }
+    PyList::new(py, out)
 }
