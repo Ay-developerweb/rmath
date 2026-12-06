@@ -451,7 +451,13 @@ class TestGeometry:
         x, y, z = 0.1, 10.0, -1.0
         fma_result = rs.fma(x, y, z)
         separate   = x * y + z          # may accumulate rounding error
-        math_fma   = math.fma(x, y, z)
+        # math.fma only exists on Python 3.13+; otherwise compute the exactly
+        # rounded result with rational arithmetic.
+        if hasattr(math, "fma"):
+            math_fma = math.fma(x, y, z)
+        else:
+            from fractions import Fraction
+            math_fma = float(Fraction(x) * Fraction(y) + Fraction(z))
         assert fma_result == pytest.approx(math_fma, rel=1e-15)
         # Document the difference when it exists
         print(f"\nfma({x}, {y}, {z}): fma={fma_result} separate={separate}")
