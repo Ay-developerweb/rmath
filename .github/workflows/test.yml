@@ -1,0 +1,93 @@
+name: Test
+
+# Build-and-test only. This workflow never publishes anything and never runs on tags.
+#
+#   - Every push to a dev/** branch and every pull request runs the fast Linux job.
+#   - Add "[full-ci]" to a commit message (or run the workflow manually) to also
+#     run the Python 3.8 / Windows / macOS jobs.
+
+on:
+  push:
+    branches: ['dev/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install tooling
+        run: pip install maturin pytest numpy
+
+      - name: Build wheel (fast profile)
+        run: maturin build --profile fast --out dist
+
+      - name: Install wheel
+        run: pip install --no-index --find-links dist --force-reinstall rmath-py
+
+      - name: Confirm the installed wheel is what gets imported
+        run: python -c "import rmath, sys; print(rmath.__file__); print(sys.version)"
+
+      - name: Run tests
+        run: pytest py_test -q -ra
+
+  cross:
+    name: ${{ matrix.os }} (Python ${{ matrix.python }})
+    if: contains(github.event.head_commit.message, '[full-ci]') || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: '3.8' }
+          - { os: windows-latest, python: '3.12' }
+          - { os: macos-latest, python: '3.12' }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install tooling
+        run: pip install maturin pytest numpy
+
+      - name: Build wheel (fast profile)
+        run: maturin build --profile fast --out dist
+
+      - name: Install wheel
+        shell: bash
+        run: pip install --no-index --find-links dist --force-reinstall rmath-py
+
+      - name: Confirm the installed wheel is what gets imported
+        run: python -c "import rmath, sys; print(rmath.__file__); print(sys.version)"
+
+      - name: Run tests
+        run: pytest py_test -q -ra
