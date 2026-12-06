@@ -29,17 +29,17 @@ U, S, V = la.svd(A)
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `det` | `(matrix) -> float` | Determinant |
-| `slogdet` | `(matrix) -> (sign, logabsdet)` | Sign + log of |determinant| |
-| `inv` | `(matrix) -> Array` | Matrix inverse |
-| `pseudo_inv` | `(matrix) -> Array` | Moore-Penrose pseudo-inverse |
-| `rank` | `(matrix) -> int` | Numerical rank |
-| `transpose` | `(matrix) -> Array` | Transpose |
-| `solve` | `(A, b) -> Array` | Solve Ax = b |
-| `qr` | `(matrix) -> (Q, R)` | QR decomposition |
-| `svd` | `(matrix) -> (U, S, V)` | Singular value decomposition |
-| `eigh` | `(matrix) -> (values, vectors)` | Eigenvalue decomposition (symmetric) |
-| `cholesky` | `(matrix) -> Array` | Cholesky decomposition |
+| `det` | `(a) -> float` | Determinant |
+| `slogdet` | `(a) -> (sign, logabsdet)` | Sign + log of |determinant| |
+| `inv` | `(a) -> Array` | Matrix inverse |
+| `pseudo_inv` | `(a) -> Array` | Moore-Penrose pseudo-inverse |
+| `rank` | `(a) -> int` | Numerical rank |
+| `transpose` | `(a) -> Array` | Transpose |
+| `solve` | `(a, b) -> Array` | Solve Ax = b |
+| `qr` | `(a, mode='reduced') -> (Q, R)` | QR decomposition |
+| `svd` | `(a, full_matrices=False, compute_uv=True) -> (U, S, V)` | Singular value decomposition |
+| `eigh` | `(a) -> (values, vectors)` | Eigenvalue decomposition (symmetric) |
+| `cholesky` | `(a) -> Array` | Cholesky decomposition |
 
 ---
 

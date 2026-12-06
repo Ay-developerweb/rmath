@@ -79,11 +79,11 @@ print(x.sigmoid())
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `relu` | `(x) -> Array` | ReLU: max(0, x) |
-| `leaky_relu` | `(x, alpha=0.01) -> Array` | Leaky ReLU |
-| `sigmoid` | `(x) -> Array` | Sigmoid: 1 / (1 + e^(-x)) |
-| `gelu` | `(x) -> Array` | Gaussian Error Linear Unit |
-| `softmax` | `(x) -> Array` | Softmax (sums to 1.0) |
+| `relu` | `(a) -> Array` | ReLU: max(0, x) |
+| `leaky_relu` | `(a, alpha=0.01) -> Array` | Leaky ReLU |
+| `sigmoid` | `(a) -> Array` | Sigmoid: 1 / (1 + e^(-x)) |
+| `gelu` | `(a) -> Array` | Gaussian Error Linear Unit |
+| `softmax` | `(a) -> Array` | Softmax (sums to 1.0) |
 
 ## Loss Functions (Array)
 
@@ -104,8 +104,8 @@ print(rm.nn.cross_entropy_loss(logits, [1, 1, 0]))
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `mse_loss` | `(pred, target) -> float` | Mean Squared Error |
-| `cross_entropy_loss` | `(pred, labels) -> float` | Cross-Entropy |
+| `mse_loss` | `(a, target, reduction='mean') -> float` | Mean Squared Error |
+| `cross_entropy_loss` | `(a, target, reduction='mean', ignore_index=..., weight=None) -> float` | Cross-Entropy |
 | `l1_loss` | `(a, target, reduction="mean")` | Mean Absolute Error |
 | `smooth_l1_loss` | `(a, target, beta=1.0, reduction="mean")` | Smooth L1 / Huber |
 | `huber_loss` | `(a, target, delta=1.0, reduction="mean")` | Alias of `smooth_l1_loss` |
@@ -335,9 +335,9 @@ dropped = rm.nn.dropout(x, 0.5)
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `batch_norm` | `(x, mu, sigma, gamma, beta) -> Array` | Batch normalization |
-| `layer_norm` | `(x, eps) -> Array` | Layer normalization |
-| `dropout` | `(x, p) -> Array` | Dropout regularization |
+| `batch_norm` | `(a, mu, sigma, gamma, beta) -> Array` | Batch normalization |
+| `layer_norm` | `(a, eps=1e-05) -> Array` | Layer normalization |
+| `dropout` | `(a, p) -> Array` | Dropout regularization |
 
 ## Weight Initializers
 

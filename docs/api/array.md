@@ -48,11 +48,11 @@ page.
 | `ones` | `(rows, cols) -> Array` | Ones array |
 | `arange` | `(start, stop, step) -> Array` | Range with step |
 | `range` | `(start, stop, step) -> Array` | Range with step |
-| `rand` | `(*dims) -> Array` | Uniform [0, 1) |
-| `randn` | `(*dims) -> Array` | Standard normal |
-| `rand_uniform` | `(*dims) -> Array` | Uniform [0, 1) |
-| `normal` | `(loc, scale, *dims) -> Array` | Normal distribution |
-| `uniform` | `(low, high, *dims) -> Array` | Uniform [low, high) |
+| `rand` | `(*shape, seed=None) -> Array` | Uniform [0, 1) |
+| `randn` | `(*shape, seed=None) -> Array` | Standard normal |
+| `rand_uniform` | `(*shape, seed=None) -> Array` | Uniform [0, 1) |
+| `normal` | `(loc, scale, *shape, seed=None) -> Array` | Normal distribution |
+| `uniform` | `(low, high, *shape, seed=None) -> Array` | Uniform [low, high) |
 | `rand_seeded` | `(shape, seed) -> Array` | Reproducible uniform |
 | `randn_seeded` | `(shape, seed) -> Array` | Reproducible normal |
 

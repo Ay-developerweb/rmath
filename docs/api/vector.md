@@ -102,14 +102,14 @@ See [RNG / Generators](/api/rng).
 
 | Function | Signature | Returns |
 |----------|-----------|---------|
-| `zeros` | `(n) -> Vector` | Zeros |
-| `ones` | `(n) -> Vector` | Ones |
+| `zeros` | `(n, dtype=None) -> Vector` | Zeros |
+| `ones` | `(n, dtype=None) -> Vector` | Ones |
 | `full` | `(n, val) -> Vector` | Fill value |
 | `arange` | `(start, stop, step) -> VectorInt` | Range (int) |
 | `range` | `(start, stop, step) -> VectorInt` | Range (int) |
-| `linspace` | `(start, stop, n) -> Vector` | Evenly spaced |
-| `rand` | `(n) -> Vector` | Uniform [0, 1) |
-| `randn` | `(n) -> Vector` | Standard normal |
+| `linspace` | `(start, stop, num) -> Vector` | Evenly spaced |
+| `rand` | `(n, seed=None) -> Vector` | Uniform [0, 1) |
+| `randn` | `(n, seed=None) -> Vector` | Standard normal |
 | `rand_seeded` | `(n, seed) -> Vector` | Seeded uniform |
 | `randn_seeded` | `(n, seed) -> Vector` | Seeded normal |
 | `from_numpy` | `(arr) -> Vector` | From numpy array |
@@ -173,12 +173,12 @@ Scalar and element-wise vector operations.
 | `sub_scalar` | `(v, s) -> Vector` | v - s |
 | `mul_scalar` | `(v, s) -> Vector` | v * s |
 | `div_scalar` | `(v, s) -> Vector` | v / s |
-| `add_vec` | `(a, b) -> Vector` | a + b |
-| `sub_vec` | `(a, b) -> Vector` | a - b |
-| `mul_vec` | `(a, b) -> Vector` | a * b |
-| `div_vec` | `(a, b) -> Vector` | a / b |
-| `dot` | `(a, b) -> float` | Dot product |
-| `pow_scalar` | `(v, s) -> Vector` | v ** s |
+| `add_vec` | `(v1, v2) -> Vector` | a + b |
+| `sub_vec` | `(v1, v2) -> Vector` | a - b |
+| `mul_vec` | `(v1, v2) -> Vector` | a * b |
+| `div_vec` | `(v1, v2) -> Vector` | a / b |
+| `dot` | `(v1, v2) -> float` | Dot product |
+| `pow_scalar` | `(v, e) -> Vector` | v ** s |
 | `clamp` | `(v, lo, hi) -> Vector` | Clamp to [lo, hi] |
 
 ```python
@@ -211,7 +211,7 @@ rv.clamp(v, 1.5, 2.5)   # [1.5, 2.0, 2.5]
 | `norm_inf` | `(v) -> float` | L-infinity norm |
 | `norm_l1` | `(v) -> float` | L1 norm |
 | `norm_lp` | `(v, p) -> float` | Lp norm |
-| `percentile` | `(v, p) -> float` | Percentile |
+| `percentile` | `(v, q) -> float` | Percentile |
 
 ```python
 import rmath.vector as rv
@@ -236,9 +236,9 @@ rv.percentile(v, 50) # 3.0
 |----------|-----------|-------------|
 | `sort` | `(v) -> Vector` | Ascending sort |
 | `argsort` | `(v) -> list[int]` | Indices of sorted order |
-| `topk` | `(v, k) -> tuple` | (values, indices) of top k |
-| `unique` | `(v) -> Vector` | Unique sorted values |
-| `percentile` | `(v, p) -> float` | p-th percentile |
+| `topk` | `(v, k, largest=True) -> tuple` | (values, indices) of top k |
+| `unique` | `(v, sorted=True) -> Vector` | Unique sorted values |
+| `percentile` | `(v, q) -> float` | p-th percentile |
 | `median` | `(v) -> float` | Median (50th percentile) |
 
 ```python
