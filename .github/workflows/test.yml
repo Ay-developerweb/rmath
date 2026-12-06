@@ -47,11 +47,15 @@ jobs:
       - name: Install wheel
         run: pip install --no-index --find-links dist --force-reinstall rmath-py
 
+      # Run from outside the repo root: the source ./rmath package has no compiled
+      # _rmath module and would shadow the installed wheel.
       - name: Confirm the installed wheel is what gets imported
+        working-directory: ${{ runner.temp }}
         run: python -c "import rmath, sys; print(rmath.__file__); print(sys.version)"
 
       - name: Run tests
-        run: pytest py_test -q -ra
+        working-directory: ${{ runner.temp }}
+        run: pytest "${{ github.workspace }}/py_test" -q -ra -p no:cacheprovider
 
   cross:
     name: ${{ matrix.os }} (Python ${{ matrix.python }})
@@ -86,8 +90,12 @@ jobs:
         shell: bash
         run: pip install --no-index --find-links dist --force-reinstall rmath-py
 
+      # Run from outside the repo root: the source ./rmath package has no compiled
+      # _rmath module and would shadow the installed wheel.
       - name: Confirm the installed wheel is what gets imported
+        working-directory: ${{ runner.temp }}
         run: python -c "import rmath, sys; print(rmath.__file__); print(sys.version)"
 
       - name: Run tests
-        run: pytest py_test -q -ra
+        working-directory: ${{ runner.temp }}
+        run: pytest "${{ github.workspace }}/py_test" -q -ra -p no:cacheprovider
