@@ -491,8 +491,14 @@ class TestGeometry:
         assert neg < 0.0
 
     def test_nextafter_matches_math(self):
-        assert rs.nextafter(1.0, 2.0) == math.nextafter(1.0, 2.0)
-        assert rs.nextafter(1.0, 0.0) == math.nextafter(1.0, 0.0)
+        # math.nextafter needs Python 3.9+; numpy gives the same IEEE result.
+        if hasattr(math, "nextafter"):
+            ref = math.nextafter
+        else:
+            import numpy as np
+            ref = lambda x, y: float(np.nextafter(x, y))
+        assert rs.nextafter(1.0, 2.0) == ref(1.0, 2.0)
+        assert rs.nextafter(1.0, 0.0) == ref(1.0, 0.0)
 
     # degrees / radians
     def test_degrees_basic(self):
@@ -653,7 +659,9 @@ class TestIntegerBitwise:
 
     def test_lcm_matches_math(self):
         for a, b in [(12, 15), (7, 13), (4, 6)]:
-            assert rs.lcm(a, b) == math.lcm(a, b)
+            # math.lcm needs Python 3.9+
+            expected = math.lcm(a, b) if hasattr(math, "lcm") else abs(a * b) // math.gcd(a, b)
+            assert rs.lcm(a, b) == expected
 
     # is_power_of_two
     def test_is_power_of_two_true(self):

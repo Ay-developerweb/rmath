@@ -272,6 +272,22 @@ unsafe fn filter_tz_local<T: Copy>(w: &[u64], x: &[T], out: *mut T) -> usize {
     k
 }
 
+// Never-called stand-ins for the AVX2 kernels so the (dead) AVX2 branches still
+// type-check on non-x86_64 targets (Apple Silicon, aarch64 Linux, armv7, ...).
+// `avx2` is a compile-time `false` there, so these are unreachable.
+#[cfg(not(target_arch = "x86_64"))]
+unsafe fn filter_f64_avx2_local(_w: &[u64], _x: &[f64], _out: *mut f64, _cap: usize) -> usize { unreachable!() }
+#[cfg(not(target_arch = "x86_64"))]
+unsafe fn filter32_avx2_exact(_w: &[u64], _x: &[u32], _out: *mut u32, _cap: usize) -> usize { unreachable!() }
+#[cfg(not(target_arch = "x86_64"))]
+unsafe fn select_f64_avx2_local(_w: &[u64], _a: &[f64], _b: &[f64], _out: *mut f64) { unreachable!() }
+#[cfg(not(target_arch = "x86_64"))]
+unsafe fn select_f32_avx2_local(_w: &[u64], _a: &[f32], _b: &[f32], _out: *mut f32) { unreachable!() }
+#[cfg(not(target_arch = "x86_64"))]
+unsafe fn select_f64_avx2_scalar_local(_w: &[u64], _a: &[f64], _other: f64, _out: *mut f64) { unreachable!() }
+#[cfg(not(target_arch = "x86_64"))]
+unsafe fn select_f32_avx2_scalar_local(_w: &[u64], _a: &[f32], _other: f32, _out: *mut f32) { unreachable!() }
+
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,popcnt")]
 unsafe fn filter_f64_avx2_local(
