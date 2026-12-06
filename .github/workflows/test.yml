@@ -2,7 +2,8 @@ name: Test
 
 # Build-and-test only. This workflow never publishes anything and never runs on tags.
 #
-#   - Every push to a dev/** branch and every pull request runs the fast Linux job.
+#   - Every push to a dev/** branch and every pull request runs the fast Linux job
+#     and a docs build (so a broken docs page is caught before it reaches main).
 #   - Add "[full-ci]" to a commit message (or run the workflow manually) to also
 #     run the Python 3.8 / Windows / macOS jobs.
 
@@ -44,6 +45,13 @@ jobs:
       - name: Build wheel (fast profile)
         run: maturin build --profile fast --out dist
 
+      - name: Keep the wheel for API/docs checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: rmath-wheel-linux
+          path: dist/*.whl
+          retention-days: 3
+
       - name: Install wheel
         run: pip install --no-index --find-links dist --force-reinstall rmath-py
 
@@ -56,6 +64,27 @@ jobs:
       - name: Run tests
         working-directory: ${{ runner.temp }}
         run: pytest "${{ github.workspace }}/py_test" -q -ra -p no:cacheprovider
+
+  docs:
+    name: Docs build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+
+      - name: Install dependencies
+        working-directory: docs
+        run: npm ci
+
+      - name: Build docs (same command as the Pages deploy)
+        working-directory: docs
+        run: npm run build
 
   cross:
     name: ${{ matrix.os }} (Python ${{ matrix.python }})

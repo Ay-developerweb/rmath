@@ -4,8 +4,14 @@ export default defineConfig({
   title: 'RMath',
   description: 'Drop-in numerical accelerator for Python, powered by Rust.',
 
+  // Served from https://ay-developerweb.github.io/rmath/ (a project page), so every
+  // asset and link must be prefixed with /rmath/.  Without this the site loads
+  // unstyled because /assets/... resolves to the account root and 404s.
+  base: '/rmath/',
+
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
+    // head hrefs are not rewritten by `base`, so the prefix is spelled out here.
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/rmath/logo.svg' }],
   ],
 
   themeConfig: {
