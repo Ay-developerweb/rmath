@@ -47,7 +47,7 @@ U, S, V = la.svd(A)
 
 ### det
 
-```python
+```text
 la.det(matrix) -> float
 ```
 
@@ -72,7 +72,7 @@ la.det(A)
 
 ### slogdet
 
-```python
+```text
 la.slogdet(matrix) -> tuple
 ```
 
@@ -124,7 +124,7 @@ print(la.slogdet(B))
 
 ### inv
 
-```python
+```text
 la.inv(matrix) -> Array
 ```
 
@@ -154,7 +154,7 @@ Array([
 
 ### pseudo_inv
 
-```python
+```text
 la.pseudo_inv(matrix) -> Array
 ```
 
@@ -184,7 +184,7 @@ Array([
 
 ### rank
 
-```python
+```text
 la.rank(matrix) -> int
 ```
 
@@ -209,7 +209,7 @@ la.rank(A)
 
 ### transpose
 
-```python
+```text
 la.transpose(matrix) -> Array
 ```
 
@@ -243,7 +243,7 @@ Array([
 
 ### solve
 
-```python
+```text
 la.solve(A, b) -> Array
 ```
 
@@ -279,7 +279,7 @@ Array([
 
 ### qr
 
-```python
+```text
 la.qr(matrix) -> (Q, R)
 ```
 
@@ -316,7 +316,7 @@ R: Array([
 
 ### svd
 
-```python
+```text
 la.svd(matrix) -> (U, S, V)
 ```
 
@@ -345,7 +345,7 @@ U, S, V = la.svd(A)
 
 ### eigh
 
-```python
+```text
 la.eigh(matrix) -> (values, vectors)
 ```
 
@@ -372,7 +372,7 @@ vals, vecs = la.eigh(A)
 
 ### cholesky
 
-```python
+```text
 la.cholesky(matrix) -> Array
 ```
 

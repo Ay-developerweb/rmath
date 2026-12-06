@@ -43,14 +43,14 @@ rm.Vector.from_numpy(np.array([1.0, 2.0, 3.0]))
 
 | Attribute | Description |
 |-----------|-------------|
-| `shape` | `[n]` |
+| `shape` | `(n,)` |
 | `size` | Number of elements |
 | `ndim` | Always 1 |
 | `dtype` | `"float64"` (Vector) or `"float32"` (Vector32) |
 
 ```python
 v = rm.Vector([1.0, 2.0, 3.0])
-v.shape    # [3]
+v.shape    # (3,)
 v.size     # 3
 v.ndim     # 1
 v.dtype    # "float64"
@@ -222,6 +222,7 @@ v.append(6.0).to_list()   # [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
 | `filter_by_masks` | `(masks) -> Vector` | Keep where all masks True |
 | `filter_gt` | `(val) -> Vector` | Keep elements > val |
 | `filter_lt` | `(val) -> Vector` | Keep elements < val |
+| `filter_where` | `(conditions, mode="all") -> Vector` | Fused filter from `(vector, op, value)` tuples |
 | `multi_filter_where` | `(vecs, conditions) -> list[Vector]` | Filter multiple vectors by conditions |
 | `where_` | `(mask, other) -> Vector` | Element-wise: self where True, other where False |
 
@@ -230,6 +231,12 @@ v = rm.Vector([1.0, 2.0, 3.0, 4.0, 5.0])
 v.filter_by_mask([True, False, True, False, True]).to_list()  # [1.0, 3.0, 5.0]
 v.filter_gt(3.0).to_list()   # [4.0, 5.0]
 v.filter_lt(3.0).to_list()   # [1.0, 2.0]
+
+# filter_where: fused conditions, no intermediate masks
+# operators: "lt", "gt", "le", "ge", "eq", "ne"
+v.filter_where([(v, "gt", 2.0)]).to_list()                  # [3.0, 4.0, 5.0]
+v.filter_where([(v, "gt", 2.0), (v, "lt", 5.0)]).to_list()  # [3.0, 4.0]
+v.filter_where([(v, "lt", 2.0), (v, "gt", 4.0)], "any").to_list()  # [1.0, 5.0]
 
 # multi_filter_where: filter multiple vectors together
 # takes (list_of_vectors, list_of_conditions)
@@ -292,6 +299,7 @@ v.zip_map(v, lambda a, b: a + b).to_list()   # [2.0, 4.0, 6.0]
 | `pow` | `Vector` | Power (element-wise) |
 | `hypot_scalar` | `Vector` | Hypotenuse sqrt(x^2 + s^2) |
 | `atan2_scalar` | `Vector` | atan2(x, s) |
+| `searchsorted` | `list[int]` | Insertion indices in a sorted vector (left side) |
 
 ```python
 v = rm.Vector([1.0, 2.0, 3.0, 4.0, 5.0])
@@ -304,6 +312,9 @@ v.pow(2).to_list()                 # [1.0, 4.0, 9.0, 16.0, 25.0]
 v.hypot_scalar(1.0).to_list()      # [1.414, 2.236, 3.162, ...]
 v.atan2_scalar(1.0).to_list()      # [0.785, 1.107, 1.249, ...]
 v.lerp_scalar(10.0, 0.5).to_list() # [5.5, 6.0, 6.5, 7.0, 7.5]
+
+# searchsorted: insertion indices in a sorted vector (left side)
+rm.Vector([1.0, 3.0, 5.0]).searchsorted([2.0, 4.0, 5.0])  # [1, 2, 2]
 ```
 
 ## Conversion
@@ -434,4 +445,27 @@ v32.dtype         # "float32"
 v32.to_f64()      # Vector (f64)
 v32.vmax()        # 3.0
 v32.vsum()        # 6.0
+```
+
+## ComplexVector
+
+`ComplexVector` stores `(real, imaginary)` f64 pairs and is what
+`rmath.signal.fft` returns. Import it from `rmath.vector`.
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `to_mags()` | `() -> Vector` | Magnitudes |
+| `to_phases()` | `() -> Vector` | Phases (radians) |
+| `mask_inplace(mask)` | `(mask: list[bool]) -> None` | Zero out elements where mask is False |
+
+```python
+import rmath.vector as rv
+
+cv = rv.ComplexVector([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
+
+print(cv.to_mags().to_list())    # [4.123, 5.385, 6.708]
+print(cv.to_phases().to_list())  # [1.326, 1.190, 1.107]
+
+cv.mask_inplace([True, False, True])
+print(cv.to_mags().to_list())    # [4.123, 0.0, 6.708]
 ```

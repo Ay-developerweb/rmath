@@ -138,16 +138,16 @@ print(a.grad)  # ones(8, 3)
 import rmath as rm
 
 a = rm.Tensor(rm.Array.rand(4, 3))
-print(a.shape)          # [4, 3]
+print(a.shape)          # (4, 3)
 
 b = a.reshape([3, 4])
-print(b.shape)          # [3, 4]
+print(b.shape)          # (3, 4)
 
 c = a.t()
-print(c.shape)          # [3, 4]
+print(c.shape)          # (3, 4)
 
 d = a.transpose()
-print(d.shape)          # [3, 4]
+print(d.shape)          # (3, 4)
 ```
 
 ## Differentiable Loss Methods
@@ -217,6 +217,30 @@ y.backward()
 print(x.grad)  # [0, 0, 0, 1, 1]
 ```
 
+### Additional element-wise ops
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `clamp_min(min)` | `(min) -> Tensor` | Lower-bound clamp |
+| `clamp_max(max)` | `(max) -> Tensor` | Upper-bound clamp |
+| `rsqrt()` | `() -> Tensor` | Reciprocal square root (`1 / sqrt(x)`) |
+| `logical_and(other)` | `(other) -> Tensor` | Elementwise AND (nonzero is true) |
+| `logical_or(other)` | `(other) -> Tensor` | Elementwise OR |
+| `logical_not()` | `() -> Tensor` | Elementwise NOT |
+| `detach()` | `() -> Tensor` | Detach from the autograd graph |
+
+```python
+x = rm.Tensor(rm.Array([-1.0, 0.0, 4.0]), requires_grad=True)
+
+print(x.clamp_min(0.0).to_list())   # [0.0, 0.0, 4.0]
+print(x.clamp_max(1.0).to_list())   # [-1.0, 0.0, 1.0]
+print(rm.Tensor(rm.Array([4.0])).rsqrt().to_list())  # [0.5]
+print(x.logical_not().to_list())    # [0.0, 1.0, 0.0]
+
+y = x * 2
+print(y.detach().requires_grad)     # False
+```
+
 ## Manual Backprop Example
 
 ```python
@@ -233,8 +257,8 @@ loss = probs.mse_loss(rm.Tensor(rm.Array.randn(32, 3)))
 
 loss.backward()
 
-print(W.grad.shape)  # [4, 3]
-print(b.grad.shape)  # [1, 3]
+print(W.grad.shape)  # (4, 3)
+print(b.grad.shape)  # (1, 3)
 ```
 
 ## Optimization Loop

@@ -21,7 +21,7 @@ A = Array.rand(100, 100)
 B = Array.randn(100, 100)
 C = A @ B
 
-print(C.shape)    # [100, 100]
+print(C.shape)    # (100, 100)
 print(C.mean())   # scalar
 print(C.to_numpy())
 ```
@@ -66,7 +66,7 @@ A = rm.Array.from_list([[1.0, 2.0], [3.0, 4.0]])
 
 ```python
 A = rm.Array.rand(100, 50)
-print(A.shape)    # [100, 50]
+print(A.shape)    # (100, 50)
 print(A.ndim)     # 2
 print(A.size)     # 5000
 ```
@@ -155,6 +155,37 @@ A.var_axis0()   # same as A.variance(axis=0)
 A.var_axis1()   # same as A.variance(axis=1)
 ```
 
+### NaN-aware reductions
+
+These ignore `NaN` values and return a scalar (population statistics use
+`ddof=0`).
+
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `nanmean()` | `float` | Mean, ignoring NaN |
+| `nansum()` | `float` | Sum, ignoring NaN |
+| `nanprod()` | `float` | Product, ignoring NaN |
+| `nanmin()` / `nanmax()` | `float` | Min / max, ignoring NaN |
+| `nanstd()` / `nanvar()` | `float` | Std dev / variance, ignoring NaN |
+| `nanargmin()` / `nanargmax()` | `int` | Flat index of min / max, ignoring NaN |
+
+```python
+a = rm.Array([1.0, float("nan"), 3.0])
+
+print(a.nanmean())    # 2.0
+print(a.nansum())     # 4.0
+print(a.nanmax())     # 3.0
+print(a.nanargmax())  # 2
+```
+
+### Other statistics
+
+| Method | Returns | Description |
+|--------|---------|-------------|
+| `ptp()` | `float` | Peak-to-peak (`max - min`) |
+| `nunique()` | `int` | Number of distinct values |
+| `value_counts()` | `(values, counts)` | Unique values and counts, sorted by value |
+
 ## Shape
 
 | Method | Signature | Description |
@@ -166,15 +197,46 @@ A.var_axis1()   # same as A.variance(axis=1)
 | `squeeze` | `() -> Array` | Remove size-1 dims |
 | `expand_dims` | `(axis) -> Array` | Add size-1 dim |
 | `pad` | `(pad_width, value) -> Array` | Pad array |
+| `broadcast_to` | `(shape) -> Array` | Materialize to a broadcast shape |
 | `copy` | `() -> Array` | Deep copy |
 
 ```python
 A = rm.Array.rand(4, 3)
 B = A.reshape([3, 4])
-C = A.flatten()       # shape [12]
-D = A.t()             # shape [3, 4]
+C = A.flatten()       # shape (12,)
+D = A.t()             # shape (3, 4)
 E = A.transpose()     # same as t()
+F = rm.Array([1.0, 2.0, 3.0]).broadcast_to((2, 3))  # shape (2, 3)
 ```
+
+## Sorting and Searching
+
+| Method | Signature | Description |
+|--------|-----------|-------------|
+| `searchsorted` | `(values: Array) -> list[int]` | Insertion indices for `values` in a sorted array (left side) |
+| `argsort` | `() -> list[int]` | Indices that sort the flat array ascending |
+| `argsort_desc` | `() -> list[int]` | Indices that sort the flat array descending |
+| `sort` | `() -> Array` | Return an ascending sorted copy |
+| `sort_desc` | `() -> Array` | Return a descending sorted copy |
+| `sort_inplace` | `() -> Array` | Return a sorted 1-D copy; the receiver is left unchanged |
+| `value_counts` | `() -> (values, counts)` | Count occurrences of each unique value |
+
+```python
+a = rm.Array([3.0, 1.0, 2.0])
+
+print(a.argsort_desc())                   # [0, 2, 1]
+print(a.sort_inplace().to_list())         # [1.0, 2.0, 3.0]
+
+sorted_a = rm.Array([1.0, 2.0, 3.0])
+print(sorted_a.searchsorted(rm.Array([2.5])))  # [2]
+
+print(rm.Array([1.0, 1.0, 2.0]).value_counts())  # ([1.0, 2.0], [2, 1])
+```
+
+::: tip
+`sort_inplace` currently returns a sorted copy instead of mutating the
+receiver. Use `sort()` when you only need the result.
+:::
 
 ## Activation Functions
 
@@ -240,7 +302,10 @@ print(A.gelu().to_list())      # [-0.045, -0.16, 0, 0.84, 1.95]
 pred = rm.Array([0.9, 0.1, 0.8])
 target = rm.Array([1.0, 0.0, 1.0])
 print(pred.mse_loss(target))          # 0.02
-print(pred.cross_entropy_loss([0, 1, 0]))  # -0.833
+
+# cross_entropy_loss takes (N, C) logits and N class labels
+logits = rm.Array([[0.9, 0.1], [0.1, 0.8], [0.2, 0.7]])
+print(logits.cross_entropy_loss([1, 1, 0]))  # 0.849
 ```
 
 ## Linear Algebra
@@ -401,14 +466,24 @@ loaded = rm.Array.load("model.rmath")
 
 # raw binary (for mmap)
 a.save_bin("model.bin")
+loaded = rm.Array.load_bin("model.bin", 3, 3)
 
-# CSV
+# CSV (no header)
 a.save_csv("model.csv")
 loaded = rm.Array.load_csv("model.csv")
+
+# CSV with a header row (returns column names too)
+# loaded, columns = rm.Array.load_csv_with_header("data.csv")
 
 # safetensors
 a.save_safetensors("weight", "model.safetensors")
 loaded = rm.Array.load_safetensors("weight", "model.safetensors")
+
+# NumPy .npy / .npz
+a.save_npy("model.npy")
+loaded = rm.Array.load_npy("model.npy")
+a.save_npz("model.npz", {"weight": a})
+loaded = rm.Array.load_npz("model.npz")["weight"]
 ```
 
 | Method | Signature | Description |
@@ -416,9 +491,15 @@ loaded = rm.Array.load_safetensors("weight", "model.safetensors")
 | `save` | `(path)` | Save to .rmath format |
 | `save_bin` | `(path)` | Save raw f64 binary |
 | `save_csv` | `(path)` | Save CSV |
+| `save_npy` | `(path)` | Save NumPy `.npy` |
+| `save_npz` | `(path, arrays)` | Save NumPy `.npz` archive |
 | `save_safetensors` | `(key, path)` | Save safetensors (needs key) |
 | `load` | `(path) -> Array` | Load .rmath (static) |
+| `load_bin` | `(path, rows, cols, dtype="float64") -> Array` | Load raw binary (static) |
 | `load_csv` | `(path) -> Array` | Load CSV (static) |
+| `load_csv_with_header` | `(path) -> (Array, list[str])` | Load CSV with header (static) |
+| `load_npy` | `(path) -> Array` | Load NumPy `.npy` (static) |
+| `load_npz` | `(path) -> dict` | Load NumPy `.npz` (static) |
 | `load_safetensors` | `(key, path) -> Array` | Load safetensors (static) |
 
 ## Misc
@@ -448,8 +529,8 @@ a.take(idx)           # rows 0 and 2
 # set single element
 a.set_element_flat(0, 99.0)   # set flat index 0 to 99.0
 
-# conditional set
-mask = [True, False, True, False, True, False, True, False, True]
+# conditional set (the mask must be an ArrayBool, not a list)
+mask = rm.array.ArrayBool([True, False, True, False, True, False, True, False, True])
 a.where_scalar(mask, -1.0)    # where True -> keep, where False -> -1.0
 
 # linear interpolation

@@ -11,7 +11,7 @@ A = ra.rand(100, 100)
 B = ra.randn(100, 100)
 C = A @ B              # 2.1x faster matmul
 
-print(C.shape)         # [100, 100]
+print(C.shape)         # (100, 100)
 print(C.mean())        # parallel reduction
 print(C.to_numpy())    # convert to NumPy
 ```
@@ -205,12 +205,16 @@ print(arr.to_list())      # [[5.0, 5.0, ...], ...]
 | `sum()` | Lazy sum |
 | `peek()` | Inspect pipeline |
 | `load()` | Execute and load |
+| `open(path)` | Open a CSV file lazily (static) |
+| `open_bin(path, rows, cols)` | Open a raw binary file lazily (static) |
 
 ## MmapArray
 
 Memory-mapped array for large datasets — data lives on disk, loaded in chunks.
 
 `save_bin` writes raw f64 values row-major (no header). `MmapArray.mmap` reads it back — you must provide `rows` and `cols` since there's no metadata in the file.
+
+`MmapArray.open` handles `.rmath` and `.npy` files directly: shape and dtype come from the file header, so no dimensions are needed.
 
 ```python
 import rmath.array as ra
@@ -219,8 +223,12 @@ import rmath.array as ra
 a = ra.Array.rand(1000, 512)
 a.save_bin("data.bin")                # 1000*512*8 = 4MB raw f64
 
-# open as memory-mapped (must know the shape)
+# open as memory-mapped (must know the shape for raw .bin)
 mm = ra.MmapArray.mmap("data.bin", 1000, 512)
+
+# .rmath / .npy files carry their shape and dtype in the header
+a.save("data.rmath")
+mm2 = ra.MmapArray.open("data.rmath")
 
 row = mm.get_row(0)                   # → list [float, ...]
 val = mm.get_element(0, 1)            # → float
@@ -229,12 +237,13 @@ all_data = mm.load_all()              # → Array (1000, 512)
 
 # iterate in chunks (each chunk is an Array)
 for chunk in mm.chunks(256):
-    print(chunk.shape)                # [256, 512]
+    print(chunk.shape)                # (256, 512)
 ```
 
 | Method | Signature | Returns | Description |
 |--------|-----------|---------|-------------|
 | `mmap` | `(path, rows, cols)` | `MmapArray` | Open raw f64 binary |
+| `open` | `(path)` | `MmapArray` | Open `.rmath` / `.npy` (header provides shape) |
 | `get_row` | `(i)` | `list` | Load single row |
 | `get_element` | `(r, c)` | `float` | Load single element |
 | `load_rows` | `(start, end)` | `Array` | Load row range |
@@ -246,10 +255,11 @@ for chunk in mm.chunks(256):
 | Format | Method | Header | Notes |
 |--------|--------|--------|-------|
 | `.rmath` | `save(path)` / `Array.load(path)` | Minimal header | Fastest, native format |
-| `.bin` | `save_bin(path)` | None | Raw f64 row-major — must know shape for mmap |
-| `.csv` | `save_csv(path)` / `Array.load_csv(path)` | Text | Human-readable |
+| `.bin` | `save_bin(path)` / `Array.load_bin(path, rows, cols)` | None | Raw f64 row-major — shape must be supplied |
+| `.csv` | `save_csv(path)` / `Array.load_csv(path)` / `Array.load_csv_with_header(path)` | Text | Human-readable; the header variant returns `(Array, column_names)` |
 | `.safetensors` | `save_safetensors(key, path)` / `Array.load_safetensors(key, path)` | yes | HuggingFace format, needs key name |
-| `.npy` | — | — | **Not supported** — use `from_numpy()` / `to_numpy()` for interop |
+| `.npy` | `save_npy(path)` / `Array.load_npy(path)` | NumPy header | NumPy array; f32/f64 dtype round-trips |
+| `.npz` | `save_npz(path, {"name": arr})` / `Array.load_npz(path)` | NumPy header | Multi-array archive; loads as `dict[str, Array]` |
 
 ```python
 import rmath.array as ra
@@ -264,12 +274,20 @@ loaded = ra.Array.load("model.rmath")
 # raw binary (for mmap)
 a.save_bin("model.bin")
 mm = ra.MmapArray.mmap("model.bin", 3, 3)
+loaded = ra.Array.load_bin("model.bin", 3, 3)
 
 # safetensors
 a.save_safetensors("weight", "model.safetensors")
 loaded = ra.Array.load_safetensors("weight", "model.safetensors")
 
-# NumPy interop (in-memory, not file-based)
+# NumPy .npy / .npz
+a.save_npy("model.npy")
+loaded = ra.Array.load_npy("model.npy")
+a.save_npz("model.npz", {"weight": a})
+loaded = ra.Array.load_npz("model.npz")["weight"]
+mm = ra.MmapArray.open("model.npy")
+
+# NumPy interop (in-memory)
 np_arr = np.array([[1.0, 2.0], [3.0, 4.0]])
 rm_arr = ra.Array.from_numpy(np_arr)      # numpy → rmath
 back = rm_arr.to_numpy()                  # rmath → numpy

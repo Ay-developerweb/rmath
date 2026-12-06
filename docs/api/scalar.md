@@ -24,7 +24,7 @@ module in speed. For LazyPipeline loop fusion (28-122x faster), see
 
 ### div
 
-```python
+```text
 rs.div(a, b) -> float
 ```
 
@@ -45,7 +45,7 @@ div(7, 2)      = 3.5
 
 ### sub
 
-```python
+```text
 rs.sub(a, b) -> float
 ```
 
@@ -67,7 +67,7 @@ sub(10.0, 4.0) = 6.0
 
 ### sqrt
 
-```python
+```text
 sc.sqrt(x) -> float
 ```
 
@@ -90,7 +90,7 @@ sc.sqrt(4.0)
 
 ### cbrt
 
-```python
+```text
 sc.cbrt(x) -> float
 ```
 
@@ -113,7 +113,7 @@ sc.cbrt(8.0)
 
 ### pow
 
-```python
+```text
 sc.pow(x, y) -> float
 ```
 
@@ -137,7 +137,7 @@ sc.pow(2.0, 3.0)
 
 ### exp
 
-```python
+```text
 sc.exp(x) -> float
 ```
 
@@ -160,7 +160,7 @@ sc.exp(1.0)
 
 ### exp2
 
-```python
+```text
 sc.exp2(x) -> float
 ```
 
@@ -183,7 +183,7 @@ sc.exp2(3.0)
 
 ### expm1
 
-```python
+```text
 sc.expm1(x) -> float
 ```
 
@@ -206,7 +206,7 @@ sc.expm1(0.0)
 
 ### log
 
-```python
+```text
 sc.log(x, base=None) -> float
 ```
 
@@ -230,7 +230,7 @@ sc.log(8.0, 2.0)
 
 ### log2
 
-```python
+```text
 sc.log2(x) -> float
 ```
 
@@ -253,7 +253,7 @@ sc.log2(8.0)
 
 ### log10
 
-```python
+```text
 sc.log10(x) -> float
 ```
 
@@ -276,7 +276,7 @@ sc.log10(100.0)
 
 ### log1p
 
-```python
+```text
 sc.log1p(x) -> float
 ```
 
@@ -299,7 +299,7 @@ sc.log1p(0.0)
 
 ### logsumexp2
 
-```python
+```text
 sc.logsumexp2(x, y) -> float
 ```
 
@@ -323,7 +323,7 @@ sc.logsumexp2(1.0, 2.0)
 
 ### inv_sqrt
 
-```python
+```text
 sc.inv_sqrt(x) -> float
 ```
 
@@ -350,7 +350,7 @@ sc.inv_sqrt(4.0)
 
 ### sin
 
-```python
+```text
 sc.sin(x) -> float
 ```
 
@@ -373,7 +373,7 @@ sc.sin(1.0)
 
 ### cos
 
-```python
+```text
 sc.cos(x) -> float
 ```
 
@@ -396,7 +396,7 @@ sc.cos(0.0)
 
 ### tan
 
-```python
+```text
 sc.tan(x) -> float
 ```
 
@@ -419,7 +419,7 @@ sc.tan(0.0)
 
 ### asin
 
-```python
+```text
 sc.asin(x) -> float
 ```
 
@@ -442,7 +442,7 @@ sc.asin(0.5)
 
 ### acos
 
-```python
+```text
 sc.acos(x) -> float
 ```
 
@@ -465,7 +465,7 @@ sc.acos(0.5)
 
 ### atan
 
-```python
+```text
 sc.atan(x) -> float
 ```
 
@@ -488,7 +488,7 @@ sc.atan(1.0)
 
 ### atan2
 
-```python
+```text
 sc.atan2(y, x) -> float
 ```
 
@@ -517,7 +517,7 @@ sc.atan2(1.0, 1.0)
 
 ### sinh
 
-```python
+```text
 sc.sinh(x) -> float
 ```
 
@@ -540,7 +540,7 @@ sc.sinh(1.0)
 
 ### cosh
 
-```python
+```text
 sc.cosh(x) -> float
 ```
 
@@ -563,7 +563,7 @@ sc.cosh(0.0)
 
 ### tanh
 
-```python
+```text
 sc.tanh(x) -> float
 ```
 
@@ -586,7 +586,7 @@ sc.tanh(1.0)
 
 ### asinh
 
-```python
+```text
 sc.asinh(x) -> float
 ```
 
@@ -609,7 +609,7 @@ sc.asinh(1.0)
 
 ### acosh
 
-```python
+```text
 sc.acosh(x) -> float
 ```
 
@@ -632,7 +632,7 @@ sc.acosh(1.5)
 
 ### atanh
 
-```python
+```text
 sc.atanh(x) -> float
 ```
 
@@ -659,7 +659,7 @@ sc.atanh(0.5)
 
 ### ceil
 
-```python
+```text
 sc.ceil(x) -> float
 ```
 
@@ -682,7 +682,7 @@ sc.ceil(2.3)
 
 ### floor
 
-```python
+```text
 sc.floor(x) -> float
 ```
 
@@ -705,7 +705,7 @@ sc.floor(2.7)
 
 ### round
 
-```python
+```text
 sc.round(x) -> float
 ```
 
@@ -728,7 +728,7 @@ sc.round(2.5)
 
 ### round_half_even
 
-```python
+```text
 sc.round_half_even(x) -> float
 ```
 
@@ -752,7 +752,7 @@ sc.round_half_even(2.5)
 
 ### trunc
 
-```python
+```text
 sc.trunc(x) -> float
 ```
 
@@ -779,7 +779,7 @@ sc.trunc(2.9)
 
 ### hypot
 
-```python
+```text
 sc.hypot(x, y) -> float
 ```
 
@@ -803,7 +803,7 @@ sc.hypot(3.0, 4.0)
 
 ### hypot_3d
 
-```python
+```text
 sc.hypot_3d(x, y, z) -> float
 ```
 
@@ -828,7 +828,7 @@ sc.hypot_3d(1.0, 2.0, 2.0)
 
 ### lerp
 
-```python
+```text
 sc.lerp(a, b, t) -> float
 ```
 
@@ -853,7 +853,7 @@ sc.lerp(0.0, 10.0, 0.5)
 
 ### clamp
 
-```python
+```text
 sc.clamp(x, lo, hi) -> float
 ```
 
@@ -878,7 +878,7 @@ sc.clamp(15.0, 0.0, 10.0)
 
 ### copysign
 
-```python
+```text
 sc.copysign(x, y) -> float
 ```
 
@@ -902,7 +902,7 @@ sc.copysign(1.0, -2.0)
 
 ### signum
 
-```python
+```text
 sc.signum(x) -> float
 ```
 
@@ -925,7 +925,7 @@ sc.signum(3.0)
 
 ### fma
 
-```python
+```text
 sc.fma(a, b, c) -> float
 ```
 
@@ -950,7 +950,7 @@ sc.fma(2.0, 3.0, 1.0)
 
 ### fmod
 
-```python
+```text
 sc.fmod(x, y) -> float
 ```
 
@@ -974,7 +974,7 @@ sc.fmod(7.0, 3.0)
 
 ### remainder
 
-```python
+```text
 sc.remainder(x, y) -> float
 ```
 
@@ -998,7 +998,7 @@ sc.remainder(7.0, 3.0)
 
 ### root
 
-```python
+```text
 sc.root(x, n) -> float
 ```
 
@@ -1026,7 +1026,7 @@ sc.root(8.0, 3)
 
 ### degrees
 
-```python
+```text
 sc.degrees(x) -> float
 ```
 
@@ -1049,7 +1049,7 @@ sc.degrees(3.14159)
 
 ### radians
 
-```python
+```text
 sc.radians(x) -> float
 ```
 
@@ -1076,7 +1076,7 @@ sc.radians(180.0)
 
 ### isfinite
 
-```python
+```text
 sc.isfinite(x) -> bool
 ```
 
@@ -1099,7 +1099,7 @@ sc.isfinite(1.0)
 
 ### isinf
 
-```python
+```text
 sc.isinf(x) -> bool
 ```
 
@@ -1122,7 +1122,7 @@ sc.isinf(float('inf'))
 
 ### isnan
 
-```python
+```text
 sc.isnan(x) -> bool
 ```
 
@@ -1145,7 +1145,7 @@ sc.isnan(float('nan'))
 
 ### isclose
 
-```python
+```text
 sc.isclose(a, b) -> bool
 ```
 
@@ -1169,7 +1169,7 @@ sc.isclose(1.0, 1.0001)
 
 ### nextafter
 
-```python
+```text
 sc.nextafter(x, y) -> float
 ```
 
@@ -1193,7 +1193,7 @@ sc.nextafter(1.0, 2.0)
 
 ### ulp
 
-```python
+```text
 sc.ulp(x) -> float
 ```
 
@@ -1217,7 +1217,7 @@ sc.ulp(1.0)
 
 ### frexp
 
-```python
+```text
 sc.frexp(x) -> tuple
 ```
 
@@ -1240,7 +1240,7 @@ sc.frexp(8.0)
 
 ### is_integer
 
-```python
+```text
 sc.is_integer(x) -> bool
 ```
 
@@ -1267,7 +1267,7 @@ sc.is_integer(3.0)
 
 ### factorial
 
-```python
+```text
 sc.factorial(n) -> int
 ```
 
@@ -1290,7 +1290,7 @@ sc.factorial(5)
 
 ### gcd
 
-```python
+```text
 sc.gcd(a, b) -> int
 ```
 
@@ -1314,7 +1314,7 @@ sc.gcd(12, 8)
 
 ### lcm
 
-```python
+```text
 sc.lcm(a, b) -> int
 ```
 
@@ -1338,7 +1338,7 @@ sc.lcm(4, 6)
 
 ### is_prime
 
-```python
+```text
 sc.is_prime(n) -> bool
 ```
 
@@ -1361,7 +1361,7 @@ sc.is_prime(7)
 
 ### is_power_of_two
 
-```python
+```text
 sc.is_power_of_two(n) -> bool
 ```
 
@@ -1384,7 +1384,7 @@ sc.is_power_of_two(8)
 
 ### next_power_of_two
 
-```python
+```text
 sc.next_power_of_two(n) -> int
 ```
 

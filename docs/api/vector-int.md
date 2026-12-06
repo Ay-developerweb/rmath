@@ -34,14 +34,14 @@ rm.VectorInt.arange(0, 10, 2)  # [0, 2, 4, 6, 8]
 
 | Attribute | Description |
 |-----------|-------------|
-| `shape` | `[n]` |
+| `shape` | `(n,)` |
 | `size` | Number of elements |
 | `ndim` | Always 1 |
 | `dtype` | `"int64"` |
 
 ```python
 vi = rm.VectorInt([1, 2, 3])
-vi.shape   # [3]
+vi.shape   # (3,)
 vi.size    # 3
 vi.dtype   # "int64"
 ```
@@ -198,6 +198,7 @@ rm.VectorInt([7, 11, 4]).is_prime()  # [True, True, False]
 | `filter_by_masks` | `(masks) -> VectorInt` | Keep where ALL masks True |
 | `filter_gt` | `(val) -> VectorInt` | Keep > val |
 | `filter_lt` | `(val) -> VectorInt` | Keep < val |
+| `filter_where` | `(conditions, mode="all") -> VectorInt` | Fused filter from `(vector, op, value)` tuples |
 | `where_` | `(mask, other) -> VectorInt` | Element-wise conditional |
 | `multi_filter_where` | `(vecs, conds, mode) -> list[VectorInt]` | Filter multiple vectors |
 
@@ -205,6 +206,12 @@ rm.VectorInt([7, 11, 4]).is_prime()  # [True, True, False]
 vi = rm.VectorInt([1, 2, 3, 4, 5])
 vi.filter_gt(3).to_list()     # [4, 5]
 vi.filter_lt(3).to_list()     # [1, 2]
+
+# filter_where: fused conditions, no intermediate masks
+# operators: "lt", "gt", "le", "ge", "eq", "ne"
+vi.filter_where([(vi, "ge", 2)]).to_list()                  # [2, 3, 4, 5]
+vi.filter_where([(vi, "ge", 2), (vi, "le", 4)]).to_list()   # [2, 3, 4]
+vi.filter_where([(vi, "eq", 1), (vi, "eq", 5)], "any").to_list()  # [1, 5]
 
 # filter_by_masks: keep where ALL masks are True
 m1 = vi.gt_mask(1)   # [False, True, True, True, True]
@@ -272,6 +279,7 @@ vi.is_integer()   # [True, True, True]
 | `sort()` | `VectorInt` | Ascending sort |
 | `sort_desc()` | `VectorInt` | Descending sort |
 | `argsort()` | `list[int]` | Sorted indices |
+| `searchsorted(values)` | `list[int]` | Insertion indices in a sorted vector (left side) |
 | `topk` | `tuple` | (values, indices) of top k |
 | `unique()` | `VectorInt` | Unique sorted |
 | `map(fn)` | `VectorInt` | Apply function |
@@ -286,6 +294,9 @@ vi.head(3).to_list()          # [3, 1, 4]
 vi.tail(3).to_list()          # [4, 1, 5]
 vi.map(lambda x: x * 2).to_list()             # [6, 2, 8, 2, 10]
 vi.zip_map(vi, lambda a, b: a + b).to_list()   # [6, 2, 8, 2, 10]
+
+# searchsorted: insertion indices in a sorted vector (left side)
+rm.VectorInt([1, 3, 5]).searchsorted([2, 4, 5])  # [1, 2, 2]
 ```
 
 ## Conversion

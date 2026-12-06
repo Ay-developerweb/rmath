@@ -40,7 +40,7 @@ print(rs.median(data))      # 3.0
 
 ### mean
 
-```python
+```text
 rs.mean(data) -> float
 ```
 
@@ -63,7 +63,7 @@ rs.mean([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### median
 
-```python
+```text
 rs.median(data) -> float
 ```
 
@@ -86,7 +86,7 @@ rs.median([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### mode
 
-```python
+```text
 rs.mode(data) -> float
 ```
 
@@ -109,7 +109,7 @@ rs.mode([1.0, 1.0, 2.0, 3.0])
 
 ### geometric_mean
 
-```python
+```text
 rs.geometric_mean(data) -> float
 ```
 
@@ -154,7 +154,7 @@ print(st.geometric_mean(ra.Array([2.0, 8.0])))
 
 ### harmonic_mean
 
-```python
+```text
 rs.harmonic_mean(data) -> float
 ```
 
@@ -193,7 +193,7 @@ For the same data the three means satisfy
 
 ### variance
 
-```python
+```text
 rs.variance(data) -> float
 ```
 
@@ -216,7 +216,7 @@ rs.variance([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### std_dev
 
-```python
+```text
 rs.std_dev(data) -> float
 ```
 
@@ -239,7 +239,7 @@ rs.std_dev([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### iqr
 
-```python
+```text
 rs.iqr(data) -> float
 ```
 
@@ -262,7 +262,7 @@ rs.iqr([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### mad
 
-```python
+```text
 rs.mad(data) -> float
 ```
 
@@ -289,7 +289,7 @@ rs.mad([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### skewness
 
-```python
+```text
 rs.skewness(data) -> float
 ```
 
@@ -312,7 +312,7 @@ rs.skewness([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### kurtosis
 
-```python
+```text
 rs.kurtosis(data) -> float
 ```
 
@@ -339,7 +339,7 @@ rs.kurtosis([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### describe
 
-```python
+```text
 rs.describe(data) -> dict
 ```
 
@@ -362,7 +362,7 @@ rs.describe([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### sum
 
-```python
+```text
 rs.sum(data) -> float
 ```
 
@@ -389,7 +389,7 @@ rs.sum([1.0, 2.0, 3.0, 4.0, 5.0])
 
 ### correlation
 
-```python
+```text
 rs.correlation(x, y) -> float
 ```
 
@@ -413,7 +413,7 @@ rs.correlation([1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0])
 
 ### correlation_matrix
 
-```python
+```text
 rs.correlation_matrix(arr) -> Array
 ```
 
@@ -443,7 +443,7 @@ Array([
 
 ### covariance
 
-```python
+```text
 rs.covariance(x, y) -> float
 ```
 
@@ -467,7 +467,7 @@ rs.covariance([1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0])
 
 ### spearman_correlation
 
-```python
+```text
 rs.spearman_correlation(x, y) -> float
 ```
 
@@ -491,7 +491,7 @@ rs.spearman_correlation([1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0])
 
 ### linear_regression
 
-```python
+```text
 rs.linear_regression(x, y) -> dict
 ```
 
@@ -519,7 +519,7 @@ rs.linear_regression([1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0])
 
 ### t_test_independent
 
-```python
+```text
 rs.t_test_independent(x, y) -> tuple
 ```
 
@@ -560,7 +560,7 @@ type tuple
 
 ### anova_oneway
 
-```python
+```text
 rs.anova_oneway(groups) -> tuple
 ```
 
@@ -587,7 +587,7 @@ rs.anova_oneway([[1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0]])
 
 ### z_scores
 
-```python
+```text
 rs.z_scores(data) -> list
 ```
 

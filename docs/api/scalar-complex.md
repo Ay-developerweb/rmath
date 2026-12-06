@@ -18,7 +18,7 @@ print(abs(c))   # 5.0
 
 ### Complex
 
-```python
+```text
 Complex(re, im) -> Complex
 ```
 
@@ -43,7 +43,7 @@ print(c.im)  # 4.0
 
 ### from_polar
 
-```python
+```text
 Complex.from_polar(r, theta) -> Complex
 ```
 
@@ -120,7 +120,7 @@ Ordering operators (`<`, `<=`, `>`, `>=`) compare by modulus.
 
 ### abs
 
-```python
+```text
 c.abs() -> float
 ```
 
@@ -139,7 +139,7 @@ print(Complex(3,4).abs())  # 5.0
 
 ### arg
 
-```python
+```text
 c.arg() -> float
 ```
 
@@ -160,7 +160,7 @@ print(Complex(-1,0).arg())  # 3.141592653589793
 
 ### conjugate
 
-```python
+```text
 c.conjugate() -> Complex
 ```
 
@@ -179,7 +179,7 @@ print(Complex(3,4).conjugate())  # (3.000000-4.000000j)
 
 ### exp
 
-```python
+```text
 c.exp() -> Complex
 ```
 
@@ -199,7 +199,7 @@ print(Complex(0, math.pi).exp())  # (-1.000000+0.000000j)
 
 ### log
 
-```python
+```text
 c.log() -> Complex
 ```
 
@@ -219,7 +219,7 @@ print(Complex(1,1).log())  # (0.346574+0.785398j)
 
 ### sqrt
 
-```python
+```text
 c.sqrt() -> Complex
 ```
 
@@ -238,7 +238,7 @@ print(Complex(4,0).sqrt())  # (2.000000+0.000000j)
 
 ### pow
 
-```python
+```text
 c.pow(other) -> Complex
 ```
 
@@ -262,7 +262,7 @@ print(Complex(2,0).pow(3))   # (8.000000+0.000000j)
 
 ### sin
 
-```python
+```text
 c.sin() -> Complex
 ```
 
@@ -281,7 +281,7 @@ print(Complex(0,0).sin())  # (0.000000+0.000000j)
 
 ### cos
 
-```python
+```text
 c.cos() -> Complex
 ```
 
@@ -304,7 +304,7 @@ print(Complex(0,0).cos())  # (1.000000+0.000000j)
 
 ### to_polar
 
-```python
+```text
 c.to_polar() -> (float, float)
 ```
 
@@ -324,7 +324,7 @@ print(Complex(1,0).to_polar())  # (1.0, 0.0)
 
 ### from_polar
 
-```python
+```text
 Complex.from_polar(r, theta) -> Complex
 ```
 
@@ -351,7 +351,7 @@ print(Complex.from_polar(1.0, 0.0))  # (1.000000+0.000000j)
 
 ### bool
 
-```python
+```text
 bool(c) -> bool
 ```
 
@@ -368,7 +368,7 @@ print(bool(Complex(1,0)))  # True
 
 ### hash
 
-```python
+```text
 hash(c) -> int
 ```
 

@@ -42,6 +42,9 @@ opt = optim.Adam([W, b], lr=1e-3)    # canonical
 opt = rm.Adam([W, b], lr=1e-3)       # shortcut
 opt = rm.array.Adam([W, b], lr=1e-3) # original
 
+x = rm.Tensor(rm.Array.randn(32, 2), requires_grad=False)
+target = rm.Tensor(rm.Array.randn(32, 16), requires_grad=False)
+
 for epoch in range(1000):
     pred = x.matmul(W) + b
     loss = pred.mse_loss(target)
@@ -93,7 +96,10 @@ pred = rm.Array([0.9, 0.1, 0.8])
 target = rm.Array([1.0, 0.0, 1.0])
 
 print(rm.nn.mse_loss(pred, target))
-print(rm.nn.cross_entropy_loss(pred, [0, 1, 0]))
+
+# cross_entropy_loss takes (N, C) logits and N class labels
+logits = rm.Array([[0.9, 0.1], [0.1, 0.8], [0.2, 0.7]])
+print(rm.nn.cross_entropy_loss(logits, [1, 1, 0]))
 ```
 
 | Function | Signature | Description |
@@ -115,7 +121,7 @@ arguments. Passing a `Vector` raises `TypeError: Expected Array or Tensor`.
 
 ### l1_loss
 
-```python
+```text
 nn.l1_loss(a, target, reduction="mean") -> float | Array
 ```
 
@@ -140,7 +146,7 @@ l1_loss reduction='mean'   0.22499999999999998
 
 ### smooth_l1_loss / huber_loss
 
-```python
+```text
 nn.smooth_l1_loss(a, target, beta=1.0, reduction="mean") -> float | Array
 nn.huber_loss(a, target, delta=1.0, reduction="mean") -> float | Array
 ```
@@ -170,7 +176,7 @@ huber_loss             0.028750000000000005
 
 ### bce_with_logits_loss
 
-```python
+```text
 nn.bce_with_logits_loss(a, target, reduction="mean") -> float
 ```
 
@@ -195,7 +201,7 @@ binary_cross_entropy_with_logits 0.5242085093669161
 
 ### kl_div
 
-```python
+```text
 nn.kl_div(a, target, reduction="batchmean") -> float
 ```
 
@@ -217,7 +223,7 @@ kl_div -0.4
 
 ### nll_loss
 
-```python
+```text
 nn.nll_loss(a, labels, ignore_index=-100, weight=None, reduction="mean") -> float | Array
 ```
 
@@ -295,8 +301,8 @@ loss = pred.mae_loss(target)
 probs = pred.sigmoid()
 loss = probs.binary_cross_entropy(target)
 
-# Cross-Entropy from logits
-labels = [0, 2, 1, 1]
+# Cross-Entropy from logits (one label per row of pred)
+labels = [i % 3 for i in range(32)]
 loss = pred.cross_entropy_loss(labels)
 ```
 

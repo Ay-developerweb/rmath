@@ -74,9 +74,13 @@ print(phases.to_list())  # [0.0, 2.356, 3.142, -2.356]
 
 ## Convolution
 
-### convolve(a, b) -> Vector
+### convolve(a, b, mode="full") -> Vector
 
-Discrete convolution of two vectors.
+Discrete convolution of two vectors. `mode` selects the output size:
+
+- `"full"` — output length is `len(a) + len(b) - 1`
+- `"same"` — output length matches `len(a)`
+- `"valid"` — only positions where the two vectors fully overlap
 
 ```python
 from rmath.signal import convolve
@@ -84,8 +88,8 @@ from rmath import Vector
 
 a = Vector([1.0, 2.0, 3.0])
 b = Vector([1.0, 1.0])
-c = convolve(a, b)
-print(c.to_list())  # [1.0, 3.0, 5.0, 3.0]
-```
 
-Output length is `len(a) + len(b) - 1`.
+print(convolve(a, b, "full").to_list())   # [1.0, 3.0, 5.0, 3.0]
+print(convolve(a, b, "same").to_list())   # [1.0, 3.0, 5.0]
+print(convolve(a, b, "valid").to_list())  # [3.0, 5.0]
+```

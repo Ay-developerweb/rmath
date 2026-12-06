@@ -80,6 +80,7 @@ loop_range(5.0).std()   # 1.4142...
 ## Other
 
 - `len(pipeline)` -> int: Number of elements. `len(loop_range(100.0))` -> `100`
+- `.as_(type_name)` -> LazyPipeline: No-op type-hint cast; pass a string such as `"float"` (for type checkers)
 
 ---
 
