@@ -1,6 +1,7 @@
 //! AVX2/FMA vectorized sin/cos for x86_64 (Windows/Linux/macOS).
 //! Drop-in replacement for the scalar fast_sin/fast_cos + apply_kernel loop.
 
+#[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 
 const TWO_OVER_PI: f64 = std::f64::consts::FRAC_2_PI;
@@ -21,6 +22,36 @@ const C4: f64 = 2.48015873013802494918e-05;
 const C5: f64 = -2.75573192149997879798e-07;
 const C6: f64 = 2.08767569878680989791e-09;
 const C7: f64 = -1.14707455977297247139e-11;
+
+// Runtime AVX2+FMA detection.  On non-x86_64 targets (Apple Silicon, aarch64 Linux,
+// armv7, ...) the AVX2 kernels below are not compiled at all and every public
+// *_batch entry point takes its scalar fallback branch.
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+fn has_avx2_fma() -> bool {
+    is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+#[inline(always)]
+fn has_avx2_fma() -> bool {
+    false
+}
+
+// Never-called stand-ins so the (dead) AVX2 branch still type-checks off x86_64.
+#[cfg(not(target_arch = "x86_64"))]
+mod non_x86_stubs {
+    pub unsafe fn sin_avx2_batch(_src: &[f64], _dst: &mut [f64]) { unreachable!() }
+    pub unsafe fn cos_avx2_batch(_src: &[f64], _dst: &mut [f64]) { unreachable!() }
+    pub unsafe fn exp_avx2_batch(_src: &[f64], _dst: &mut [f64]) { unreachable!() }
+    pub unsafe fn mse_loss_avx2(_pred: &[f64], _target: &[f64]) -> f64 { unreachable!() }
+    pub unsafe fn sigmoid_avx2_batch(_src: &[f64], _dst: &mut [f64]) { unreachable!() }
+    pub unsafe fn softmax_avx2_f64(_src: &[f64], _dst: &mut [f64]) { unreachable!() }
+    pub unsafe fn log_avx2_batch(_src: &[f64], _dst: &mut [f64]) { unreachable!() }
+    pub unsafe fn tanh_avx2_batch(_src: &[f64], _dst: &mut [f64]) { unreachable!() }
+}
+#[cfg(not(target_arch = "x86_64"))]
+use non_x86_stubs::*;
 
 const SIMD_THRESHOLD: usize = 32;
 const PAR_SIMD_THRESHOLD: usize = 65_536;
@@ -81,6 +112,7 @@ pub(crate) fn fast_cos_scalar(x: f64) -> f64 {
 }
 
 // AVX2 core: 4 doubles per call, fully branchless
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn poly_sin_avx(r: __m256d) -> __m256d {
@@ -94,6 +126,7 @@ unsafe fn poly_sin_avx(r: __m256d) -> __m256d {
     _mm256_fmadd_pd(r, r2p, r)
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn poly_cos_avx(r: __m256d) -> __m256d {
@@ -107,6 +140,7 @@ unsafe fn poly_cos_avx(r: __m256d) -> __m256d {
     _mm256_fmadd_pd(r2, p, _mm256_set1_pd(1.0))
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn range_reduce_avx(x: __m256d) -> (__m256d, __m128i) {
@@ -120,6 +154,7 @@ unsafe fn range_reduce_avx(x: __m256d) -> (__m256d, __m128i) {
     (r, q_i32)
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn quadrant_masks(q_i32: __m128i) -> (__m256d, __m256d) {
@@ -137,6 +172,7 @@ unsafe fn quadrant_masks(q_i32: __m128i) -> (__m256d, __m256d) {
     )
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn fast_sin_avx4(x: __m256d) -> __m256d {
@@ -150,6 +186,7 @@ unsafe fn fast_sin_avx4(x: __m256d) -> __m256d {
 }
 
 /// Cos sign mask: negate on quad=1 or quad=2 (XOR of bit0 and bit1)
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn cos_quadrant_masks(q_i32: __m128i) -> (__m256d, __m256d) {
@@ -169,6 +206,7 @@ unsafe fn cos_quadrant_masks(q_i32: __m128i) -> (__m256d, __m256d) {
     )
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn fast_cos_avx4(x: __m256d) -> __m256d {
@@ -181,6 +219,7 @@ unsafe fn fast_cos_avx4(x: __m256d) -> __m256d {
     _mm256_blendv_pd(selected, negated, sign_mask)
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn sin_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let n = src.len();
@@ -197,6 +236,7 @@ unsafe fn sin_avx2_batch(src: &[f64], dst: &mut [f64]) {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn cos_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let n = src.len();
@@ -223,7 +263,7 @@ pub fn sin_batch(src: &[f64], dst: &mut [f64]) {
         }
         return;
     }
-    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+    if has_avx2_fma() {
         if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
             use rayon::prelude::*;
             let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
@@ -250,7 +290,7 @@ pub fn cos_batch(src: &[f64], dst: &mut [f64]) {
         }
         return;
     }
-    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+    if has_avx2_fma() {
         if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
             use rayon::prelude::*;
             let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
@@ -312,6 +352,7 @@ pub(crate) fn fast_exp_scalar(x: f64) -> f64 {
     scale * poly
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn exp_avx4(x: __m256d) -> __m256d {
@@ -361,6 +402,7 @@ unsafe fn exp_avx4(x: __m256d) -> __m256d {
     _mm256_blendv_pd(y, _mm256_add_pd(y, y), _mm256_castsi256_pd(is_max_k))
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn exp_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let n = src.len();
@@ -399,7 +441,7 @@ pub fn exp_batch(src: &[f64], dst: &mut [f64]) {
         }
         return;
     }
-    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+    if has_avx2_fma() {
         if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
             use rayon::prelude::*;
             let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
@@ -420,6 +462,7 @@ pub fn exp_batch(src: &[f64], dst: &mut [f64]) {
 // SIMD mse_loss: fused single-pass
 // ============================================================
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn mse_loss_avx2(pred: &[f64], target: &[f64]) -> f64 {
     let n = pred.len();
@@ -459,7 +502,7 @@ pub fn mse_loss_batch(pred: &[f64], target: &[f64]) -> f64 {
         }
         return sum / n as f64;
     }
-    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+    if has_avx2_fma() {
         unsafe { mse_loss_avx2(pred, target) }
     } else {
         let mut sum = 0.0;
@@ -475,6 +518,7 @@ pub fn mse_loss_batch(pred: &[f64], target: &[f64]) -> f64 {
 // SIMD sigmoid: 1/(1+exp(-x)), uses exp_avx4
 // ============================================================
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn sigmoid_avx4(x: __m256d) -> __m256d {
     let neg_x = _mm256_sub_pd(_mm256_setzero_pd(), x);
@@ -485,6 +529,7 @@ unsafe fn sigmoid_avx4(x: __m256d) -> __m256d {
     _mm256_div_pd(one, denom)
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn sigmoid_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let n = src.len();
@@ -510,7 +555,7 @@ pub fn sigmoid_batch(src: &[f64], dst: &mut [f64]) {
         }
         return;
     }
-    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+    if has_avx2_fma() {
         unsafe { sigmoid_avx2_batch(src, dst) };
     } else {
         for i in 0..n {
@@ -523,6 +568,7 @@ pub fn sigmoid_batch(src: &[f64], dst: &mut [f64]) {
 // SIMD softmax: fused max→exp→sum→normalize
 // ============================================================
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn softmax_avx2_f64(src: &[f64], dst: &mut [f64]) {
     let n = src.len();
@@ -602,7 +648,7 @@ pub fn softmax_batch(src: &[f64], dst: &mut [f64]) {
         for i in 0..n { dst[i] *= inv; }
         return;
     }
-    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+    if has_avx2_fma() {
         unsafe { softmax_avx2_f64(src, dst) };
     } else {
         let max_val = src.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
@@ -664,6 +710,7 @@ pub(crate) fn fast_log_scalar(x: f64) -> f64 {
     y
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 unsafe fn log_avx4(x: __m256d) -> __m256d {
@@ -748,6 +795,7 @@ unsafe fn log_avx4(x: __m256d) -> __m256d {
     y
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn log_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let n = src.len();
@@ -773,7 +821,7 @@ pub fn log_batch(src: &[f64], dst: &mut [f64]) {
         }
         return;
     }
-    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+    if has_avx2_fma() {
         if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
             use rayon::prelude::*;
             let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
@@ -794,6 +842,7 @@ pub fn log_batch(src: &[f64], dst: &mut [f64]) {
 // SIMD tanh: small-|x| Taylor + exp-rational for the rest
 // ============================================================
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn fast_tanh_avx4(x: __m256d) -> __m256d {
     // |x| <= 1/8: Taylor x - x^3/3 + 2x^5/15 - 17x^7/315 + 62x^9/2835
@@ -832,6 +881,7 @@ unsafe fn fast_tanh_avx4(x: __m256d) -> __m256d {
     _mm256_blendv_pd(y, _mm256_set1_pd(f64::NAN), nan_mask)
 }
 
+#[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn tanh_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let n = src.len();
@@ -858,7 +908,7 @@ pub fn tanh_batch(src: &[f64], dst: &mut [f64]) {
         }
         return;
     }
-    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+    if has_avx2_fma() {
         if n >= PAR_SIMD_THRESHOLD && rayon::current_num_threads() > 1 {
             use rayon::prelude::*;
             let chunk_size = (n / (rayon::current_num_threads() * 4)).max(4096);
