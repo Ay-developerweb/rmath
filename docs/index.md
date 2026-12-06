@@ -12,6 +12,9 @@ hero:
       text: API Reference
       link: /api/array
     - theme: alt
+      text: Benchmarks
+      link: /benchmarks
+    - theme: alt
       text: GitHub
       link: https://github.com/Ay-developerweb/rmath
   image:
@@ -21,10 +24,10 @@ hero:
 features:
   - title: Fast
     details: Rust + rayon parallelism + SIMD kernels. GIL released for true multi-threaded execution.
-    badge: 1-4x vs NumPy
+    badge: See benchmarks
   - title: Safe
     details: No undefined behavior. Panics become Python exceptions. Memory-safe by default.
-    badge: Zero crashes
+    badge: Panics become exceptions
   - title: Simple
     details: Drop-in acceleration. Same types, same API. pip install and go.
     badge: Zero dependencies
