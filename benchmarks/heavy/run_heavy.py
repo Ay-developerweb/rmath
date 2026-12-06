@@ -418,18 +418,26 @@ def accuracy():
 
 # --------------------------------------------------------------------------- memory
 def memory():
-    """Peak resident memory of the pipeline in a fresh process per library."""
+    """Peak resident memory of the pipeline, one fresh process per library.
+
+    The input is written to a .npy file first and loaded by the child, so the child's
+    high-water mark is not inflated by building the data; `before` is measured after the
+    input is loaded (and converted to a Vector for rmath), `peak` after the pipeline.
+    """
     import subprocess
+    import tempfile
     n = sz(5_000_000)
+    x = np.cumsum(RNG.standard_normal(n)) * 0.01 + RNG.standard_normal(n)
     code = r"""
 import sys, resource, numpy as np
-n = int(sys.argv[2])
-x = np.cumsum(np.random.default_rng(3).standard_normal(n)) * 0.01 + np.random.default_rng(4).standard_normal(n)
+x = np.load(sys.argv[2])
 which = sys.argv[1]
 if which == "rmath":
     import rmath as rm
     V = rm.Vector.from_numpy(x)
-base = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    del x
+rss = lambda: resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+base = rss()
 if which == "rmath":
     m, sd = V.mean(), V.std_dev()
     z = (V - m) / sd
@@ -443,17 +451,19 @@ else:
     f1 = np.tanh(kept); f2 = kept * kept
     e = f1 * f2 + kept
     _ = (e.mean(), e.std(ddof=1), np.percentile(e, 95.0))
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-print(base // 1024, peak // 1024)
+print(base, rss())
 """
     res = {"rows": n}
-    for which in ("rmath", "numpy"):
-        o = subprocess.run([sys.executable, "-c", code, which, str(n)], capture_output=True, text=True)
-        try:
-            base, peak = (int(v) for v in o.stdout.split())
-            res[which] = {"before_mb": base, "peak_mb": peak, "extra_mb": peak - base}
-        except Exception:
-            res[which] = {"error": (o.stderr or o.stdout)[-200:]}
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "x.npy")
+        np.save(path, x)
+        for which in ("rmath", "numpy"):
+            o = subprocess.run([sys.executable, "-c", code, which, path], capture_output=True, text=True)
+            try:
+                base, peak = (float(v) for v in o.stdout.split())
+                res[which] = {"before_mb": round(base), "peak_mb": round(peak), "extra_mb": round(peak - base)}
+            except Exception:
+                res[which] = {"error": (o.stderr or o.stdout)[-200:]}
     return res
 
 

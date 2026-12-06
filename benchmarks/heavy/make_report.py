@@ -118,6 +118,11 @@ w(f"**Scoreboard ({len(rows)} cases):** rmath is faster on **{len(wins)}**, with
   f"over plain Python: **{x(geo(r['speedup'] for r in py_rows))}**." if py_rows else
   f"**Scoreboard ({len(rows)} cases):** rmath is faster on **{len(wins)}**, within ±5 % on **{len(ties)}**, slower on **{len(losses)}**.")
 w("")
+ref_rows = sorted((r for r in rows if r["reference"] != "python"), key=lambda r: r["speedup"])
+w("**Biggest wins over NumPy/SciPy:** " + "; ".join(f"{r['case']} ({x(r['speedup'])})" for r in reversed(ref_rows[-5:])) + ".")
+w("")
+w("**Biggest gaps:** " + "; ".join(f"{r['case']} ({x(r['speedup'])})" for r in ref_rows[:5]) + ". These are real performance gaps, not noise, and are listed again below.")
+w("")
 w("::: info How to read the numbers")
 w("**Speed-up = reference time ÷ rmath time.** 3× means rmath finished in a third of the time; 0.5× means it took twice as long. "
   "Bars are on a log scale from 0.1× to 100×; the thin line marks 1×. Green = faster, grey = tie (±5 %), orange = slower.")

@@ -1335,14 +1335,14 @@
  "memory": {
   "rows": 5000000,
   "rmath": {
-   "before_mb": 955,
-   "peak_mb": 955,
-   "extra_mb": 0
+   "before_mb": 172,
+   "peak_mb": 339,
+   "extra_mb": 167
   },
   "numpy": {
-   "before_mb": 955,
-   "peak_mb": 955,
-   "extra_mb": 0
+   "before_mb": 172,
+   "peak_mb": 302,
+   "extra_mb": 130
   }
  },
  "wall_seconds": 90.52384517799999
