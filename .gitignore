@@ -23,6 +23,7 @@ __pycache__/
 *.dll
 *.lib
 *.exe
+*.txt
 
 # IDEs & System
 .vscode/
@@ -34,12 +35,35 @@ Thumbs.db
 
 # Documentation Builds
 /docs/html/
+/docs/node_modules/
+/docs/.vitepress/dist/
+/docs/.vitepress/cache/
 
 # AI & Internal Scratch (Internal)
 .antigravity_knowledge.md
 /scratch/
 /trashee/
+/experiments/
+/comparison_test/
+/comparisons/
+/comparisons_2d/
+/comparisons_3d/
+/comparisons_vector/
 apply_ui.py
+AGENTS.md
+target.md
+HARNESS_LOG.md
+
+# Python build artifacts
+*.egg-info/
+*.egg-info
+
+# Data files that shouldn't be in git
+projects/rmath_cli/telemetry.csv
+benchmarks/*.png
+benchmarks/benchmark_scalar_analysis.md
+benchmarks/benchmark_vector_analysis.md
+benchmarks/linkedin_preview.md
 
 # Keep these in Git (important for library visibility)
 !/benchmarks/
@@ -55,3 +79,4 @@ apply_ui.py
 /docs/portal/rmath_logo.png
 /docs/portal/rmath_logo_svg_*.png
 
+benchmark_xor_fair_results.json

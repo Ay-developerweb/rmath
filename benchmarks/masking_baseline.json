@@ -1,0 +1,256 @@
+{
+ "meta": {
+  "when": "2026-10-10T18:50:00+00:00",
+  "N": 1000000,
+  "N_big": 5000000,
+  "warmup": 2,
+  "runs": 5,
+  "python": "3.13.5",
+  "numpy": "2.5.2"
+ },
+ "rows": [
+  {
+   "section": "mask build",
+   "name": "v > t [1%]",
+   "rmath_ms": 0.3075023696682464,
+   "numpy_ms": 0.648534090909091,
+   "np_tolist_ms": 7.126115384615385,
+   "ratio": 0.47414989277926933,
+   "note": null
+  },
+  {
+   "section": "mask build",
+   "name": "v > t [50%]",
+   "rmath_ms": 0.3025389221556886,
+   "numpy_ms": 0.5100375838926174,
+   "np_tolist_ms": 6.828633333333333,
+   "ratio": 0.5931698598497492,
+   "note": null
+  },
+  {
+   "section": "mask build",
+   "name": "v > t [99%]",
+   "rmath_ms": 0.29429551569506723,
+   "numpy_ms": 0.5037821656050956,
+   "np_tolist_ms": 6.631146666666667,
+   "ratio": 0.5841721596904631,
+   "note": null
+  },
+  {
+   "section": "mask build",
+   "name": "(v>a)&(v<b) [~32%]",
+   "rmath_ms": 0.690913432835821,
+   "numpy_ms": 1.7666020408163265,
+   "np_tolist_ms": 7.801666666666667,
+   "ratio": 0.3910973817943501,
+   "note": null
+  },
+  {
+   "section": "filter (fused)",
+   "name": "filter_gt [1%]",
+   "rmath_ms": 0.7135333333333334,
+   "numpy_ms": 0.9257133333333334,
+   "np_tolist_ms": 1.1013925925925925,
+   "ratio": 0.7707929740668458,
+   "note": null
+  },
+  {
+   "section": "filter (fused)",
+   "name": "filter_gt [50%]",
+   "rmath_ms": 1.4310724137931035,
+   "numpy_ms": 6.83405,
+   "np_tolist_ms": 18.456,
+   "ratio": 0.20940326948048424,
+   "note": null
+  },
+  {
+   "section": "filter (fused)",
+   "name": "filter_gt [99%]",
+   "rmath_ms": 2.2599533333333337,
+   "numpy_ms": 3.436358620689655,
+   "np_tolist_ms": 27.3545,
+   "ratio": 0.6576593373365017,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "cmp+filter_by_mask(VB) [1%]",
+   "rmath_ms": 0.6107296703296703,
+   "numpy_ms": 0.8743436170212766,
+   "np_tolist_ms": 1.1381175824175824,
+   "ratio": 0.6985007478070359,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(VB) [1%]",
+   "rmath_ms": 0.1774235668789809,
+   "numpy_ms": 0.3740050387596899,
+   "np_tolist_ms": null,
+   "ratio": 0.47438817259620175,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(np) [1%]",
+   "rmath_ms": 0.24720487106017192,
+   "numpy_ms": 0.36799175627240144,
+   "np_tolist_ms": null,
+   "ratio": 0.6717674155645528,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "cmp+filter_by_mask(VB) [50%]",
+   "rmath_ms": 1.63465,
+   "numpy_ms": 6.910614285714286,
+   "np_tolist_ms": 16.9821,
+   "ratio": 0.23654192412086583,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(VB) [50%]",
+   "rmath_ms": 1.188401515151515,
+   "numpy_ms": 6.523992857142857,
+   "np_tolist_ms": null,
+   "ratio": 0.18215861684311657,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(np) [50%]",
+   "rmath_ms": 1.242902564102564,
+   "numpy_ms": 6.558913333333333,
+   "np_tolist_ms": null,
+   "ratio": 0.1894982447452013,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "cmp+filter_by_mask(VB) [99%]",
+   "rmath_ms": 2.3315425531914897,
+   "numpy_ms": 3.6551653846153846,
+   "np_tolist_ms": 26.355733333333333,
+   "ratio": 0.6378760761428108,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(VB) [99%]",
+   "rmath_ms": 1.8638022222222221,
+   "numpy_ms": 2.886368,
+   "np_tolist_ms": null,
+   "ratio": 0.6457257779403812,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(np) [99%]",
+   "rmath_ms": 1.8375973684210525,
+   "numpy_ms": 3.02698,
+   "np_tolist_ms": null,
+   "ratio": 0.6070728476636953,
+   "note": null
+  },
+  {
+   "section": "filter (by mask)",
+   "name": "filter_by_mask(list) [50%]",
+   "rmath_ms": 8.516625,
+   "numpy_ms": 6.47648125,
+   "np_tolist_ms": null,
+   "ratio": 1.315008053177024,
+   "note": null
+  },
+  {
+   "section": "mask chain",
+   "name": "cmp& + filter_by_mask [32%]",
+   "rmath_ms": 1.6591950819672132,
+   "numpy_ms": 4.70364375,
+   "np_tolist_ms": null,
+   "ratio": 0.3527467576529819,
+   "note": null
+  },
+  {
+   "section": "pipeline ops",
+   "name": "multi_filter_where (2 cond)",
+   "rmath_ms": 7.994009090909091,
+   "numpy_ms": 10.1076875,
+   "np_tolist_ms": null,
+   "ratio": 0.79088407619538,
+   "note": null
+  },
+  {
+   "section": "pipeline ops",
+   "name": "filter_where segment",
+   "rmath_ms": 1.8075666666666668,
+   "numpy_ms": 7.1931,
+   "np_tolist_ms": null,
+   "ratio": 0.2512917471836436,
+   "note": null
+  },
+  {
+   "section": "pipeline ops",
+   "name": "where_ (list mask)",
+   "rmath_ms": 9.63898,
+   "numpy_ms": 3.00504,
+   "np_tolist_ms": null,
+   "ratio": 3.207604557676437,
+   "note": null
+  },
+  {
+   "section": "pipeline ops",
+   "name": "where_ (VectorBool)",
+   "rmath_ms": 2.5265384615384616,
+   "numpy_ms": 4.320805,
+   "np_tolist_ms": null,
+   "ratio": 0.5847379045197507,
+   "note": null
+  },
+  {
+   "section": "bool indexing",
+   "name": "v[mask] gather [50%]",
+   "rmath_ms": 1.2841241935483871,
+   "numpy_ms": 6.699142857142857,
+   "np_tolist_ms": null,
+   "ratio": 0.19168484997736832,
+   "note": "ok"
+  },
+  {
+   "section": "bool indexing",
+   "name": "v[mask] scatter [50%]",
+   "rmath_ms": 5.341164705882353,
+   "numpy_ms": 6.522806666666667,
+   "np_tolist_ms": null,
+   "ratio": 0.8188445524803258,
+   "note": "ok"
+  },
+  {
+   "section": "N=5e6",
+   "name": "filter_gt fused",
+   "rmath_ms": 6.71786875,
+   "numpy_ms": 41.8456,
+   "np_tolist_ms": null,
+   "ratio": 0.16053942947406658,
+   "note": null
+  },
+  {
+   "section": "N=5e6",
+   "name": "cmp+filter_by_mask(VB)",
+   "rmath_ms": 7.844323076923077,
+   "numpy_ms": 43.0431,
+   "np_tolist_ms": null,
+   "ratio": 0.18224345079520474,
+   "note": null
+  },
+  {
+   "section": "N=5e6",
+   "name": "multi_filter_where (2 cond)",
+   "rmath_ms": 24.7044,
+   "numpy_ms": 168.0551,
+   "np_tolist_ms": null,
+   "ratio": 0.14700178691393476,
+   "note": null
+  }
+ ]
+}

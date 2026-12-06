@@ -8,7 +8,7 @@ class TestVector(unittest.TestCase):
         self.v = rmath.vector.Vector(self.data)
 
     def test_initialization(self):
-        self.assertEqual(self.v.len(), 5)
+        self.assertEqual(len(self.v), 5)
         self.assertEqual(self.v.to_list(), self.data)
 
     def test_arithmetic(self):
@@ -38,8 +38,8 @@ class TestVector(unittest.TestCase):
         self.assertEqual(v_dec.floor().to_list(), [1.0, 2.0, 3.0])
 
     def test_legacy_api(self):
-        # rmath.vector.sin([list])
-        res = rmath.vector.sin(self.data)
+        # rmath.vector.sin(Vector)
+        res = rmath.vector.sin(self.v).to_list()
         for i in range(len(self.data)):
             self.assertAlmostEqual(res[i], math.sin(self.data[i]))
 

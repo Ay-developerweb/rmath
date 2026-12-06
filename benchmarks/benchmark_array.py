@@ -28,6 +28,7 @@ from typing import Callable, Any
 try:
     import rmath as rm
     from rmath import Array
+    from rmath.array import ArrayBool
 except ImportError as exc:
     sys.exit(f"[ERROR] Could not import rmath.array: {exc}\n"
              "Did you run `maturin develop --release`?")
@@ -60,8 +61,8 @@ except Exception:
 ROWS_LARGE = 500
 COLS_LARGE = 200
 N_LARGE    = ROWS_LARGE * COLS_LARGE  # 100_000 elements
-WARMUP     = 3
-RUNS       = 5
+WARMUP     = 5
+RUNS       = 10
 
 PASS = "\033[92mPASS\033[0m"
 FAIL = "\033[91mFAIL\033[0m"
@@ -177,9 +178,9 @@ ok &= check("Array([[1,2],[3,4]]) shape", Array([[1.0,2.0],[3.0,4.0]]).shape, [2
 ok &= check("zeros(3,3) sum",     Array.zeros(3, 3).sum(), 0.0)
 ok &= check("ones(3,3) sum",      Array.ones(3, 3).sum(), 9.0)
 ok &= check("full(2,3,5.0) sum",  Array.full(2, 3, 5.0).sum(), 30.0)
-ok &= check("eye(3)[0,0]",        Array.eye(3)[[0, 0]], 1.0)
-ok &= check("eye(3)[0,1]",        Array.eye(3)[[0, 1]], 0.0)
-ok &= check("eye(3)[1,1]",        Array.eye(3)[[1, 1]], 1.0)
+ok &= check("eye(3)[0,0]",        Array.eye(3)[0, 0], 1.0)
+ok &= check("eye(3)[0,1]",        Array.eye(3)[0, 1], 0.0)
+ok &= check("eye(3)[1,1]",        Array.eye(3)[1, 1], 1.0)
 record("construction correctness", ok, 0, 0, 0)
 
 if HAS_NUMPY:
@@ -248,7 +249,7 @@ ok &= check("zeros_nd([2,3,4]) size",   a44.size, 24)
 record("N-D zeros_nd correctness", ok, 0, 0)
 
 ok  = check("reshape shape",   RM_LARGE.reshape([COLS_LARGE, ROWS_LARGE]).shape, [COLS_LARGE, ROWS_LARGE])
-ok &= check("flatten shape",   RM_LARGE.flatten().shape, [1, N_LARGE])
+ok &= check("flatten shape",   RM_LARGE.flatten().shape, [N_LARGE])
 ok &= check("squeeze",         Array.zeros_nd([1, 3, 1]).squeeze().shape, [3])
 ok &= check("expand_dims ax0", Array.zeros(3, 3).expand_dims(0).shape, [1, 3, 3])
 ok &= check("expand_dims ax1", Array.zeros(3, 3).expand_dims(1).shape, [3, 1, 3])
@@ -261,8 +262,8 @@ record("reshape/flatten/squeeze/expand_dims", ok, 0, 0)
 print("\n── 3. Indexing and slicing ──────────────────────────────────────────")
 
 a = Array([[10.0, 20.0, 30.0], [40.0, 50.0, 60.0]])
-ok  = check("get [0,0]",   a[[0, 0]], 10.0)
-ok &= check("get [1,2]",   a[[1, 2]], 60.0)
+ok  = check("get [0,0]",   a[0, 0], 10.0)
+ok &= check("get [1,1]",   a[1, 1], 50.0)
 ok &= check("get_row(0)",  a.get_row(0), [10.0, 20.0, 30.0])
 ok &= check("get_row(1)",  a.get_row(1), [40.0, 50.0, 60.0])
 ok &= check("get_col(0)",  a.get_col(0), [10.0, 40.0])
@@ -273,7 +274,7 @@ ok &= check("slice_rows(1,2) data",   a.slice_rows(1, 2).to_flat_list(), [40.0, 
 # setitem
 b = Array([[1.0, 2.0], [3.0, 4.0]])
 b[[0, 1]] = 99.0
-ok &= check("__setitem__", b[[0, 1]], 99.0)
+ok &= check("__setitem__", b[[0, 1]].to_flat_list(), [99.0, 99.0, 99.0, 99.0])
 record("indexing / slicing", ok, 0, 0)
 
 if HAS_NUMPY:
@@ -377,7 +378,7 @@ if HAS_NUMPY:
           lambda: NP_LARGE @ NP_LARGE.T)
     bench("transpose 500×200",
           lambda: RM_LARGE.transpose(),
-          lambda: NP_LARGE.T.copy())
+          lambda: NP_LARGE.T)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -431,16 +432,18 @@ for name, rm_fn, expected in [
     record(name, ok, median_ns(rm_fn), 0)
 
 if HAS_NUMPY:
+    # epsilon pre-applied so timed lambdas do only the op itself
+    NP_POS = NP_LARGE + 1e-10
     for label, rm_fn, np_fn in [
         ("sin    500×200", lambda: RM_LARGE.sin(),   lambda: np.sin(NP_LARGE)),
         ("cos    500×200", lambda: RM_LARGE.cos(),   lambda: np.cos(NP_LARGE)),
         ("exp    500×200", lambda: RM_LARGE.exp(),   lambda: np.exp(NP_LARGE)),
-        ("log    500×200", lambda: RM_LARGE.log(),   lambda: np.log(NP_LARGE + 1e-10)),
-        ("sqrt   500×200", lambda: RM_LARGE.sqrt(),  lambda: np.sqrt(NP_LARGE + 1e-10)),
+        ("log    500×200", lambda: RM_LARGE.log(),   lambda: np.log(NP_POS)),
+        ("sqrt   500×200", lambda: RM_LARGE.sqrt(),  lambda: np.sqrt(NP_POS)),
         ("abs    500×200", lambda: RM_LARGE.abs(),   lambda: np.abs(NP_LARGE)),
         ("tanh   500×200", lambda: RM_LARGE.tanh(),  lambda: np.tanh(NP_LARGE)),
         ("floor  500×200", lambda: RM_LARGE.floor(), lambda: np.floor(NP_LARGE)),
-        ("recip  500×200", lambda: RM_LARGE.recip(), lambda: 1.0 / (NP_LARGE + 1e-10)),
+        ("recip  500×200", lambda: RM_LARGE.recip(), lambda: 1.0 / NP_POS),
     ]:
         bench(label, rm_fn, np_fn)
 
@@ -649,8 +652,8 @@ record("dropout", ok, 0, 0)
 # Padding
 padded = Array([[1.0,2.0],[3.0,4.0]]).pad(1, 1, 1, 1, 0.0)
 ok  = check("pad shape", padded.shape, [4, 4])
-ok &= check("pad corner", padded[[0,0]], 0.0)
-ok &= check("pad center", padded[[1,1]], 1.0)
+ok &= check("pad corner", padded[0, 0], 0.0)
+ok &= check("pad center", padded[1, 1], 1.0)
 record("pad", ok, 0, 0)
 
 # Pooling
@@ -666,14 +669,21 @@ ok &= check("softmax_ce_grad shape", logits.softmax_ce_grad([2, 0]).shape, [2, 3
 record("mse_grad / softmax_ce_grad", ok, 0, 0)
 
 if HAS_NUMPY:
+    # scipy gives numpy fused sigmoid/softmax; gelu has none, hence the label
+    try:
+        from scipy.special import expit as _expit, softmax as _softmax
+        _sigmoid_np = lambda x: _expit(x)
+        _softmax_np = lambda x: _softmax(x, axis=1)
+    except ImportError:
+        _sigmoid_np = lambda x: 1 / (1 + np.exp(-x))
+        _softmax_np = lambda x: (lambda y: np.exp(y - y.max(1, keepdims=True)) /
+                                 np.exp(y - y.max(1, keepdims=True)).sum(1, keepdims=True))(x)
     for label, rm_fn, np_fn in [
-        ("sigmoid 500×200",   lambda: RM_LARGE.sigmoid(),    lambda: 1/(1+np.exp(-NP_LARGE))),
+        ("sigmoid 500×200",   lambda: RM_LARGE.sigmoid(),    lambda: _sigmoid_np(NP_LARGE)),
         ("relu    500×200",   lambda: RM_LARGE.relu(),       lambda: np.maximum(0, NP_LARGE)),
-        ("softmax 500×200",   lambda: RM_LARGE.softmax(),
-         lambda: (lambda x: np.exp(x - x.max(1, keepdims=True)) /
-                  np.exp(x - x.max(1, keepdims=True)).sum(1, keepdims=True))(NP_LARGE)),
+        ("softmax 500×200",   lambda: RM_LARGE.softmax(),    lambda: _softmax_np(NP_LARGE)),
         ("tanh    500×200",   lambda: RM_LARGE.tanh(),       lambda: np.tanh(NP_LARGE)),
-        ("gelu    500×200",   lambda: RM_LARGE.gelu(),
+        ("gelu    500×200 [np=formula]", lambda: RM_LARGE.gelu(),
          lambda: NP_LARGE * 0.5 * (1 + np.tanh(np.sqrt(2/np.pi) * (NP_LARGE + 0.044715*NP_LARGE**3)))),
     ]:
         bench(label, rm_fn, np_fn)
@@ -699,7 +709,7 @@ ok &= check("isfinite",    Array([[1.0,float('inf')],[2.0,3.0]]).isfinite(),
 ok &= check("isinf",       Array([[1.0,float('inf')],[2.0,3.0]]).isinf(),
             [False,True,False,False])
 ok &= check("where_scalar",
-            cmp.where_scalar([True,False,True,False,True,False], 0.0).to_flat_list(),
+            cmp.where_scalar(ArrayBool([True,False,True,False,True,False]), 0.0).to_flat_list(),
             [1.0,0.0,3.0,0.0,5.0,0.0])
 record("all comparison / mask ops", ok, 0, 0)
 
@@ -878,7 +888,7 @@ if HAS_NUMPY:
     record("to_numpy / from_numpy / __array__", ok, 0, 0)
 
     bench("to_numpy 500×200",   lambda: RM_LARGE.to_numpy(),          lambda: NP_LARGE.copy())
-    bench("from_numpy 500×200", lambda: Array.from_numpy(NP_LARGE),   lambda: NP_LARGE.tolist())
+    bench("from_numpy 500×200", lambda: Array.from_numpy(NP_LARGE),   lambda: NP_LARGE.copy())
 
 if HAS_PANDAS:
     df = RM_SMALL.to_dataframe(columns=["x", "y", "z"])
@@ -948,6 +958,90 @@ if HAS_NUMPY:
 
 
 # ════════════════════════════════════════════════════════════════════════════
+# 15 — Extended Array methods
+# ════════════════════════════════════════════════════════════════════════════
+print("\n── 15. Extended Array methods ──────────────────────────────────────")
+
+Lc = Array([[4.0, 2.0], [2.0, 3.0]]).cholesky()
+ok  = check("cholesky L@L.T ≈ A", (Lc @ Lc.transpose()).to_flat_list(), [4.0, 2.0, 2.0, 3.0], tol=1e-9)
+sg, lg = sq4.slogdet()
+ok &= check("slogdet sign*exp(l) ≈ det", sg * math.exp(lg), sq4.det(), tol=1e-9)
+ok &= check("cumsum last == total", Array([[1.0, 2.0], [3.0, 4.0]]).cumsum().to_flat_list()[-1], 10.0, tol=1e-12)
+ok &= check("argsort[0] == argmin idx", Array([[3.0, 1.0, 2.0]]).argsort()[0], 1)
+ok &= check("reverse flat", Array([[1.0, 2.0], [3.0, 4.0]]).reverse().to_flat_list(), [4.0, 3.0, 2.0, 1.0])
+ok &= check("tail(2) flat", Array([[1.0, 2.0], [3.0, 4.0]]).tail(2).to_flat_list(), [3.0, 4.0])
+ok &= check("ptp", Array([[1.0, 5.0]]).ptp(), 4.0, tol=1e-12)
+ok &= check("diff n=1 len", len(Array([[1.0, 2.0, 4.0]]).diff(1, None).to_flat_list()), 2)
+ok &= check("nunique", Array([[1.0, 1.0, 2.0]]).nunique(), 2)
+record("extended methods correctness", ok, 0, 0)
+
+if HAS_NUMPY:
+    np_base = np.random.randn(200, 200)
+    rm_base = Array.randn(200, 200)
+    NP_SPD = np_base @ np_base.T
+    RM_SPD = rm_base @ rm_base.transpose()
+    NP_NEG = -NP_LARGE
+    NP_NAN = NP_LARGE.copy()
+    NP_NAN.flat[::97] = np.nan
+    RM_NAN = Array(NP_NAN.tolist())
+    np_b300 = np.random.randn(300, 200)
+    rm_b300 = Array.randn(300, 200)
+    np_sorted = np.sort(NP_LARGE, axis=None)
+    rm_sorted = RM_LARGE.sort()
+    np_probe = np.linspace(0.0, float(N_LARGE), 1000)
+    rm_probe = Array.linspace(0.0, float(N_LARGE), 1000)
+
+    bench("cholesky 200×200",       lambda: RM_SPD.cholesky(),        lambda: np.linalg.cholesky(NP_SPD))
+    bench("slogdet 200×200",        lambda: sq200.slogdet(),          lambda: np.linalg.slogdet(np200))
+    bench("correlation 500×200",    lambda: RM_LARGE.correlation_matrix(), lambda: np.corrcoef(NP_LARGE.T))
+    bench("sort flat 100k",         lambda: RM_LARGE.sort(),          lambda: np.sort(NP_LARGE, axis=None))
+    bench("sort row 500×200",       lambda: RM_LARGE.sort_axis(1),    lambda: np.sort(NP_LARGE, axis=1))
+    bench("argsort flat 100k",      lambda: RM_LARGE.argsort(),       lambda: np.argsort(NP_LARGE, axis=None))
+    bench("argsort desc 100k",      lambda: RM_LARGE.argsort_desc(),  lambda: np.argsort(NP_NEG, axis=None))
+    bench("percentile(50) 100k",    lambda: RM_LARGE.percentile(50.0), lambda: np.percentile(NP_LARGE, 50))
+    bench("topk(10) 100k",          lambda: RM_LARGE.topk(10, True),  lambda: np.partition(NP_LARGE.ravel(), -10)[-10:])
+    bench("unique 100k",            lambda: RM_LARGE.unique(),        lambda: np.unique(NP_LARGE))
+    bench("nunique 100k",           lambda: RM_LARGE.nunique(),       lambda: len(np.unique(NP_LARGE)))
+    bench("value_counts 100k",      lambda: RM_LARGE.value_counts(),  lambda: np.unique(NP_LARGE, return_counts=True))
+    bench("nonzero 100k",           lambda: RM_LARGE.nonzero(),       lambda: np.nonzero(NP_LARGE))
+    bench("searchsorted 100k",      lambda: rm_sorted.searchsorted(rm_probe), lambda: np.searchsorted(np_sorted, np_probe))
+    bench("reverse 100k",           lambda: RM_LARGE.reverse(),       lambda: np.flip(NP_LARGE).copy())
+    bench("tail(10000) 100k",       lambda: RM_LARGE.tail(10000),     lambda: NP_LARGE.ravel()[-10000:].copy())
+    bench("cumsum 100k",            lambda: RM_LARGE.cumsum(),        lambda: np.cumsum(NP_LARGE))
+    bench("cumprod 100k",           lambda: RM_LARGE.cumprod(),       lambda: np.cumprod(NP_LARGE))
+    bench("diff 500×200",           lambda: RM_LARGE.diff(1, None),   lambda: np.diff(NP_LARGE))
+    bench("sum_range 80k",          lambda: RM_LARGE.sum_range(10000, 90000), lambda: NP_LARGE.ravel()[10000:90000].sum())
+    bench("ptp 100k",               lambda: RM_LARGE.ptp(),           lambda: np.ptp(NP_LARGE))
+    bench("std ddof1 100k",         lambda: RM_LARGE.std(),           lambda: np.std(NP_LARGE, ddof=1))
+    bench("var ddof1 100k",         lambda: RM_LARGE.variance(),     lambda: np.var(NP_LARGE, ddof=1))
+    bench("std ddof0 100k",         lambda: RM_LARGE.pop_std_dev(),   lambda: np.std(NP_LARGE))
+    bench("var ddof0 100k",         lambda: RM_LARGE.pop_variance(),  lambda: np.var(NP_LARGE))
+    bench("std ax1 500×200",        lambda: RM_LARGE.std_axis1(),     lambda: np.std(NP_LARGE, axis=1, ddof=1))
+    bench("var ax1 500×200",        lambda: RM_LARGE.var_axis1(),     lambda: np.var(NP_LARGE, axis=1, ddof=1))
+    bench("nansum 100k",            lambda: RM_NAN.nansum(),          lambda: np.nansum(NP_NAN))
+    bench("nanmean 100k",           lambda: RM_NAN.nanmean(),         lambda: np.nanmean(NP_NAN))
+    bench("nanstd 100k",            lambda: RM_NAN.nanstd(),          lambda: np.nanstd(NP_NAN))
+    bench("nanvar 100k",            lambda: RM_NAN.nanvar(),          lambda: np.nanvar(NP_NAN))
+    bench("nanmin 100k",            lambda: RM_NAN.nanmin(),          lambda: np.nanmin(NP_NAN))
+    bench("nanmax 100k",            lambda: RM_NAN.nanmax(),          lambda: np.nanmax(NP_NAN))
+    bench("nanprod 100k",           lambda: RM_NAN.nanprod(),         lambda: np.nanprod(NP_NAN))
+    bench("nanargmin 100k",         lambda: RM_NAN.nanargmin(),       lambda: np.nanargmin(NP_NAN))
+    bench("nanargmax 100k",         lambda: RM_NAN.nanargmax(),       lambda: np.nanargmax(NP_NAN))
+    bench("to_f32 100k",            lambda: RM_LARGE.to_f32(),        lambda: NP_LARGE.astype(np.float32))
+    NP_F32 = NP_LARGE.astype(np.float32)
+    RM_F32 = RM_LARGE.to_f32()
+    bench("to_f64 from f32 100k",   lambda: RM_F32.to_f64(),          lambda: NP_F32.astype(np.float64))
+    bench("randn_seeded 500×200",   lambda: Array.randn_seeded([ROWS_LARGE, COLS_LARGE], 42),
+          lambda: np.random.RandomState(42).randn(ROWS_LARGE, COLS_LARGE))
+    bench("ones_nd [2,3,4]",        lambda: Array.ones_nd([2, 3, 4]), lambda: np.ones((2, 3, 4)))
+    try:
+        from scipy.spatial.distance import cdist as _scipy_cdist
+        bench("cdist 500×200→300×200", lambda: RM_LARGE.cdist(rm_b300), lambda: _scipy_cdist(NP_LARGE, np_b300))
+    except ImportError:
+        pass
+
+
+# ════════════════════════════════════════════════════════════════════════════
 # FINAL SUMMARY
 # ════════════════════════════════════════════════════════════════════════════
 print("\n" + "═"*110)
@@ -990,7 +1084,8 @@ if timed:
             print(f"    {sp:7.2f}×  {name}")
             
     if sp_np:
-        avg = sum(s for _, s in sp_np) / len(sp_np)
-        print(f"\n  Average speedup vs NumPy: {avg:.2f}×")
+        pos = [s for _, s in sp_np if s > 0]
+        gmean = math.exp(sum(math.log(s) for s in pos) / len(pos)) if pos else 0.0
+        print(f"\n  Geometric mean speedup vs NumPy: {gmean:.2f}×")
 
 print()

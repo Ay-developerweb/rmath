@@ -11,27 +11,35 @@ from typing import Union, Tuple, List
 from .array import Array
 from .vector import Vector
 
-def inv(matrix: Array) -> Array:
+def inv(a: Any) -> Array:
     """Compute the inverse of a square matrix."""
     ...
 
-def det(matrix: Array) -> float:
+def det(a: Any) -> float:
     """Compute the determinant of a square matrix."""
     ...
 
-def solve(a: Array, b: Array) -> Array:
-    """Solve the linear system Ax = B for x."""
+def solve(a: Array, b: Union[Array, Vector]) -> Union[Array, Vector]:
+    """Solve the linear system Ax = b for x.
+
+    b may be an Array (n, k) or a Vector of length n; the return type
+    matches b.
+    """
     ...
 
-def qr(matrix: Array) -> Tuple[Array, Array]:
-    """Perform QR decomposition."""
+def qr(a: Any, mode: str = "reduced") -> Tuple[Array, Array]:
+    """Perform QR decomposition.
+
+    mode is "reduced" (default) or "complete"; the diagonal of R is
+    nonnegative.
+    """
     ...
 
-def svd(matrix: Array) -> Tuple[Array, Vector, Array]:
+def svd(a: Any, full_matrices: bool = False, compute_uv: bool = True) -> Tuple[Array, Vector, Array]:
     """Perform Singular Value Decomposition."""
     ...
 
-def eigh(matrix: Array) -> Tuple[Vector, Array]:
+def eigh(a: Any) -> Tuple[Vector, Array]:
     """Eigenvalues and eigenvectors of a symmetric matrix.
     
     Returns:
@@ -39,22 +47,18 @@ def eigh(matrix: Array) -> Tuple[Vector, Array]:
     """
     ...
 
-def cholesky(matrix: Array) -> Array:
+def cholesky(a: Any) -> Array:
     """Cholesky decomposition of a PD matrix."""
     ...
 
-def transpose(matrix: Array) -> Array:
+def transpose(a: Any) -> Array:
     """Return the transpose of a matrix."""
     ...
-def rank(matrix: Array) -> int:
+def rank(a: Any) -> int:
     """Compute the numerical rank of a matrix."""
     ...
-def pseudo_inv(matrix: Array) -> Array:
+def pseudo_inv(a: Any) -> Array:
     """Compute the Moore-Penrose pseudo-inverse."""
     ...
-def gram_matrix(matrix: Array) -> Array:
-    """Compute the Gram matrix: ``A^T @ A``."""
-    ...
-def covariance(matrix: Array) -> Array:
-    """Compute the covariance matrix (rows = variables, columns = observations)."""
-    ...
+
+def slogdet(a: Any) -> Any: ...

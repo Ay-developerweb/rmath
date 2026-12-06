@@ -4,6 +4,23 @@ pub mod regression;
 pub mod distributions;
 
 use pyo3::prelude::*;
+use crate::vector::{Vector, Vector32};
+
+pub fn extract_to_vector(obj: &Bound<'_, PyAny>) -> PyResult<Vector> {
+    if let Ok(v) = obj.extract::<PyRef<Vector>>() {
+        Ok((*v).clone())
+    } else if let Ok(v32) = obj.extract::<PyRef<Vector32>>() {
+        Ok(v32.to_f64())
+    } else if let Ok(list) = obj.extract::<Vec<f64>>() {
+        Ok(Vector::new(list))
+    } else if let Ok(arr) = obj.extract::<PyRef<crate::array::core::Array>>() {
+        Ok(Vector::new(arr.data().to_vec()))
+    } else {
+        Err(pyo3::exceptions::PyTypeError::new_err(
+            "Expected Vector, Vector32, Array, or Sequence[float]"
+        ))
+    }
+}
 
 pub fn register_stats(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.setattr("__doc__", "rmath.stats — high-performance parallelized statistical analysis.
@@ -28,16 +45,20 @@ Examples:
 ")?;
 
     // Descriptive Statistics
+    m.add_function(wrap_pyfunction!(descriptive::sum, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::mean, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::variance, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::std_dev, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::median, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::mode, m)?)?;
+    m.add_function(wrap_pyfunction!(descriptive::geometric_mean, m)?)?;
+    m.add_function(wrap_pyfunction!(descriptive::harmonic_mean, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::describe, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::skewness, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::kurtosis, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::iqr, m)?)?;
     m.add_function(wrap_pyfunction!(descriptive::mad, m)?)?;
+    m.add_function(wrap_pyfunction!(descriptive::z_scores, m)?)?;
     
     // Inferential Statistics
     m.add_function(wrap_pyfunction!(inferential::correlation, m)?)?;

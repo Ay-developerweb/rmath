@@ -1,0 +1,114 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet;
+0.1.5 is the most recent release.
+
+### Added
+- `Generator` objects with independent, reproducible streams
+  (`rmath.array.Generator`), plus module-level `permutation`, `integers`
+  (torch-style alias `randint`) and `choice` (numpy semantics)
+- `ArrayBool`: bit-packed boolean masks; Tensor comparisons now return
+  `ArrayBool` instead of a numeric array
+- `Vector.astype("bool")` returns `VectorBool`
+- File I/O: `.npy` / `.npz` round-trip (`Array.save_npy`, `load_npy`,
+  `save_npz`, `load_npz`), memory-mapped access via `MmapArray.open`, and
+  chunk-resumable CSV loading
+- Conformance tooling: array-api standard baseline report plus an xfail gate
+  harness, and an internal type-contract spec (v1)
+- Transcendental fast paths (exp, sin, cos) for Array; matrixmultiply
+  threading; rust-toolchain pinning; CI/CD publish workflow and community
+  health files
+
+### Changed
+- Reductions (`sum`, `mean`, `min`, `max`, `std`, `var`, ...) accept `axis=`
+  (NumPy) and `dim=` (PyTorch) interchangeably with `keepdims`, and default to
+  PyTorch's conventions; `Array.T` added
+- Seeded generation is chunked and parallel: results are reproducible for a
+  given `(seed, n)` regardless of thread count, replacing the old serial
+  seeded path
+- `choice` without replacement now costs O(size) rather than O(n); permutation
+  index generation draws in parallel
+- `linalg.inv`, `solve` and `slogdet` ported to faer's LU
+- `Vector.shape` returns a tuple
+- Python type stubs regenerated against the live runtime: 236 methods,
+  92 module functions, 3 attributes and 4 classes added, ~176 signatures
+  corrected, 0 remaining gaps
+- **Breaking (pre-1.0):** `permutation` and `choice` draw different values
+  than 0.1.x for the same seed. `rand`, `randn`, `integers`, and any windowed
+  or prefix draw are byte-identical to 0.1.x.
+
+### Fixed
+- `Vector32` repr reported the wrong class name
+- Mixed f32/f64 `broadcast_op` crash; `median` panic on NaN; `iqr` ordering
+- `map_elements` overhead (now calls `apply_kernel` directly)
+- `matmul_array` dimension mismatch raised a panic instead of `ValueError`
+- Type stubs: staticmethods were declared as instance methods without
+  `@staticmethod` (so `Array.load_npy` / `MmapArray.open` were unreachable to
+  type checkers); `zeros` / `ones` had lost their `dtype` parameter;
+  `Vector.to_numpy` advertised a `dtype` argument it rejects; the root
+  `rmath` stub re-declared `mse_loss` / `cross_entropy_loss` with stale
+  2-arg signatures that shadowed the correct re-exports
+
+### Performance
+- Elementwise ops: 1.02x vs NumPy (was 0.60x); `Array.sin` 1.41x;
+  matmul 100x100 2.12x
+- Windowed RNG draws generate interior chunks directly into the output slice,
+  with no per-chunk scratch buffer or second copy
+- No-copy `Tensor` construction and f32 norm paths in linalg
+
+## [0.1.5] - 2026-04-25
+
+### Added
+- VirtualRange and memory-protection guards
+
+### Changed
+- Production-grade documentation, branding and CI hardening
+
+### Fixed
+- PyO3 0.23: extract `String` rather than `&str` (CI compatibility)
+
+## [0.1.4] - 2026-04-17
+
+### Added
+- Documentation portal: Tensor and interop pages, dark/light mode toggle,
+  usage examples across all module pages
+
+### Changed
+- Pareto hardening pass, benchmark suite, accelerator rebranding
+
+## [0.1.3] - 2026-04-12
+
+### Added
+- Unified `range` / `arange`
+
+### Changed
+- Stats module completion; documentation package overhaul
+
+## [0.1.2] - 2026-04-12
+
+### Fixed
+- Inaccurate README claims; missing array methods
+- Logo URL for PyPI rendering
+
+## [0.1.1] - 2026-04-12
+
+### Changed
+- README redesign, repository cleanup, PyPI metadata update
+- Package renamed for publication
+
+## [0.1.0] - 2026-04-11
+
+### Added
+- Initial release
+- Vector, Array, Tensor types
+- Linear algebra operations
+- Statistics functions
+- ML activations
+- Autograd support

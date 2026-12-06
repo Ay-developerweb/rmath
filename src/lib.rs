@@ -1,8 +1,10 @@
 #![allow(unexpected_cfgs)]
+#![allow(unused_imports, deprecated, dead_code)]
 use pyo3::prelude::*;
 
 mod array;
 mod constants;
+mod diagnostics;
 mod scalar;
 mod stats;
 mod vector;
@@ -10,6 +12,7 @@ mod geometry;
 mod special;
 mod signal;
 mod calculus;
+mod rng;
 
 /// RMath: A high-performance, multi-threaded mathematical toolkit in Rust.
 #[pymodule]
@@ -58,6 +61,12 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_submodule(&nn_mod)?;
     pyo3::py_run!(py, nn_mod, "import sys; sys.modules['rmath.nn'] = nn_mod");
 
+    // 5.3 Optimizers (rmath.nn.optim)
+    let optim_mod = PyModule::new(py, "optim")?;
+    array::optimizers::register_optim(&optim_mod)?;
+    nn_mod.add_submodule(&optim_mod)?;
+    pyo3::py_run!(py, optim_mod, "import sys; sys.modules['rmath.nn.optim'] = optim_mod");
+
     // 6. Geometry (rmath.geometry)
     let geom_mod = PyModule::new(py, "geometry")?;
     geometry::register_geometry(py, &geom_mod)?;
@@ -76,6 +85,12 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_submodule(&signal_mod)?;
     pyo3::py_run!(py, signal_mod, "import sys; sys.modules['rmath.signal'] = signal_mod");
 
+    // 9. Diagnostics (rmath.diagnostics)
+    let diagnostics_mod = PyModule::new(py, "diagnostics")?;
+    diagnostics::register_diagnostics(&diagnostics_mod)?;
+    m.add_submodule(&diagnostics_mod)?;
+    pyo3::py_run!(py, diagnostics_mod, "import sys; sys.modules['rmath.diagnostics'] = diagnostics_mod");
+
     // 10. Calculus (rmath.calculus)
     let calculus_mod = PyModule::new(py, "calculus")?;
     calculus::register(py, &calculus_mod)?;
@@ -89,9 +104,20 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(vector_min, m)?)?;
     m.add_function(wrap_pyfunction!(vector_max, m)?)?;
 
+    // Diagnostics functions
+    m.add_function(wrap_pyfunction!(diagnostics::profile, m)?)?;
+    m.add_function(wrap_pyfunction!(diagnostics::memory_usage, m)?)?;
+    m.add_function(wrap_pyfunction!(diagnostics::benchmark, m)?)?;
+
+    // Autograd functions
+    m.add_function(wrap_pyfunction!(array::autograd::is_grad_enabled, m)?)?;
+    m.add_function(wrap_pyfunction!(array::autograd::set_grad_enabled, m)?)?;
+
     // Root-level class aliases
     m.add_class::<scalar::Scalar>()?;
     m.add_class::<vector::Vector>()?;
+    m.add_class::<vector::VectorInt>()?;
+    m.add("IntVector", m.getattr("VectorInt")?)?;
     m.add_class::<array::Array>()?;
     m.add_class::<array::autograd::Tensor>()?;
     m.add_class::<array::lazy::LazyArray>()?;

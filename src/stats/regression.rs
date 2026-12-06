@@ -16,8 +16,8 @@ use std::collections::HashMap;
 ///     0.6
 #[pyfunction]
 pub fn linear_regression(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResult<HashMap<String, f64>> {
-    let vx: PyRef<Vector> = x.extract()?;
-    let vy: PyRef<Vector> = y.extract()?;
+    let vx = super::extract_to_vector(&x)?;
+    let vy = super::extract_to_vector(&y)?;
     
     let n = vx.len_internal() as f64;
     if n < 2.0 {

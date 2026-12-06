@@ -61,6 +61,22 @@ impl Quaternion {
         self.mul_internal(other)
     }
 
+    /// Return the conjugate: (w, -x, -y, -z).
+    pub fn conjugate(&self) -> Self {
+        Quaternion { w: self.w, x: -self.x, y: -self.y, z: -self.z }
+    }
+
+    /// Return the inverse: conjugate / norm².
+    ///
+    /// For unit quaternions this equals the conjugate.
+    pub fn inverse(&self) -> PyResult<Self> {
+        let n2 = self.w*self.w + self.x*self.x + self.y*self.y + self.z*self.z;
+        if n2 == 0.0 {
+            return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Cannot invert zero quaternion"));
+        }
+        Ok(Quaternion { w: self.w/n2, x: -self.x/n2, y: -self.y/n2, z: -self.z/n2 })
+    }
+
     pub fn __repr__(&self) -> String {
         format!("Quaternion(w={}, x={}, y={}, z={})", self.w, self.x, self.y, self.z)
     }

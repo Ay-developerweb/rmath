@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="space-y-6">
+    <div class="rounded-3xl bg-white p-8 shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between gap-4">
+            <div>
+                <h1 class="text-3xl font-semibold text-slate-900">Preview: {{ filename }}</h1>
+                <p class="mt-2 text-sm text-slate-600">Review the first rows and summary statistics before analysis.</p>
+            </div>
+            <a href="{{ url_for('analysis', filename=filename) }}"
+                class="inline-flex items-center rounded-full bg-slate-900 px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800">Analyze
+                Now</a>
+        </div>
+
+        <div class="mt-8 overflow-hidden rounded-3xl border border-slate-200">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-slate-600">
+                    <tr>
+                        {% for col in columns %}
+                        <th class="px-4 py-3 text-left font-semibold">{{ col }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200 bg-white">
+                    {% for row in rows %}
+                    <tr>
+                        {% for col in columns %}
+                        <td class="px-4 py-3">{{ row[col] }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="mt-8 grid gap-6 lg:grid-cols-2">
+            {% for item in summary %}
+            <div class="rounded-3xl bg-slate-50 p-6 border border-slate-200">
+                <h2 class="text-base font-semibold text-slate-900">{{ item.column }}</h2>
+                <div class="mt-4 grid gap-2 text-sm text-slate-600">
+                    <div>Count: {{ item.count }}</div>
+                    <div>Mean: {{ item.mean|round(4) }}</div>
+                    <div>Std Dev: {{ item.std_dev|round(4) }}</div>
+                    <div>Min: {{ item.min|round(4) }}</div>
+                    <div>Max: {{ item.max|round(4) }}</div>
+                    <div>Median: {{ item.median|round(4) }}</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

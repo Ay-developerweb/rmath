@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="space-y-6">
+    <div class="rounded-3xl bg-white p-8 shadow-sm border border-slate-200">
+        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div>
+                <h1 class="text-3xl font-semibold text-slate-900">Analysis: {{ filename }}</h1>
+                <p class="text-sm text-slate-600">Correlation matrix and top feature relationships.</p>
+            </div>
+            <div class="rounded-3xl bg-slate-50 px-5 py-4 text-slate-900 shadow-sm">
+                <div class="text-sm text-slate-500">Top Correlations</div>
+                <div class="mt-2 text-2xl font-semibold">{{ top_correlations|length }}</div>
+            </div>
+        </div>
+
+        <div class="mt-8 grid gap-6 lg:grid-cols-2">
+            <div class="rounded-3xl bg-slate-50 p-6 border border-slate-200">
+                <h2 class="text-lg font-semibold text-slate-900">Dataset Overview</h2>
+                <div class="mt-4 grid gap-3 text-sm text-slate-600">
+                    <div><strong>Rows:</strong> {{ overview.row_count }}</div>
+                    <div><strong>Columns:</strong> {{ overview.col_count }}</div>
+                    <div><strong>Numeric fields:</strong> {{ overview.numeric_count }}</div>
+                    <div><strong>Missing values:</strong> {{ overview.missing_total }}</div>
+                    <div><strong>Duplicate rows:</strong> {{ overview.duplicate_count }}</div>
+                    <div><strong>Completeness:</strong> {{ overview.completeness_percent }}%</div>
+                </div>
+                <div class="mt-6 grid gap-3 sm:grid-cols-2">
+                    <div class="rounded-3xl bg-white p-4 border border-slate-200">
+                        <div class="flex items-center justify-between text-sm font-semibold text-slate-900">
+                            <span>Completeness</span>
+                            <span>{{ overview.completeness_percent }}%</span>
+                        </div>
+                        <div class="mt-3 h-3 overflow-hidden rounded-full bg-slate-100">
+                            <div class="h-full rounded-full bg-emerald-500"
+                                style="width: {{ overview.completeness_percent }}%;"></div>
+                        </div>
+                        <p class="mt-3 text-xs text-slate-500">Proportion of non-missing values</p>
+                    </div>
+                    <div class="rounded-3xl bg-white p-4 border border-slate-200">
+                        <div class="flex items-center justify-between text-sm font-semibold text-slate-900">
+                            <span>Numeric field ratio</span>
+                            <span>{{ overview.numeric_ratio }}%</span>
+                        </div>
+                        <div class="mt-3 h-3 overflow-hidden rounded-full bg-slate-100">
+                            <div class="h-full rounded-full bg-sky-500" style="width: {{ overview.numeric_ratio }}%;">
+                            </div>
+                        </div>
+                        <p class="mt-3 text-xs text-slate-500">Percent of columns that are numeric</p>
+                    </div>
+                    <div class="rounded-3xl bg-white p-4 border border-slate-200">
+                        <div class="flex items-center justify-between text-sm font-semibold text-slate-900">
+                            <span>Missing ratio</span>
+                            <span>{{ overview.missing_ratio }}%</span>
+                        </div>
+                        <div class="mt-3 h-3 overflow-hidden rounded-full bg-slate-100">
+                            <div class="h-full rounded-full bg-amber-500" style="width: {{ overview.missing_ratio }}%;">
+                            </div>
+                        </div>
+                        <p class="mt-3 text-xs text-slate-500">Percent of all values that are missing</p>
+                    </div>
+                    <div class="rounded-3xl bg-white p-4 border border-slate-200">
+                        <div class="flex items-center justify-between text-sm font-semibold text-slate-900">
+                            <span>Duplicate ratio</span>
+                            <span>{{ overview.duplicate_ratio }}%</span>
+                        </div>
+                        <div class="mt-3 h-3 overflow-hidden rounded-full bg-slate-100">
+                            <div class="h-full rounded-full bg-violet-500"
+                                style="width: {{ overview.duplicate_ratio }}%;"></div>
+                        </div>
+                        <p class="mt-3 text-xs text-slate-500">Percent of rows that are duplicate</p>
+                    </div>
+                </div>
+                {% if overview.missing_by_col %}
+                <div class="mt-4 rounded-3xl bg-white p-4 border border-slate-200">
+                    <div class="text-sm font-semibold text-slate-900">Missing values by column</div>
+                    <ul class="mt-3 text-sm text-slate-600 space-y-2">
+                        {% for col, count in overview.missing_by_col.items() %}
+                        <li>{{ col }}: {{ count }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+            </div>
+            <div class="rounded-3xl bg-slate-50 p-5 border border-slate-200">
+                <div class="text-sm uppercase tracking-[0.24em] text-slate-400">Top correlations</div>
+                <div class="mt-3 space-y-3">
+                    {% for item in top_correlations %}
+                    <div class="rounded-2xl bg-white p-4 border border-slate-200">
+                        <div class="text-sm text-slate-500">{{ item.x }} / {{ item.y }}</div>
+                        <div class="mt-2 text-xl font-semibold text-slate-900">{{ item.correlation|round(4) }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="rounded-3xl bg-slate-50 p-5 border border-slate-200">
+                <div class="text-sm uppercase tracking-[0.24em] text-slate-400">Top covariances</div>
+                <div class="mt-3 space-y-3">
+                    {% for item in top_covariances %}
+                    <div class="rounded-2xl bg-white p-4 border border-slate-200">
+                        <div class="text-sm text-slate-500">{{ item.x }} / {{ item.y }}</div>
+                        <div class="mt-2 text-xl font-semibold text-slate-900">{{ item.covariance|round(4) }}</div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-8 overflow-hidden rounded-3xl border border-slate-200 bg-slate-50 p-6">
+            <h2 class="text-xl font-semibold text-slate-900">Correlation Matrix</h2>
+            <div class="mt-4 overflow-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-white text-slate-700">
+                        <tr>
+                            <th class="px-4 py-3 text-left font-semibold">Metric</th>
+                            {% for col in columns %}
+                            <th class="px-4 py-3 text-left font-semibold">{{ col }}</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200 bg-white">
+                        {% for col in columns %}
+                        <tr>
+                            <td class="px-4 py-3 font-semibold text-slate-900">{{ col }}</td>
+                            {% for j in range(columns|length) %}
+                            <td
+                                class="px-4 py-3 {{ 'bg-emerald-50' if corr_matrix[loop.index0][j] > 0.6 else 'bg-slate-50' if corr_matrix[loop.index0][j] < -0.6 else '' }}">
+                                {{ corr_matrix[loop.index0][j]|round(4) }}</td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="mt-8 overflow-hidden rounded-3xl border border-slate-200 bg-white p-6">
+            <h2 class="text-xl font-semibold text-slate-900">Regression Summary</h2>
+            <div class="mt-4 overflow-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-slate-700">
+                        <tr>
+                            <th class="px-4 py-3 text-left font-semibold">Pair</th>
+                            <th class="px-4 py-3 text-left font-semibold">Slope</th>
+                            <th class="px-4 py-3 text-left font-semibold">Intercept</th>
+                            <th class="px-4 py-3 text-left font-semibold">R²</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200 bg-white">
+                        {% if regression_models %}
+                        {% for model in regression_models %}
+                        <tr>
+                            <td class="px-4 py-3 text-slate-900">{{ model.x }} → {{ model.y }}</td>
+                            <td class="px-4 py-3 text-slate-600">{{ model.slope|round(4) }}</td>
+                            <td class="px-4 py-3 text-slate-600">{{ model.intercept|round(4) }}</td>
+                            <td class="px-4 py-3 text-slate-600">{{ model.r_squared|round(4) }}</td>
+                        </tr>
+                        {% endfor %}
+                        {% else %}
+                        <tr>
+                            <td class="px-4 py-3 text-slate-600" colspan="4">Not enough complete numeric data for
+                                regression analysis.</td>
+                        </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

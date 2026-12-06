@@ -1,6 +1,4 @@
 use pyo3::prelude::*;
-use std::hash::{Hash, Hasher};
-use std::collections::hash_map::DefaultHasher;
 
 /// A high-performance, Rust-backed scalar numeric value.
 ///
@@ -149,13 +147,12 @@ impl Scalar {
     // We match Python's own float hashing so that
     //   hash(Scalar(1.0)) == hash(1.0) == hash(1)
     // which is required for correct dict/set behaviour.
-    pub fn __hash__(&self) -> u64 {
+    pub fn __hash__(&self, py: Python<'_>) -> PyResult<isize> {
         // Normalise -0.0 → 0.0 so hash(-0.0) == hash(0.0).
         let v = if self.0 == 0.0 { 0.0_f64 } else { self.0 };
-        let mut h = DefaultHasher::new();
-        // Use bit representation for NaN-stable hashing.
-        v.to_bits().hash(&mut h);
-        h.finish()
+        // Delegate to Python's float hash so Scalar keys interoperate with
+        // plain float/int keys: hash(Scalar(1.0)) == hash(1.0) == hash(1).
+        pyo3::types::PyFloat::new(py, v).hash()
     }
 
     // --- Comparison ---

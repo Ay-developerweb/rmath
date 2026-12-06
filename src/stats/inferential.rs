@@ -26,16 +26,23 @@ fn t_cdf_approx(t: f64, df: f64) -> f64 {
 ///     1.0
 #[pyfunction]
 pub fn correlation(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResult<f64> {
-    let vx: PyRef<Vector> = x.extract()?;
-    let vy: PyRef<Vector> = y.extract()?;
+    let vx = super::extract_to_vector(&x)?;
+    let vy = super::extract_to_vector(&y)?;
     correlation_internal(&vx, &vy)
 }
 
 fn correlation_internal(vx: &Vector, vy: &Vector) -> PyResult<f64> {
     vx.with_slice(|sx| vy.with_slice(|sy| {
         let n = sx.len();
-        if n != sy.len() || n < 2 {
-            return Err(pyo3::exceptions::PyValueError::new_err("Size mismatch or n < 2"));
+        if n != sy.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "correlation requires inputs of the same length",
+            ));
+        }
+        if n < 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "correlation requires at least two elements",
+            ));
         }
         let mx = sx.par_iter().sum::<f64>() / n as f64;
         let my = sy.par_iter().sum::<f64>() / n as f64;
@@ -128,8 +135,8 @@ pub fn correlation_matrix(py: Python<'_>, arr: &Array) -> PyResult<Array> {
 ///     1.0
 #[pyfunction]
 pub fn covariance(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResult<f64> {
-    let vx: PyRef<Vector> = x.extract()?;
-    let vy: PyRef<Vector> = y.extract()?;
+    let vx = super::extract_to_vector(&x)?;
+    let vy = super::extract_to_vector(&y)?;
     vx.with_slice(|sx| vy.with_slice(|sy| {
         let n = sx.len();
         if n != sy.len() || n < 2 {
@@ -156,8 +163,8 @@ pub fn covariance(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResult<f64> {
 ///     >>> t, p = t_test_independent([1, 2, 3], [4, 5, 6])
 #[pyfunction]
 pub fn t_test_independent(a: Bound<'_, PyAny>, b: Bound<'_, PyAny>) -> PyResult<(f64, f64)> {
-    let va: PyRef<Vector> = a.extract()?;
-    let vb: PyRef<Vector> = b.extract()?;
+    let va = super::extract_to_vector(&a)?;
+    let vb = super::extract_to_vector(&b)?;
     
     let (m1, v1, n1) = (va.mean(), va.variance(), va.len_internal() as f64);
     let (m2, v2, n2) = (vb.mean(), vb.variance(), vb.len_internal() as f64);
@@ -186,8 +193,8 @@ pub fn t_test_independent(a: Bound<'_, PyAny>, b: Bound<'_, PyAny>) -> PyResult<
 ///     0.9746...
 #[pyfunction]
 pub fn spearman_correlation(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResult<f64> {
-    let vx: PyRef<Vector> = x.extract()?;
-    let vy: PyRef<Vector> = y.extract()?;
+    let vx = super::extract_to_vector(&x)?;
+    let vy = super::extract_to_vector(&y)?;
     let n = vx.len_internal();
     if n != vy.len_internal() || n < 2 {
         return Err(pyo3::exceptions::PyValueError::new_err("Size mismatch or n < 2"));
@@ -228,7 +235,7 @@ pub fn anova_oneway(groups: Vec<Bound<'_, PyAny>>) -> PyResult<(f64, f64, f64)> 
     let mut sum_total = 0.0;
     let mut group_stats = Vec::new();
     for g in groups {
-        let v: PyRef<Vector> = g.extract()?;
+        let v = super::extract_to_vector(&g)?;
         let (m, m2, n) = v.welford();
         if n == 0 { continue; }
         let nf = n as f64;

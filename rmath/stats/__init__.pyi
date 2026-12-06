@@ -11,12 +11,14 @@ moments and Kahan summation for accumulators.
 """
 
 from typing import List, Sequence, Union, Tuple, Dict, Any, Optional
-from rmath.vector import Vector
+from rmath.vector import Vector, Vector32
 from rmath.array import Array
+
+DataVector = Union[Sequence[float], Vector, Vector32, Array]
 
 # --- Descriptive Statistics ---
 
-def mean(data: Union[Sequence[float], Vector]) -> float:
+def mean(data: DataVector) -> float:
     """Calculate the arithmetic mean. Returns `NaN` for empty data.
     
     Examples:
@@ -26,7 +28,7 @@ def mean(data: Union[Sequence[float], Vector]) -> float:
     """
     ...
 
-def median(data: Union[Sequence[float], Vector]) -> float:
+def median(data: DataVector) -> float:
     """Calculate the median value.
     
     Implementation: Uses an unstable O(N) selection algorithm (introselect)
@@ -34,7 +36,7 @@ def median(data: Union[Sequence[float], Vector]) -> float:
     """
     ...
 
-def mode(data: Union[Sequence[float], Vector]) -> float:
+def mode(data: DataVector) -> float:
     """Find the most common value. 
     
     In case of ties (multiple modes), returns the one that appeared first 
@@ -42,7 +44,7 @@ def mode(data: Union[Sequence[float], Vector]) -> float:
     """
     ...
 
-def describe(data: Union[Sequence[float], Vector]) -> Dict[str, float]:
+def describe(data: DataVector) -> Dict[str, float]:
     """Generate a comprehensive summary of descriptive statistics.
     
     Returns:
@@ -60,33 +62,33 @@ def describe(data: Union[Sequence[float], Vector]) -> Dict[str, float]:
     """
     ...
 
-def variance(data: Union[Sequence[float], Vector]) -> float:
+def variance(data: DataVector) -> float:
     """Calculate the sample variance (degree of freedom = 1)."""
     ...
 
-def std_dev(data: Union[Sequence[float], Vector]) -> float:
+def std_dev(data: DataVector) -> float:
     """Calculate the sample standard deviation."""
     ...
 
-def skewness(data: Union[Sequence[float], Vector]) -> float:
+def skewness(data: DataVector) -> float:
     """Calculate the Fisher-Pearson coefficient of skewness."""
     ...
 
-def kurtosis(data: Union[Sequence[float], Vector]) -> float:
+def kurtosis(data: DataVector) -> float:
     """Calculate the excess kurtosis (Fisher definition)."""
     ...
 
-def iqr(data: Union[Sequence[float], Vector]) -> float:
+def iqr(data: DataVector) -> float:
     """Calculate the Interquartile Range (75th - 25th percentile)."""
     ...
 
-def mad(data: Union[Sequence[float], Vector]) -> float:
+def mad(data: DataVector) -> float:
     """Calculate the Median Absolute Deviation (MAD)."""
     ...
 
 # --- Inferential Statistics ---
 
-def correlation(x: Union[Sequence[float], Vector], y: Union[Sequence[float], Vector]) -> float:
+def correlation(x: DataVector, y: DataVector) -> float:
     """Calculate the Pearson correlation coefficient (r) between x and y."""
     ...
 
@@ -97,11 +99,11 @@ def correlation_matrix(arr: Array) -> Array:
     """
     ...
 
-def covariance(x: Union[Sequence[float], Vector], y: Union[Sequence[float], Vector]) -> float:
+def covariance(x: DataVector, y: DataVector) -> float:
     """Calculate the sample covariance between x and y."""
     ...
 
-def t_test_independent(a: Union[Sequence[float], Vector], b: Union[Sequence[float], Vector]) -> Tuple[float, float]:
+def t_test_independent(a: DataVector, b: DataVector) -> Tuple[float, float]:
     """Perform Welch's T-test for two independent samples.
     
     Returns:
@@ -109,15 +111,15 @@ def t_test_independent(a: Union[Sequence[float], Vector], b: Union[Sequence[floa
     """
     ...
 
-def t_test(a: Union[Sequence[float], Vector], b: Union[Sequence[float], Vector]) -> Tuple[float, float]:
+def t_test(a: DataVector, b: DataVector) -> Tuple[float, float]:
     """Alias for `t_test_independent`."""
     ...
 
-def spearman_correlation(x: Union[Sequence[float], Vector], y: Union[Sequence[float], Vector]) -> float:
+def spearman_correlation(x: DataVector, y: DataVector) -> float:
     """Calculate the Spearman rank correlation coefficient."""
     ...
 
-def anova_oneway(groups: Sequence[Union[Sequence[float], Vector]]) -> Tuple[float, float, float]:
+def anova_oneway(groups: Sequence[DataVector]) -> Tuple[float, float, float]:
     """Perform a One-Way ANOVA across multiple groups.
     
     Returns:
@@ -127,7 +129,7 @@ def anova_oneway(groups: Sequence[Union[Sequence[float], Vector]]) -> Tuple[floa
 
 # --- Regression ---
 
-def linear_regression(x: Union[Sequence[float], Vector], y: Union[Sequence[float], Vector]) -> Dict[str, float]:
+def linear_regression(x: DataVector, y: DataVector) -> Dict[str, float]:
     """Perform simple linear regression using Ordinary Least Squares (OLS).
     
     Returns:
@@ -144,7 +146,7 @@ class Normal:
     def cdf(self, x: float) -> float: ...
     def ppf(self, x: float) -> float: ...
     def mean(self) -> float: ...
-    def sample(self, n: int) -> Vector: ...
+    def sample(self, n: int, seed: Optional[int] = None) -> Vector: ...
 
 class StudentT:
     """Student's T-distribution: t(location, scale, freedom)."""
@@ -152,14 +154,14 @@ class StudentT:
     def pdf(self, x: float) -> float: ...
     def cdf(self, x: float) -> float: ...
     def ppf(self, x: float) -> float: ...
-    def sample(self, n: int) -> Vector: ...
+    def sample(self, n: int, seed: Optional[int] = None) -> Vector: ...
 
 class Poisson:
     """Poisson distribution for discrete events: Pois(lambda)."""
     def __init__(self, lambda_: float) -> None: ...
     def pmf(self, k: int) -> float: ...
     def cdf(self, k: float) -> float: ...
-    def sample(self, n: int) -> Vector: ...
+    def sample(self, n: int, seed: Optional[int] = None) -> Vector: ...
 
 class Exponential:
     """Exponential distribution (waiting times): Exp(rate)."""
@@ -167,4 +169,9 @@ class Exponential:
     def pdf(self, x: float) -> float: ...
     def cdf(self, x: float) -> float: ...
     def ppf(self, x: float) -> float: ...
-    def sample(self, n: int) -> Vector: ...
+    def sample(self, n: int, seed: Optional[int] = None) -> Vector: ...
+
+def geometric_mean(data: Any) -> Any: ...
+def harmonic_mean(data: Any) -> Any: ...
+def sum(data: Any) -> float: ...
+def z_scores(data: Any) -> Any: ...

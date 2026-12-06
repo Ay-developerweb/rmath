@@ -25,34 +25,46 @@ class Quaternion:
     def norm(self) -> float: ...
     def normalize(self) -> 'Quaternion': ...
     def rotate_vector(self, v: Union[Vector, Sequence[float]]) -> Vector: ...
-    def __mul__(self, other: 'Quaternion') -> 'Quaternion': ...
+    def __mul__(self, value: Any) -> 'Quaternion': ...
     def __repr__(self) -> str: ...
 
-def euclidean_distance(v1: Union[Vector, Sequence[float]], v2: Union[Vector, Sequence[float]]) -> float:
+    def conjugate(self) -> 'Complex':
+        """
+        Return the conjugate: (w, -x, -y, -z).
+        """
+        ...
+    def inverse(self) -> Any:
+        """
+        Return the inverse: conjugate / norm².
+        
+        For unit quaternions this equals the conjugate.
+        """
+        ...
+def euclidean_distance(v1_any: Any, v2_any: Any) -> float:
     """Calculate the Euclidean distance (L2 norm) between two vectors."""
     ...
 
-def manhattan_distance(v1: Union[Vector, Sequence[float]], v2: Union[Vector, Sequence[float]]) -> float:
+def manhattan_distance(v1_any: Any, v2_any: Any) -> float:
     """Calculate the Manhattan distance (L1 norm) between two vectors."""
     ...
 
-def minkowski_distance(v1: Union[Vector, Sequence[float]], v2: Union[Vector, Sequence[float]], p: float) -> float:
+def minkowski_distance(v1_any: Any, v2_any: Any, p: float) -> float:
     """Calculate the Minkowski distance (Lp norm) between two vectors."""
     ...
 
-def cosine_similarity(v1: Union[Vector, Sequence[float]], v2: Union[Vector, Sequence[float]]) -> float:
+def cosine_similarity(v1_any: Any, v2_any: Any) -> float:
     """Calculate the cosine similarity between two vectors."""
     ...
 
-def projection(v: Union[Vector, Sequence[float]], target: Union[Vector, Sequence[float]]) -> Vector:
+def projection(v_any: Any, target_any: Any) -> Vector:
     """Project vector `v` onto target vector `target`."""
     ...
 
-def cross_product(v1: Union[Vector, Sequence[float]], v2: Union[Vector, Sequence[float]]) -> Vector:
+def cross_product(v1_any: Any, v2_any: Any) -> Vector:
     """Calculate the 3D cross product of two vectors."""
     ...
 
-def angle_between(v1: Union[Vector, Sequence[float]], v2: Union[Vector, Sequence[float]]) -> float:
+def angle_between(v1_any: Any, v2_any: Any) -> float:
     """Calculate the angle in radians between two vectors."""
     ...
 

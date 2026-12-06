@@ -27,7 +27,7 @@ def test_3_common_and_roots():
     print(f"sqrt(64)          = {sc.sqrt(64.0)}")
     print(f"cbrt(27)          = {sc.cbrt(27.0)}")
     print(f"root(-27, 3)      = {sc.root(-27.0, 3)}")
-    print(f"abs(-5.5)         = {sc.abs(-5.5)}")
+    print(f"abs(-5.5)         = {float(sc.Scalar(-5.5).abs())}")
     print(f"pow(2, 10)        = {sc.pow(2.0, 10.0)}")
     print(f"inv_sqrt(4)       = {sc.inv_sqrt(4.0)}")
     print(f"sign(-10.0)       = {sc.signum(-10.0)}")

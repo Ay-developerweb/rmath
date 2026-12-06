@@ -1,0 +1,131 @@
+name: Test
+
+# Build-and-test only. This workflow never publishes anything and never runs on tags.
+#
+#   - Every push to a dev/** branch and every pull request runs the fast Linux job
+#     and a docs build (so a broken docs page is caught before it reaches main).
+#   - Add "[full-ci]" to a commit message (or run the workflow manually) to also
+#     run the Python 3.8 / Windows / macOS jobs.
+
+on:
+  push:
+    branches: ['dev/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install tooling
+        run: pip install maturin pytest numpy
+
+      - name: Build wheel (fast profile)
+        run: maturin build --profile fast --out dist
+
+      - name: Keep the wheel for API/docs checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: rmath-wheel-linux
+          path: dist/*.whl
+          retention-days: 3
+
+      - name: Install wheel
+        run: pip install --no-index --find-links dist --force-reinstall rmath-py
+
+      # Run from outside the repo root: the source ./rmath package has no compiled
+      # _rmath module and would shadow the installed wheel.
+      - name: Confirm the installed wheel is what gets imported
+        working-directory: ${{ runner.temp }}
+        run: python -c "import rmath, sys; print(rmath.__file__); print(sys.version)"
+
+      - name: Run tests
+        working-directory: ${{ runner.temp }}
+        run: pytest "${{ github.workspace }}/py_test" -q -ra -p no:cacheprovider
+
+  docs:
+    name: Docs build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+
+      - name: Install dependencies
+        working-directory: docs
+        run: npm ci
+
+      - name: Build docs (same command as the Pages deploy)
+        working-directory: docs
+        run: npm run build
+
+  cross:
+    name: ${{ matrix.os }} (Python ${{ matrix.python }})
+    if: contains(github.event.head_commit.message, '[full-ci]') || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ubuntu-latest (26.04) has no Python 3.8 build, so pin an older image
+          - { os: ubuntu-22.04, python: '3.8' }
+          - { os: windows-latest, python: '3.12' }
+          - { os: macos-latest, python: '3.12' }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install tooling
+        run: pip install maturin pytest numpy
+
+      - name: Build wheel (fast profile)
+        run: maturin build --profile fast --out dist
+
+      - name: Install wheel
+        shell: bash
+        run: pip install --no-index --find-links dist --force-reinstall rmath-py
+
+      # Run from outside the repo root: the source ./rmath package has no compiled
+      # _rmath module and would shadow the installed wheel.
+      - name: Confirm the installed wheel is what gets imported
+        working-directory: ${{ runner.temp }}
+        run: python -c "import rmath, sys; print(rmath.__file__); print(sys.version)"
+
+      - name: Run tests
+        working-directory: ${{ runner.temp }}
+        run: pytest "${{ github.workspace }}/py_test" -q -ra -p no:cacheprovider

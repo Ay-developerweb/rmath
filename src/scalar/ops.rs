@@ -1,6 +1,12 @@
 use pyo3::prelude::*;
 use crate::scalar::core::{Scalar, extract_f64};
 
+#[inline]
+fn pymod_f64(a: f64, b: f64) -> f64 {
+    let r = a % b;
+    if r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r }
+}
+
 // ---------------------------------------------------------------------------
 // All arithmetic dunder methods for Scalar.
 //
@@ -184,7 +190,7 @@ impl Scalar {
                 "Scalar modulo by zero",
             ));
         }
-        Ok(Scalar(self.0 % rhs))
+        Ok(Scalar(pymod_f64(self.0, rhs)))
     }
 
     /// Reflected modulo: other % self.
@@ -199,7 +205,7 @@ impl Scalar {
                 "Scalar modulo by zero",
             ));
         }
-        Ok(Scalar(extract_f64(other)? % self.0))
+        Ok(Scalar(pymod_f64(extract_f64(other)?, self.0)))
     }
 
     // -----------------------------------------------------------------------
