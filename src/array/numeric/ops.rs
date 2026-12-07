@@ -2736,14 +2736,15 @@ impl Array {
         let idx = (q / 100.0) * (n - 1) as f64;
         let lo = idx.floor() as usize;
         let hi = idx.ceil() as usize;
-        let (lower, upper, _) = data.select_nth_unstable_by(hi, compare_f64_total);
-        let upper = *upper;
         if lo == hi {
-            upper
+            let (_, value, _) = data.select_nth_unstable_by(lo, compare_f64_total);
+            *value
         } else {
-            let lower = lower.iter().copied()
-                .max_by_key(|&value| crate::vector::core::f64_to_sortable_u64(value))
-                .expect("interpolated percentile has a lower partition");
+            let (_, lower, upper_partition) = data.select_nth_unstable_by(lo, compare_f64_total);
+            let lower = *lower;
+            let upper_index = hi - lo - 1;
+            let (_, upper, _) = upper_partition.select_nth_unstable_by(upper_index, compare_f64_total);
+            let upper = *upper;
             let frac = idx - lo as f64;
             lower * (1.0 - frac) + upper * frac
         }
