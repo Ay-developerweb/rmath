@@ -2410,7 +2410,11 @@ impl Array {
             let lower = lower.iter().copied()
                 .max_by_key(|&value| crate::vector::core::f64_to_sortable_u64(value))
                 .expect("even non-empty input has a lower median");
-            (lower + upper) / 2.0
+            if self.is_f32() {
+                ((lower as f32 + upper as f32) / 2.0_f32) as f64
+            } else {
+                (lower + upper) / 2.0
+            }
         }
     }
 
@@ -2746,7 +2750,12 @@ impl Array {
             let (_, upper, _) = upper_partition.select_nth_unstable_by(upper_index, compare_f64_total);
             let upper = *upper;
             let frac = idx - lo as f64;
-            lower * (1.0 - frac) + upper * frac
+            if self.is_f32() {
+                let frac = frac as f32;
+                (lower as f32 * (1.0_f32 - frac) + upper as f32 * frac) as f64
+            } else {
+                lower * (1.0 - frac) + upper * frac
+            }
         }
     }
 
