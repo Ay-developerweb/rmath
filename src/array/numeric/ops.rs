@@ -3876,7 +3876,7 @@ impl Array {
                     let mut out = Vec::<f64>::with_capacity(output_len);
 
                     if output_len >= PAR_THRESHOLD {
-                        out.spare_capacity_mut()
+                        out.spare_capacity_mut()[..output_len]
                             .par_chunks_mut(ROWS_PER_BLOCK * n)
                             .enumerate()
                             .for_each(|(block_idx, block)| {
