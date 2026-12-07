@@ -48,6 +48,15 @@ def mb(v):
     return "< 5 MB" if v < 5 else f"{v:,.0f} MB"
 
 
+def native(r):
+    """Speed-up with the NumPy conversion excluded; 'same' when the export is negligible, 'view' for lazy views."""
+    if r.get("view"):
+        return "view"
+    if "speedup_native" not in r or r.get("rmath_export_ms", 0) < 0.03 * r.get("rmath_ms", 1):
+        return "same"
+    return x(r["speedup_native"])
+
+
 def memratio(r):
     if r["rmath_mb"] is None or r["ref_mb"] is None:
         return "n/a"
@@ -120,7 +129,10 @@ w("| Task | NumPy | rmath |\n|---|---|---|\n"
   "| Optimizer | `optax.adam` | `rm.Adam([w1, w2], lr=1e-3).step()` |\n")
 w("Every case also compares its output with the reference and records the relative error, so a faster but different answer would show up as a mismatch.\n")
 w("## Results\n")
-w("Time is the median of repeated runs after a warm-up. **Peak memory** is the resident-set high-water mark above the post-setup baseline "
+w("Time is the median of repeated runs after a warm-up. **Speed** is end-to-end: rmath's result is converted to a NumPy array, which is what you pay when every call feeds a NumPy, pandas or scikit-learn pipeline. "
+  "**Native** excludes that conversion, which is what a chain of rmath operations pays (the conversion happens once, at the end); \"same\" means the conversion is under 3 % of the time, as for reductions, "
+  "and \"view\" marks operations that only return a lazy view (transpose), where the real copy happens inside the conversion and would otherwise be hidden. "
+  "**Peak memory** is the resident-set high-water mark above the post-setup baseline "
   "while the operation runs once (inputs excluded, output included), measured in a fresh process per case and library. "
   "\"< 5 MB\" means the operation stayed below the measurement noise floor.\n")
 for key, title in TITLES.items():
@@ -129,13 +141,13 @@ for key, title in TITLES.items():
         continue
     w(f"### {title}\n")
     jax_col = any("jax_ms" in r or r["reference"] == "jax" for r in g)
-    hdr = "| Case | Size | rmath | Ref | Speed | rmath mem | Ref mem | Memory | Error |\n|---|---|---:|---:|---:|---:|---:|---|---:|"
+    hdr = "| Case | Size | rmath | Ref | Speed | Native | rmath mem | Ref mem | Memory | Error |\n|---|---|---:|---:|---:|---:|---:|---:|---|---:|"
     w(hdr)
     for r in g:
         ref = REFNAME.get(r.get("ref_lib", r["reference"]), r["reference"])
         e = r["rel_err"]
         es = "0" if e == 0 else f"{e:.0e}".replace("e-0", "e-")
-        w(f"| {r['case']} | {r['size']} | {ms(r['rmath_ms'])} | {ms(r['ref_ms'])} ({ref}) | **{x(r['speedup'])}** | {mb(r['rmath_mb'])} | {mb(r['ref_mb'])} | {memratio(r)} | {es} |")
+        w(f"| {r['case']} | {r['size']} | {ms(r['rmath_ms'])} | {ms(r['ref_ms'])} ({ref}) | **{x(r['speedup'])}** | {native(r)} | {mb(r['rmath_mb'])} | {mb(r['ref_mb'])} | {memratio(r)} | {es} |")
     notes = [f"- *{r['case']}:* {r['note']}" for r in g if r.get("note")]
     if notes:
         w("")

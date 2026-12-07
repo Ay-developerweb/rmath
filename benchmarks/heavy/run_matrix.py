@@ -8,7 +8,11 @@ What is different from run_heavy.py
     takes rows as variables, reductions take `axis=0/1` on 2-D data only (3-D data is
     reduced by reshaping to 2-D first), `Array.softmax()` is row-wise, `transpose()`
     reverses all axes (use `.mT` / `swapaxes(-1, -2)` for batched matrices), `cumsum` is flat.  Every case checks the numbers agree;
-  * timing: warm-up, then median of repeats with the garbage collector off.
+  * timing: warm-up, then median of repeats with the garbage collector off.  The headline number
+    is end-to-end (the result is converted to a NumPy array, which a NumPy pipeline pays after
+    every call).  A second "native" number excludes that conversion (what a chain of rmath
+    operations pays); it is not reported for ops that only return a lazy view, such as
+    transpose, because the real copy would then be hidden inside the conversion.
 
 Usage:
     python run_matrix.py --out results_matrix.json
@@ -66,9 +70,9 @@ def cnt(n: int) -> int:
     return max(16, int(n * SCALE))
 
 
-def reg(suite, name, size, ref="numpy", tol=1e-7, libs=("rm", "np"), note=""):
+def reg(suite, name, size, ref="numpy", tol=1e-7, libs=("rm", "np"), note="", view=False):
     def deco(f):
-        CASES.append(dict(suite=suite, name=name, size=size, ref=ref, tol=tol, libs=libs, note=note, f=f))
+        CASES.append(dict(suite=suite, name=name, size=size, ref=ref, tol=tol, libs=libs, note=note, view=view, f=f))
         return f
     return deco
 
@@ -86,10 +90,17 @@ def A(x):  # numpy -> rmath Array
     return rm.Array.from_numpy(np.ascontiguousarray(x))
 
 
-def N(x):  # rmath -> numpy
+EXPORT_S = [0.0]   # seconds spent converting rmath results to NumPy inside the current call
+
+
+def N(x):  # rmath -> numpy; the time spent here is tracked separately from the operation itself
+    t0 = time.perf_counter()
     if hasattr(x, "to_numpy"):
-        return np.asarray(x.to_numpy())
-    return np.asarray(x, dtype=float)
+        r = np.asarray(x.to_numpy())
+    else:
+        r = np.asarray(x, dtype=float)
+    EXPORT_S[0] += time.perf_counter() - t0
+    return r
 
 
 # =========================================================================== FINANCE
@@ -290,7 +301,7 @@ def _(lib):
     return lambda: X.std(axis=0, ddof=1)
 
 
-@reg("data", "Transpose to a new contiguous array", "8192 x 4096")
+@reg("data", "Transpose to a new contiguous array", "8192 x 4096", view=True)
 def _(lib):
     X = R(43).standard_normal((dim(8192), dim(4096)))
     if lib == "rm":
@@ -482,7 +493,7 @@ def _(lib):
     return lambda: np.maximum(X, 0.0) * 0.5
 
 
-@reg("nd", "Reshape + transpose of 3-D batch", "64 x 512 x 512")
+@reg("nd", "Reshape + transpose of 3-D batch", "64 x 512 x 512", view=True)
 def _(lib):
     X = R(90).standard_normal((cnt(64), dim(512), dim(512)))
     if lib == "rm":
@@ -738,20 +749,26 @@ def run_child(name, lib):
     del out
     # timing
     gc.disable()
-    t0 = time.perf_counter()
-    fn()
-    t1 = time.perf_counter() - t0
-    reps = int(max(3, min(15, args.budget / max(t1, 1e-9))))
-    ts = [t1]
-    for _ in range(reps - 1):
+    def one():
+        EXPORT_S[0] = 0.0
         t0 = time.perf_counter()
         fn()
-        ts.append(time.perf_counter() - t0)
+        total = time.perf_counter() - t0
+        return total, min(EXPORT_S[0], total)
+
+    t1, e1 = one()
+    reps = int(max(3, min(15, args.budget / max(t1, 1e-9))))
+    runs = [(t1, e1)]
+    for _ in range(reps - 1):
+        runs.append(one())
     gc.enable()
-    ts.sort()
+    totals = sorted(t for t, _ in runs)
+    ops = sorted(t - e for t, e in runs)          # total minus the time spent converting the result to NumPy
+    exports = sorted(e for _, e in runs)
     np.save(os.path.join(args.scratch, f"{lib}.npy"), first)
-    print(json.dumps({"median": statistics.median(ts), "min": ts[0], "p25": ts[len(ts) // 4],
-                      "p75": ts[(3 * len(ts)) // 4], "reps": len(ts), "peak_mb": peak_mb}))
+    print(json.dumps({"median": statistics.median(totals), "native": statistics.median(ops),
+                      "export": statistics.median(exports), "min": totals[0], "p25": totals[len(totals) // 4],
+                      "p75": totals[(3 * len(totals)) // 4], "reps": len(totals), "peak_mb": peak_mb}))
 
 
 def relerr(a, b):
@@ -826,7 +843,9 @@ def run_parent():
             rec.update({
                 "rmath_ms": r_rm["median"] * 1e3, "ref_ms": r_ref["median"] * 1e3,
                 "rmath_mb": r_rm["peak_mb"], "ref_mb": r_ref["peak_mb"],
-                "speedup": r_ref["median"] / r_rm["median"], "rel_err": err, "agrees": bool(err <= c["tol"]),
+                "speedup": r_ref["median"] / r_rm["median"], "rel_err": err,
+                "rmath_native_ms": r_rm["native"] * 1e3, "rmath_export_ms": r_rm["export"] * 1e3,
+                "speedup_native": r_ref["median"] / r_rm["native"], "view": bool(c.get("view")), "agrees": bool(err <= c["tol"]),
                 "reps": [r_rm["reps"], r_ref["reps"]], "ref_lib": refkey,
             })
             for lib in ("np", "jax"):
