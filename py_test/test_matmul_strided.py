@@ -45,7 +45,7 @@ def test_small_transposed_lhs(dtype, rtol):
     lhs_base = rng.standard_normal((3, 7)).astype(dtype)
     rhs = rng.standard_normal((3, 5)).astype(dtype)
 
-    lhs_view = _array(lhs_base.T.copy(), dtype).transpose()
+    lhs_view = _array(lhs_base, dtype).transpose()
     rhs_array = _array(rhs, dtype)
 
     _assert_matches_numpy_and_contiguous(
@@ -73,8 +73,8 @@ def test_both_operands_transposed(dtype, rtol):
     lhs_base = rng.standard_normal((3, 7)).astype(dtype)
     rhs_base = rng.standard_normal((5, 3)).astype(dtype)
 
-    lhs_view = _array(lhs_base.T.copy(), dtype).transpose()
-    rhs_view = _array(rhs_base.T.copy(), dtype).transpose()
+    lhs_view = _array(lhs_base, dtype).transpose()
+    rhs_view = _array(rhs_base, dtype).transpose()
 
     _assert_matches_numpy_and_contiguous(
         lhs_view, rhs_view, lhs_base.T, rhs_base.T, dtype, rtol
