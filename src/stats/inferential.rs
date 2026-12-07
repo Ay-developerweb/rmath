@@ -81,48 +81,149 @@ pub fn correlation_matrix(py: Python<'_>, arr: &Array) -> PyResult<Array> {
     }
 
     py.allow_threads(move || {
-        let data = arr.data();
-        let stats: Vec<(f64, f64)> = (0..n_vars).into_par_iter().map(|i| {
-            let row = &data[i * n_obs..(i + 1) * n_obs];
-            let mean = row.iter().sum::<f64>() / n_obs as f64;
-            let den = row.iter().map(|&x| (x - mean).powi(2)).sum::<f64>();
-            (mean, den)
-        }).collect();
-
-        let mut res_data = vec![0.0; n_vars * n_vars];
-        
-        // Compute symmetric correlation matrix
-        res_data.par_chunks_mut(n_vars).enumerate().for_each(|(i, res_row)| {
-            let (mi, den_i) = stats[i];
-            let row_i = &data[i * n_obs..(i + 1) * n_obs];
-            
-            for j in i..n_vars {
-                if i == j {
-                    res_row[j] = 1.0;
-                    continue;
-                }
-                let (mj, den_j) = stats[j];
-                let row_j = &data[j * n_obs..(j + 1) * n_obs];
-                
-                let num: f64 = row_i.iter().zip(row_j.iter())
-                    .map(|(&xi, &xj)| (xi - mi) * (xj - mj))
-                    .sum();
-                
-                let den = (den_i * den_j).sqrt();
-                let r = if den == 0.0 { 0.0 } else { num / den };
-                res_row[j] = r;
-            }
-        });
-
-        // Fill symmetric part
-        for i in 0..n_vars {
-            for j in 0..i {
-                res_data[i * n_vars + j] = res_data[j * n_vars + i];
-            }
+        if n_vars == 0 {
+            return Ok(Array::from_flat(Vec::new(), vec![0, 0]));
         }
 
-        Ok(Array::from_flat(res_data, vec![n_vars, n_vars]))
+        // Work on a contiguous view: the previous implementation read `data()`
+        // directly and panicked on transposed/sliced input.
+        let contig = arr.to_contiguous();
+        if contig.is_f32() {
+            Ok(correlation_matrix_f32(contig.data_f32(), n_vars, n_obs))
+        } else {
+            Ok(correlation_matrix_f64(contig.data(), n_vars, n_obs))
+        }
     })
+}
+
+/// Correlation matrix from a row-major `n_vars x n_obs` slice.
+///
+/// The rows are standardized once (centered and scaled to unit L2 norm) and
+/// the matrix product `Z * Z^T` is handed to the blocked gemm kernel. This
+/// replaces the old per-pair centered dot products, which re-read both rows
+/// O(V^2) times and never used the cache-friendly gemm path.
+fn correlation_matrix_f64(data: &[f64], n_vars: usize, n_obs: usize) -> Array {
+    // Per-row mean and sum of squared deviations, computed in parallel.
+    let stats: Vec<(f64, f64)> = (0..n_vars)
+        .into_par_iter()
+        .map(|i| {
+            let row = &data[i * n_obs..(i + 1) * n_obs];
+            let mean = row.iter().sum::<f64>() / n_obs as f64;
+            let den = row
+                .iter()
+                .map(|&x| {
+                    let d = x - mean;
+                    d * d
+                })
+                .sum::<f64>();
+            (mean, den)
+        })
+        .collect();
+
+    // Standardized copy Z. A constant row (den == 0) stays all zeros, which
+    // makes its off-diagonal correlations 0.0; the diagonal is forced to 1.0
+    // below, matching the previous behavior. NaN rows keep NaN (den != 0.0).
+    let mut z = vec![0.0f64; n_vars * n_obs];
+    z.par_chunks_mut(n_obs).enumerate().for_each(|(i, out)| {
+        let (mean, den) = stats[i];
+        let row = &data[i * n_obs..(i + 1) * n_obs];
+        if den != 0.0 {
+            let inv = 1.0 / den.sqrt();
+            for (o, &x) in out.iter_mut().zip(row) {
+                *o = (x - mean) * inv;
+            }
+        }
+    });
+
+    // G = Z * Z^T. Z is n_vars x n_obs row-major; as the right operand it is
+    // n_obs x n_vars with row stride 1 and column stride n_obs.
+    let mut res = vec![0.0f64; n_vars * n_vars];
+    unsafe {
+        crate::array::gemm::gemm_f64(
+            n_vars,
+            n_obs,
+            n_vars,
+            z.as_ptr(),
+            n_obs as isize,
+            1,
+            z.as_ptr(),
+            1,
+            n_obs as isize,
+            res.as_mut_ptr(),
+            n_vars as isize,
+            1,
+        );
+    }
+
+    // Force an exactly symmetric result and an exactly unit diagonal.
+    for i in 0..n_vars {
+        res[i * n_vars + i] = 1.0;
+        for j in 0..i {
+            res[i * n_vars + j] = res[j * n_vars + i];
+        }
+    }
+
+    Array::from_flat(res, vec![n_vars, n_vars])
+}
+
+/// f32 version of [`correlation_matrix_f64`]. Statistics are accumulated in
+/// f64 for accuracy, then the standardized matrix is multiplied in f32 so the
+/// result keeps the input dtype (matching `gram_matrix`/`covariance`).
+fn correlation_matrix_f32(data: &[f32], n_vars: usize, n_obs: usize) -> Array {
+    let stats: Vec<(f64, f64)> = (0..n_vars)
+        .into_par_iter()
+        .map(|i| {
+            let row = &data[i * n_obs..(i + 1) * n_obs];
+            let mean = row.iter().map(|&x| x as f64).sum::<f64>() / n_obs as f64;
+            let den = row
+                .iter()
+                .map(|&x| {
+                    let d = x as f64 - mean;
+                    d * d
+                })
+                .sum::<f64>();
+            (mean, den)
+        })
+        .collect();
+
+    let mut z = vec![0.0f32; n_vars * n_obs];
+    z.par_chunks_mut(n_obs).enumerate().for_each(|(i, out)| {
+        let (mean, den) = stats[i];
+        let row = &data[i * n_obs..(i + 1) * n_obs];
+        if den != 0.0 {
+            let inv = 1.0 / den.sqrt();
+            for (o, &x) in out.iter_mut().zip(row) {
+                *o = ((x as f64 - mean) * inv) as f32;
+            }
+        }
+    });
+
+    let mut res = vec![0.0f32; n_vars * n_vars];
+    unsafe {
+        crate::array::gemm::gemm_f32(
+            n_vars,
+            n_obs,
+            n_vars,
+            z.as_ptr(),
+            n_obs as isize,
+            1,
+            z.as_ptr(),
+            1,
+            n_obs as isize,
+            res.as_mut_ptr(),
+            n_vars as isize,
+            1,
+        );
+    }
+
+    for i in 0..n_vars {
+        res[i * n_vars + i] = 1.0;
+        for j in 0..i {
+            res[i * n_vars + j] = res[j * n_vars + i];
+        }
+    }
+
+    Array::from_flat_f32(res, vec![n_vars, n_vars])
 }
 
 /// Calculate the sample covariance between two variables.
