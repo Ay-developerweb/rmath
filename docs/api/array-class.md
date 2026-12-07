@@ -218,7 +218,7 @@ F = rm.Array([1.0, 2.0, 3.0]).broadcast_to((2, 3))  # shape (2, 3)
 | `argsort_desc` | `() -> list[int]` | Indices that sort the flat array descending |
 | `sort` | `() -> Array` | Return an ascending sorted copy |
 | `sort_desc` | `() -> Array` | Return a descending sorted copy |
-| `sort_inplace` | `() -> Array` | Return a sorted 1-D copy; the receiver is left unchanged |
+| `sort_inplace` | `() -> Array` | Sort the receiver in place (flattened to 1-D) and return the sorted array |
 | `value_counts` | `() -> (values, counts)` | Count occurrences of each unique value |
 
 ```python
@@ -226,6 +226,7 @@ a = rm.Array([3.0, 1.0, 2.0])
 
 print(a.argsort_desc())                   # [0, 2, 1]
 print(a.sort_inplace().to_list())         # [1.0, 2.0, 3.0]
+print(a.to_list())                        # [1.0, 2.0, 3.0]  (a itself is now sorted)
 
 sorted_a = rm.Array([1.0, 2.0, 3.0])
 print(sorted_a.searchsorted(rm.Array([2.5])))  # [2]
@@ -234,8 +235,9 @@ print(rm.Array([1.0, 1.0, 2.0]).value_counts())  # ([1.0, 2.0], [2, 1])
 ```
 
 ::: tip
-`sort_inplace` currently returns a sorted copy instead of mutating the
-receiver. Use `sort()` when you only need the result.
+`sort_inplace` flattens multi-dimensional input to 1-D, sorts the receiver in
+place, and returns the sorted array. Use `sort()` when you only need a sorted
+copy and want to keep the original order.
 :::
 
 ## Activation Functions

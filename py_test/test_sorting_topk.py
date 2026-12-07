@@ -60,3 +60,14 @@ def test_large_sort_and_unique():
     v = Vector.from_numpy(arr)
     v_sorted = v.sort()
     assert np.all(np.diff(v_sorted.to_numpy()) >= 0)
+
+def test_array_sort_inplace_mutates_receiver():
+    import rmath as rm
+
+    a = rm.Array([[3.0, 1.0], [2.0, 0.0]])
+    out = a.sort_inplace()
+    assert out.shape == (4,)
+    assert out.to_list() == [0.0, 1.0, 2.0, 3.0]
+    # The receiver itself must be sorted now, not just the returned copy.
+    assert a.shape == (4,)
+    assert a.to_list() == [0.0, 1.0, 2.0, 3.0]

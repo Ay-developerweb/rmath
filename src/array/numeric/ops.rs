@@ -2317,7 +2317,8 @@ impl Array {
         idx
     }
 
-    /// In-place sort (mutates self, returns sorted 1Ã—n Array).
+    /// In-place sort: sorts the flattened data, replaces `self` with the sorted
+    /// 1Ã—n array, and returns a copy of the new value.
     pub fn sort_inplace(&mut self) -> Self {
         let flat = self.to_contiguous();
         let data = flat.flat_f64();
@@ -2331,7 +2332,9 @@ impl Array {
         } else {
             sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
         }
-        self.same_dtype(Self::from_flat(sorted, vec![n]))
+        let out = self.same_dtype(Self::from_flat(sorted, vec![n]));
+        *self = out.clone();
+        out
     }
 
     /// Median of flattened array (uses quickselect).
