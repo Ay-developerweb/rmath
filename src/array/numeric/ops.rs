@@ -3831,12 +3831,17 @@ impl Array {
                                 for (row_idx, row) in block.chunks_mut(n).enumerate() {
                                     let i = first_row + row_idx;
                                     let a = &lhs[i * k..(i + 1) * k];
-                                    for j in 0..n {
-                                        let mut sum = 0.0_f32;
-                                        for p in 0..k {
-                                            sum += a[p] * rhs[p * n + j];
+                                    // Accumulate output columns together and traverse each RHS row contiguously.
+                                    let mut sums = [0.0_f32; 8];
+                                    for p in 0..k {
+                                        let a_value = a[p];
+                                        let rhs_row = &rhs[p * n..(p + 1) * n];
+                                        for j in 0..n {
+                                            sums[j] += a_value * rhs_row[j];
                                         }
-                                        row[j].write(sum);
+                                    }
+                                    for j in 0..n {
+                                        row[j].write(sums[j]);
                                     }
                                 }
                             });
@@ -3846,12 +3851,17 @@ impl Array {
                             .enumerate()
                         {
                             let a = &lhs[i * k..(i + 1) * k];
-                            for j in 0..n {
-                                let mut sum = 0.0_f32;
-                                for p in 0..k {
-                                    sum += a[p] * rhs[p * n + j];
+                            // Accumulate output columns together and traverse each RHS row contiguously.
+                            let mut sums = [0.0_f32; 8];
+                            for p in 0..k {
+                                let a_value = a[p];
+                                let rhs_row = &rhs[p * n..(p + 1) * n];
+                                for j in 0..n {
+                                    sums[j] += a_value * rhs_row[j];
                                 }
-                                row[j].write(sum);
+                            }
+                            for j in 0..n {
+                                row[j].write(sums[j]);
                             }
                         }
                     }
@@ -3874,12 +3884,17 @@ impl Array {
                                 for (row_idx, row) in block.chunks_mut(n).enumerate() {
                                     let i = first_row + row_idx;
                                     let a = &lhs[i * k..(i + 1) * k];
-                                    for j in 0..n {
-                                        let mut sum = 0.0_f64;
-                                        for p in 0..k {
-                                            sum += a[p] * rhs[p * n + j];
+                                    // Accumulate output columns together and traverse each RHS row contiguously.
+                                    let mut sums = [0.0_f64; 8];
+                                    for p in 0..k {
+                                        let a_value = a[p];
+                                        let rhs_row = &rhs[p * n..(p + 1) * n];
+                                        for j in 0..n {
+                                            sums[j] += a_value * rhs_row[j];
                                         }
-                                        row[j].write(sum);
+                                    }
+                                    for j in 0..n {
+                                        row[j].write(sums[j]);
                                     }
                                 }
                             });
@@ -3889,12 +3904,17 @@ impl Array {
                             .enumerate()
                         {
                             let a = &lhs[i * k..(i + 1) * k];
-                            for j in 0..n {
-                                let mut sum = 0.0_f64;
-                                for p in 0..k {
-                                    sum += a[p] * rhs[p * n + j];
+                            // Accumulate output columns together and traverse each RHS row contiguously.
+                            let mut sums = [0.0_f64; 8];
+                            for p in 0..k {
+                                let a_value = a[p];
+                                let rhs_row = &rhs[p * n..(p + 1) * n];
+                                for j in 0..n {
+                                    sums[j] += a_value * rhs_row[j];
                                 }
-                                row[j].write(sum);
+                            }
+                            for j in 0..n {
+                                row[j].write(sums[j]);
                             }
                         }
                     }
