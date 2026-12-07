@@ -175,7 +175,7 @@ Hand-written NumPy back-propagation for the same models, for a fairer eager-mode
 
 ## A second machine: 8-thread Windows laptop
 
-The same suite on 8 logical CPUs, Windows-11, Python 3.13.5, NumPy 2.5.2, SciPy 1.18.1 (speed only; peak memory is read from `/proc` and is Linux-only). The speed-up is rmath relative to the reference, so above 1× rmath is faster.
+The same suite on 8 logical CPUs, Windows-11, Python 3.13.5, NumPy 2.5.2, SciPy 1.18.1 (speed only: that run predates cross-platform memory measurement). The speed-up is rmath relative to the reference, so above 1× rmath is faster.
 
 On this machine rmath is faster on **22**, ties on **1** and is slower on **17** of 40 cases (geometric mean 1.20× against NumPy/SciPy, versus 0.91× on the 2-core VM). More cores help rmath on `solve`, `inv`, pooling and reductions. Correlation matrix, OLS normal equations, point-cloud multiply, 3-D transpose and batched matmul stay slower, and Tensor autodiff is slower than JAX on both machines.
 
@@ -268,7 +268,7 @@ pip install rmath-py numpy scipy jax
 cd benchmarks/heavy
 python run_matrix.py --out results.json            # about 10 minutes
 python run_matrix.py --scale 0.05 --out smoke.json  # quick check
-python make_report_matrix.py --main results.json --out report.md
+python make_report_matrix.py --main results.json [--second other_machine.json] --out report.md
 ```
 
 <style>

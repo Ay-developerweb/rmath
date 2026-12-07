@@ -156,7 +156,7 @@ if args.second:
     pairs = [(r, r2[r["case"]]) for r in rows if r["case"] in r2]
     w("## A second machine: 8-thread Windows laptop\n")
     w(f"The same suite on {M2['cpus']} logical CPUs, {M2['platform'].split('-10.')[0]}, Python {M2['python']}, NumPy {M2['numpy']}, SciPy {M2['scipy']} "
-      "(speed only; peak memory is read from `/proc` and is Linux-only). The speed-up is rmath relative to the reference, so above 1× rmath is faster.\n")
+      "(speed only: that run predates cross-platform memory measurement). The speed-up is rmath relative to the reference, so above 1× rmath is faster.\n")
     a = [b["speedup"] for _, b in pairs]
     w(f"On this machine rmath is faster on **{sum(verdict(v)=='win' for v in a)}**, ties on **{sum(verdict(v)=='tie' for v in a)}** and is slower on "
       f"**{sum(verdict(v)=='loss' for v in a)}** of {len(a)} cases (geometric mean {geo(v for (r, b) in pairs if r['reference']!='jax' for v in [b['speedup']]):.2f}× against NumPy/SciPy, "

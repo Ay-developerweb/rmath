@@ -645,7 +645,7 @@ def _(lib):
 
 # ================================================================================ runner
 def _vm(field):
-    """Linux only (/proc). Elsewhere memory is reported as unavailable; timing still works."""
+    """Linux: exact resident-set values from /proc (VmRSS, VmHWM)."""
     try:
         with open("/proc/self/status") as fh:
             for line in fh:
@@ -656,6 +656,75 @@ def _vm(field):
     return float("nan")
 
 
+def rss_of(pid):
+    """Resident size in MB of ANOTHER process, on any OS (psutil if present, else ctypes / /proc / ps)."""
+    try:
+        import psutil
+        return psutil.Process(pid).memory_info().rss / 2**20
+    except Exception:
+        pass
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            k32.OpenProcess.restype = wintypes.HANDLE
+            k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            h = k32.OpenProcess(0x0400 | 0x0010, False, pid)     # QUERY_INFORMATION | VM_READ
+            if not h:
+                return float("nan")
+            pmc = PMC()
+            pmc.cb = ctypes.sizeof(PMC)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+            ok = psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb)
+            k32.CloseHandle(h)
+            return pmc.WorkingSetSize / 2**20 if ok else float("nan")
+        if os.path.exists(f"/proc/{pid}/status"):
+            for line in open(f"/proc/{pid}/status"):
+                if line.startswith("VmRSS"):
+                    return int(line.split()[1]) / 1024.0
+        out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout
+        return int(out.strip()) / 1024.0
+    except Exception:
+        return float("nan")
+
+
+EXTERNAL = bool(os.environ.get("RM_BENCH_EXTERNAL")) or not os.path.exists("/proc/self/clear_refs")
+
+
+def measure_peak(fn):
+    """One call of fn -> (output, peak MB above the resident size before the call, or None).
+
+    Linux: reset and read the kernel's high-water mark (exact, done in-process).
+    Elsewhere: the parent process polls this process's resident size every ~2 ms between the
+    `start` and `stop` marker files, so a busy interpreter cannot starve the sampler.  A spike
+    shorter than the poll interval can be missed; large temporaries last far longer."""
+    if not EXTERNAL:
+        base = _vm("VmRSS")
+        try:
+            with open("/proc/self/clear_refs", "w") as fh:
+                fh.write("5")
+        except OSError:
+            pass
+        out = fn()
+        return out, max(_vm("VmHWM") - base, 0.0)
+    open(os.path.join(args.scratch, "start"), "w").close()
+    time.sleep(0.05)                                  # let the parent record the baseline
+    out = fn()
+    time.sleep(0.01)
+    open(os.path.join(args.scratch, "stop"), "w").close()
+    time.sleep(0.05)
+    return out, None
+
+
 def run_child(name, lib):
     case = next(c for c in CASES if c["name"] == name)
     gc.collect()
@@ -664,14 +733,7 @@ def run_child(name, lib):
     if lib == "jax":                               # compile once so memory reflects execution, not XLA's compiler
         warm = np.asarray(fn(), dtype=float)
         gc.collect()
-    base = _vm("VmRSS")
-    try:
-        with open("/proc/self/clear_refs", "w") as fh:
-            fh.write("5")                          # reset the peak-RSS high-water mark
-    except OSError:
-        pass
-    out = fn()                                     # cold call: allocator has nothing cached, so the peak is honest
-    peak = _vm("VmHWM")
+    out, peak_mb = measure_peak(fn)                # cold call: allocator has nothing cached, so the peak is honest
     first = warm if warm is not None else np.asarray(out, dtype=float)   # value of the very first call
     del out
     # timing
@@ -689,7 +751,7 @@ def run_child(name, lib):
     ts.sort()
     np.save(os.path.join(args.scratch, f"{lib}.npy"), first)
     print(json.dumps({"median": statistics.median(ts), "min": ts[0], "p25": ts[len(ts) // 4],
-                      "p75": ts[(3 * len(ts)) // 4], "reps": len(ts), "peak_mb": (max(peak - base, 0.0) if peak == peak and base == base else None)}))
+                      "p75": ts[(3 * len(ts)) // 4], "reps": len(ts), "peak_mb": peak_mb}))
 
 
 def relerr(a, b):
@@ -698,6 +760,31 @@ def relerr(a, b):
         return float("inf")
     d = max(float(np.max(np.abs(b))), 1e-300)
     return float(np.max(np.abs(a - b)) / d)
+
+
+def run_proc(cmd, scratch):
+    """Run a child; on non-Linux also sample its resident size between the start/stop marker files."""
+    if not EXTERNAL:
+        return subprocess.run(cmd, capture_output=True, text=True), None
+    for f in ("start", "stop"):
+        try:
+            os.remove(os.path.join(scratch, f))
+        except OSError:
+            pass
+    env = dict(os.environ, RM_BENCH_EXTERNAL="1")
+    pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    start, stop = os.path.join(scratch, "start"), os.path.join(scratch, "stop")
+    base, peak = None, 0.0
+    while pr.poll() is None:
+        if os.path.exists(start) and not os.path.exists(stop):
+            v = rss_of(pr.pid)
+            if v == v:
+                base = v if base is None else base
+                peak = max(peak, v)
+        time.sleep(0.002)
+    so, se = pr.communicate()
+    res = subprocess.CompletedProcess(cmd, pr.returncode, so, se)
+    return res, (max(peak - base, 0.0) if base is not None else None)
 
 
 def _fmb(v):
@@ -717,7 +804,7 @@ def run_parent():
             for lib in c["libs"]:
                 cmd = [sys.executable, os.path.abspath(__file__), "--child", c["name"], lib, "--scratch", scratch,
                        "--scale", str(SCALE), "--budget", str(args.budget)] + (["--threads", str(args.threads)] if args.threads else [])
-                p = subprocess.run(cmd, capture_output=True, text=True)
+                p, ext_peak = run_proc(cmd, scratch)
                 if p.returncode != 0:
                     err = (p.stderr.strip().splitlines() or ["?"])[-1]
                     print(f"  {c['suite']:11} {c['name']:48} {lib} ERROR {err[:120]}", flush=True)
@@ -725,6 +812,8 @@ def run_parent():
                     ok = False
                     continue
                 outs[lib] = json.loads(p.stdout.strip().splitlines()[-1])
+                if EXTERNAL:
+                    outs[lib]["peak_mb"] = ext_peak
             if "rm" not in outs or not ok and "rm" not in outs:
                 results.append(rec)
                 continue
