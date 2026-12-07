@@ -132,7 +132,7 @@ print(a.grad)  # ones(8, 3)
 |--------|-------------|
 | `reshape(new_shape)` | Reshape |
 | `t()` | Transpose |
-| `transpose()` | Transpose |
+| `transpose()` | Transpose the last two axes (Tensor autograd keeps matrix-transpose semantics; `Array.transpose()` reverses all axes) |
 
 ```python
 import rmath as rm

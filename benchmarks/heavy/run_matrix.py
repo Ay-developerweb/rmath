@@ -6,8 +6,8 @@ What is different from run_heavy.py
   * cases are written in each library's own idiom.  rmath is NOT assumed to mirror NumPy:
     e.g. `Array.covariance()` takes columns as variables, `rm.stats.correlation_matrix`
     takes rows as variables, reductions take `axis=0/1` on 2-D data only (3-D data is
-    reduced by reshaping to 2-D first), `Array.softmax()` is row-wise, `transpose()` on
-    3-D swaps the last two axes, `cumsum` is flat.  Every case checks the numbers agree;
+    reduced by reshaping to 2-D first), `Array.softmax()` is row-wise, `transpose()`
+    reverses all axes (use `.mT` / `swapaxes(-1, -2)` for batched matrices), `cumsum` is flat.  Every case checks the numbers agree;
   * timing: warm-up, then median of repeats with the garbage collector off.
 
 Usage:
@@ -422,8 +422,8 @@ def _(lib):
     Q, K, V = (R(82 + i).standard_normal((B, S, D)) for i in range(3))
     if lib == "rm":
         q, k, v = A(Q), A(K), A(V)
-        # rmath: 3-D transpose() swaps the last two axes; softmax() is over the last axis
-        return lambda: N((q.matmul(k.transpose()) * (1.0 / math.sqrt(D))).softmax().matmul(v))
+        # rmath: .mT swaps the last two axes; softmax() is over the last axis
+        return lambda: N((q.matmul(k.mT) * (1.0 / math.sqrt(D))).softmax().matmul(v))
     if lib == "jax":
         import jax
         import jax.numpy as jnp
@@ -487,7 +487,7 @@ def _(lib):
     X = R(90).standard_normal((cnt(64), dim(512), dim(512)))
     if lib == "rm":
         a = A(X)
-        return lambda: N(a.transpose())          # last two axes
+        return lambda: N(a.mT)                   # last two axes (batched matrix transpose)
     return lambda: np.ascontiguousarray(X.transpose(0, 2, 1))
 
 

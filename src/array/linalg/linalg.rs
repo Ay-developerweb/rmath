@@ -76,14 +76,20 @@ impl Array {
         solve_dispatch(self, b)
     }
 
-    /// Return the transpose of the matrix.
+    /// Return the transpose, reversing all axes (NumPy rule). Zero-copy view.
+    /// For a batch of matrices use `swapaxes(-1, -2)` or `.mT` instead.
     #[pyo3(name = "transpose")]
     pub fn transpose_py(&self) -> Self {
-        self.transpose_internal()
+        self.transpose_full_internal()
     }
 
-    /// Shortcut for transpose.
-    pub fn t(&self) -> Self { self.transpose_internal() }
+    /// Alias for `transpose()`.
+    pub fn t(&self) -> Self { self.transpose_full_internal() }
+
+    /// Swap two axes (negative indices allowed). Zero-copy view.
+    pub fn swapaxes(&self, axis1: isize, axis2: isize) -> PyResult<Self> {
+        self.swapaxes_internal(axis1, axis2)
+    }
 
     /// Compute the determinant of a square matrix.
     pub fn det(&self, py: Python<'_>) -> PyResult<f64> { py.allow_threads(|| self.det_internal()) }
@@ -284,7 +290,7 @@ pub fn rank(py: Python<'_>, a: &Array) -> usize { py.allow_threads(|| a.rank_int
 
 #[pyfunction]
 #[pyo3(name = "transpose")]
-pub fn transpose(a: &Array) -> Array { a.transpose_internal() }
+pub fn transpose(a: &Array) -> Array { a.transpose_full_internal() }
 
 #[pyfunction(signature = (a, mode = "reduced"))]
 #[pyo3(name = "qr")]

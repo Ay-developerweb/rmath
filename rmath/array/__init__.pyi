@@ -968,10 +968,12 @@ class Array:
         """
         ...
     def transpose(self) -> "Array":
-        """Transpose the matrix (swap rows and columns).
+        """Reverse all axes (NumPy rule); a zero-copy view.
+
+        For a batch of matrices use ``swapaxes(-1, -2)`` or ``.mT``.
 
         Returns:
-            A new Array with axes swapped (2D only).
+            An Array view with the axes reversed.
 
         Example:
             >>> Array([[1, 2, 3], [4, 5, 6]]).transpose()
@@ -982,10 +984,10 @@ class Array:
         """
         ...
     def t(self) -> "Array":
-        """Shorthand for ``transpose()`` (2D only).
+        """Alias for ``transpose()`` (reverses all axes).
 
         Returns:
-            A new transposed Array.
+            A transposed Array view.
 
         Example:
             >>> Array([[1, 2], [3, 4]]).t()
@@ -993,6 +995,17 @@ class Array:
                    [ 1.0000,  3.0000],
                    [ 2.0000,  4.0000]])
         """
+        ...
+    def swapaxes(self, axis1: int, axis2: int) -> "Array":
+        """Swap two axes (negative indices allowed); a zero-copy view."""
+        ...
+    @property
+    def T(self) -> "Array":
+        """Same as ``transpose()``: reverses all axes."""
+        ...
+    @property
+    def mT(self) -> "Array":
+        """Swap the last two axes (batched matrix transpose); a zero-copy view."""
         ...
     def slice_rows(self, start: int, end: int) -> "Array":
         """Return rows ``[start, end)``.

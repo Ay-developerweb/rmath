@@ -56,6 +56,41 @@ def test_array_linear_algebra():
             if i == j: assert val == pytest.approx(1.0)
             else: assert val == pytest.approx(0.0)
 
+def test_transpose_reverses_all_axes_like_numpy():
+    import numpy as np
+    x = np.arange(24.0).reshape(2, 3, 4)
+    a = Array.from_numpy(x)
+    for got in (a.transpose(), a.t(), a.T):
+        assert got.shape == (4, 3, 2)
+        assert np.array_equal(got.to_numpy(), x.transpose())
+    import rmath.linalg as la
+    assert np.array_equal(la.transpose(a).to_numpy(), x.transpose())
+    # 2-D and 1-D unchanged
+    m = np.arange(6.0).reshape(2, 3)
+    assert np.array_equal(Array.from_numpy(m).transpose().to_numpy(), m.T)
+    v = np.arange(3.0)
+    assert np.array_equal(Array.from_numpy(v).transpose().to_numpy(), v)
+
+
+def test_swapaxes_and_mT():
+    import numpy as np
+    x = np.arange(120.0).reshape(2, 3, 4, 5)
+    a = Array.from_numpy(x)
+    assert np.array_equal(a.mT.to_numpy(), np.swapaxes(x, -1, -2))
+    assert np.array_equal(a.swapaxes(-1, -2).to_numpy(), np.swapaxes(x, -1, -2))
+    assert np.array_equal(a.swapaxes(0, 2).to_numpy(), np.swapaxes(x, 0, 2))
+    assert np.array_equal(a.swapaxes(1, 1).to_numpy(), x)
+    with pytest.raises(ValueError):
+        a.swapaxes(0, 4)
+    with pytest.raises(ValueError):
+        a.swapaxes(-5, 0)
+    # batched matmul with mT matches numpy
+    q = np.random.default_rng(0).standard_normal((3, 4, 5))
+    k = np.random.default_rng(1).standard_normal((3, 4, 5))
+    got = Array.from_numpy(q).matmul(Array.from_numpy(k).mT).to_numpy()
+    assert np.allclose(got, q @ k.transpose(0, 2, 1))
+
+
 def test_array_tools():
     m = Array([[1.0, 2.0], [3.0, 4.0]])
     assert m.transpose().to_list() == [[1.0, 3.0], [2.0, 4.0]]
