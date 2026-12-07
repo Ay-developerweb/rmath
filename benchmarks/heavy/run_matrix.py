@@ -239,7 +239,7 @@ def _(lib):
     Rz = np.array([[math.cos(th), -math.sin(th), 0], [math.sin(th), math.cos(th), 0], [0, 0, 1]])
     if lib == "rm":
         p, rt = A(P), A(Rz.T.copy())
-        return lambda: p.matmul(rt)              # keep NumPy conversion outside the timed callable
+        return lambda: N(p.matmul(rt))
     return lambda: P @ Rz.T
 
 
@@ -734,13 +734,7 @@ def run_child(name, lib):
         warm = np.asarray(fn(), dtype=float)
         gc.collect()
     out, peak_mb = measure_peak(fn)                # cold call: allocator has nothing cached, so the peak is honest
-    # Normalize only the first result for cross-library comparison; keep this outside timing.
-    if warm is not None:
-        first = warm
-    elif lib == "rm":
-        first = np.asarray(N(out), dtype=float)
-    else:
-        first = np.asarray(out, dtype=float)
+    first = warm if warm is not None else np.asarray(out, dtype=float)   # value of the very first call
     del out
     # timing
     gc.disable()
