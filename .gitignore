@@ -58,6 +58,10 @@ HARNESS_LOG.md
 *.egg-info/
 *.egg-info
 
+# Local wheel downloads (CI artifacts)
+/dist/
+/dist-ci/
+
 # Data files that shouldn't be in git
 projects/rmath_cli/telemetry.csv
 benchmarks/*.png
