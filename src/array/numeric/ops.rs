@@ -1,4 +1,4 @@
-use crate::array::core::{Array, PAR_THRESHOLD};
+use crate::array::core::{Array, ArrayStorage, PAR_THRESHOLD};
 use crate::array::core::array_bool::ArrayBool;
 use crate::vector::kernels::{
     map_kernel, map_kernel_f32, zip_kernel, zip_kernel_f32,
@@ -177,6 +177,63 @@ fn compute_sum_axis0(contig: &Array, r: usize, c: usize) -> Vec<f64> {
             sums
         }
     }
+}
+
+
+/// Compare f64 values using the same total IEEE-754 ordering as the existing
+/// sort-based implementation, including its placement of NaNs and signed zero.
+#[inline(always)]
+fn compare_f64_total(a: &f64, b: &f64) -> std::cmp::Ordering {
+    crate::vector::core::f64_to_sortable_u64(*a)
+        .cmp(&crate::vector::core::f64_to_sortable_u64(*b))
+}
+
+/// Gather values into the single mutable selection buffer. Strided views are
+/// read directly from their backing storage, avoiding an intermediate
+/// contiguous Array followed by a second Vec copy.
+fn selection_values_f64(array: &Array) -> Vec<f64> {
+    let n = array.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    if array.is_contiguous() {
+        return if array.is_f32() {
+            array.data_f32().iter().map(|&value| value as f64).collect()
+        } else {
+            array.data().to_vec()
+        };
+    }
+
+    let (f64_data, f32_data): (Option<&[f64]>, Option<&[f32]>) = match &array.storage {
+        ArrayStorage::Inline(values, len) => (Some(&values[..*len]), None),
+        ArrayStorage::Heap(values) => (Some(values.as_slice()), None),
+        ArrayStorage::InlineF32(values, len) => (None, Some(&values[..*len])),
+        ArrayStorage::HeapF32(values) => (None, Some(values.as_slice())),
+    };
+
+    let mut result = Vec::with_capacity(n);
+    let mut indices = vec![0usize; array.ndim()];
+    let mut source_offset = array.offset as isize;
+    for _ in 0..n {
+        let source_index = source_offset as usize;
+        let value = if let Some(values) = f64_data {
+            values[source_index]
+        } else {
+            f32_data.expect("float32 storage is present")[source_index] as f64
+        };
+        result.push(value);
+
+        for axis in (0..array.ndim()).rev() {
+            indices[axis] += 1;
+            source_offset += array.strides[axis];
+            if indices[axis] < array.shape[axis] {
+                break;
+            }
+            source_offset -= indices[axis] as isize * array.strides[axis];
+            indices[axis] = 0;
+        }
+    }
+    result
 }
 
 #[pymethods]
@@ -2337,33 +2394,27 @@ impl Array {
         out
     }
 
-    /// Median of flattened array (uses quickselect).
+    /// Median of flattened array using one-copy introselect.
     pub fn median(&self) -> f64 {
-        let flat = self.to_contiguous();
-        let mut data: Vec<f64> = flat.flat_f64().to_vec();
+        let mut data = selection_values_f64(self);
         let n = data.len();
         if n == 0 {
             return f64::NAN;
         }
-        if n == 1 {
-            return data[0];
-        }
         let mid = n / 2;
-        if n % 2 == 0 {
-            data.select_nth_unstable_by(mid - 1, |&a, &b| {
-                crate::vector::core::f64_to_sortable_u64(a).cmp(&crate::vector::core::f64_to_sortable_u64(b))
-            });
-            let v1 = data[mid - 1];
-            data.select_nth_unstable_by(mid, |&a, &b| {
-                crate::vector::core::f64_to_sortable_u64(a).cmp(&crate::vector::core::f64_to_sortable_u64(b))
-            });
-            let v2 = data[mid];
-            (v1 + v2) / 2.0
+        let (lower, upper, _) = data.select_nth_unstable_by(mid, compare_f64_total);
+        let upper = *upper;
+        if n % 2 == 1 {
+            upper
         } else {
-            data.select_nth_unstable_by(mid, |&a, &b| {
-                crate::vector::core::f64_to_sortable_u64(a).cmp(&crate::vector::core::f64_to_sortable_u64(b))
-            });
-            data[mid]
+            let lower = lower.iter().copied()
+                .max_by_key(|&value| crate::vector::core::f64_to_sortable_u64(value))
+                .expect("even non-empty input has a lower median");
+            if self.is_f32() {
+                ((lower as f32 + upper as f32) / 2.0_f32) as f64
+            } else {
+                (lower + upper) / 2.0
+            }
         }
     }
 
@@ -2679,25 +2730,33 @@ impl Array {
         sum_sq_f64(&flat.flat_f64()).sqrt()
     }
 
-    /// Percentile at given q (0-100).
+    /// Percentile at given q (0-100), using one-copy introselect.
     #[pyo3(signature = (q))]
     pub fn percentile(&self, q: f64) -> f64 {
-        let flat = self.to_contiguous();
-        let data = flat.flat_f64();
+        let mut data = selection_values_f64(self);
         let n = data.len();
         if n == 0 { return f64::NAN; }
         if n == 1 { return data[0]; }
-        let mut sorted: Vec<f64> = data.to_vec();
-        if n >= PAR_THRESHOLD {
-            sorted.par_sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
-        } else {
-            sorted.sort_unstable_by_key(|&x| crate::vector::core::f64_to_sortable_u64(x));
-        }
         let idx = (q / 100.0) * (n - 1) as f64;
         let lo = idx.floor() as usize;
         let hi = idx.ceil() as usize;
-        if lo == hi { sorted[lo] }
-        else { let frac = idx - lo as f64; sorted[lo] * (1.0 - frac) + sorted[hi] * frac }
+        if lo == hi {
+            let (_, value, _) = data.select_nth_unstable_by(lo, compare_f64_total);
+            *value
+        } else {
+            let (_, lower, upper_partition) = data.select_nth_unstable_by(lo, compare_f64_total);
+            let lower = *lower;
+            let upper_index = hi - lo - 1;
+            let (_, upper, _) = upper_partition.select_nth_unstable_by(upper_index, compare_f64_total);
+            let upper = *upper;
+            let frac = idx - lo as f64;
+            if self.is_f32() {
+                let frac = frac as f32;
+                (lower as f32 * (1.0_f32 - frac) + upper as f32 * frac) as f64
+            } else {
+                lower * (1.0 - frac) + upper * frac
+            }
+        }
     }
 
     /// Top-k largest or smallest elements. Returns (values, indices).
