@@ -52,7 +52,7 @@ def cholesky(a: Any) -> Array:
     ...
 
 def transpose(a: Any) -> Array:
-    """Return the transpose of a matrix."""
+    """Reverse all axes of an array (NumPy rule). For batches use ``Array.swapaxes(-1, -2)``."""
     ...
 def rank(a: Any) -> int:
     """Compute the numerical rank of a matrix."""

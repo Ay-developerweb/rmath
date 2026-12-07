@@ -192,8 +192,11 @@ print(a.nanargmax())  # 2
 |--------|-----------|-------------|
 | `reshape` | `(new_shape) -> Array` | Reshape |
 | `flatten` | `() -> Array` | Flatten to 1D |
-| `transpose` | `() -> Array` | Transpose |
-| `t` | `() -> Array` | Transpose (alias) |
+| `transpose` | `() -> Array` | Reverse all axes (NumPy rule); zero-copy view |
+| `t` | `() -> Array` | Alias of `transpose()` |
+| `swapaxes` | `(axis1, axis2) -> Array` | Swap two axes (negative allowed); zero-copy view |
+| `T` | property | Same as `transpose()` |
+| `mT` | property | Swap the last two axes (batched matrix transpose) |
 | `squeeze` | `() -> Array` | Remove size-1 dims |
 | `expand_dims` | `(axis) -> Array` | Add size-1 dim |
 | `pad` | `(pad_width, value) -> Array` | Pad array |
@@ -205,7 +208,13 @@ A = rm.Array.rand(4, 3)
 B = A.reshape([3, 4])
 C = A.flatten()       # shape (12,)
 D = A.t()             # shape (3, 4)
-E = A.transpose()     # same as t()
+E = A.transpose()     # same as t() and A.T
+
+# 3-D batch of matrices: transpose() reverses ALL axes, like NumPy.
+B3 = rm.Array.rand(8, 4, 3)
+B3.transpose().shape  # (3, 4, 8)
+B3.mT.shape           # (8, 3, 4)  last two axes only
+B3.swapaxes(-1, -2).shape  # (8, 3, 4)
 F = rm.Array([1.0, 2.0, 3.0]).broadcast_to((2, 3))  # shape (2, 3)
 ```
 

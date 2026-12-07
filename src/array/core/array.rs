@@ -917,6 +917,32 @@ impl Array {
         }
     }
 
+    /// Swap two axes (negative indices count from the end). Zero-copy view.
+    pub fn swapaxes_internal(&self, axis1: isize, axis2: isize) -> PyResult<Self> {
+        let nd = self.ndim() as isize;
+        let norm = |a: isize| -> PyResult<usize> {
+            let v = if a < 0 { a + nd } else { a };
+            if v < 0 || v >= nd {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "axis {} is out of bounds for an array with {} dimension(s)", a, nd
+                )));
+            }
+            Ok(v as usize)
+        };
+        let (i, j) = (norm(axis1)?, norm(axis2)?);
+        let mut new_shape = self.shape.clone();
+        let mut new_strides = self.strides.clone();
+        new_shape.swap(i, j);
+        new_strides.swap(i, j);
+        Ok(Array {
+            storage: self.storage.clone(),
+            shape: new_shape,
+            strides: new_strides,
+            offset: self.offset,
+            dtype: self.dtype.clone(),
+        })
+    }
+
     /// Full transpose: reverse ALL axes (numpy `.T` rule). Zero-copy view.
     pub fn transpose_full_internal(&self) -> Self {
         let nd = self.ndim();

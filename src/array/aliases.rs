@@ -40,4 +40,11 @@ impl Array {
     pub fn get_t(&self) -> Self {
         self.transpose_full_internal()
     }
+
+    /// Matrix transpose of the last two axes (batched matrices). Zero-copy view.
+    #[getter]
+    #[pyo3(name = "mT")]
+    pub fn get_mt(&self) -> Self {
+        self.transpose_internal()
+    }
 }

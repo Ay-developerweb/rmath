@@ -11,6 +11,7 @@ Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet
 0.1.5 is the most recent release.
 
 ### Added
+- `Array.swapaxes(axis1, axis2)` and the `Array.mT` property (swap the last two axes)
 - `Generator` objects with independent, reproducible streams
   (`rmath.array.Generator`), plus module-level `permutation`, `integers`
   (torch-style alias `randint`) and `choice` (numpy semantics)
@@ -27,6 +28,7 @@ Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet
   health files
 
 ### Changed
+- **`Array.transpose()`, `Array.t()` and `rmath.linalg.transpose()` now reverse all axes**, matching NumPy and the `.T` property. In 0.1.5 they swapped only the last two axes, which only differs for arrays with three or more dimensions. Use the new `swapaxes(-1, -2)` or the `mT` property for the old batched-matrix behavior.
 - Reductions (`sum`, `mean`, `min`, `max`, `std`, `var`, ...) accept `axis=`
   (NumPy) and `dim=` (PyTorch) interchangeably with `keepdims`, and default to
   PyTorch's conventions; `Array.T` added
