@@ -6,7 +6,7 @@ title: Matrix, N-D and Tensor benchmarks
 
 Heavy `Array` and `Tensor` workloads from finance, engineering, data analysis and machine learning, measured for **speed and peak memory**, against NumPy, SciPy and JAX. The [Vector / element-wise benchmarks](/benchmarks) are on their own page.
 
-**Machine:** 2 vCPU cloud VM, Linux-6.18.44-fc-v1252-x86_64, Python 3.13.18, NumPy 2.5.5, SciPy 1.18.1, JAX 0.12.1 (CPU), default thread pools, release wheel of rmath 0.2.0. These are small-VM numbers: on a machine with more cores the picture shifts (see the note at the end).
+**Machine:** 2 vCPU cloud VM, Linux-6.18.44-fc-v1252-x86_64, Python 3.13.18, NumPy 2.5.5, SciPy 1.18.1, JAX 0.12.1 (CPU), default thread pools, release wheel of rmath 0.2.0. These are small-VM numbers: on a machine with more cores the picture shifts (see the second-machine table below).
 
 ## Summary
 
@@ -172,6 +172,55 @@ Hand-written NumPy back-propagation for the same models, for a fairer eager-mode
 | MLP training step with Adam | 169 ms | 200 ms | 50.2 ms |
 | Softmax classifier forward + backward | 207 ms | 92.3 ms | 28.8 ms |
 | Ridge regression gradient | 620 ms | 222 ms | 24.1 ms |
+
+## A second machine: 8-thread Windows laptop
+
+The same suite on 8 logical CPUs, Windows-11, Python 3.13.5, NumPy 2.5.2, SciPy 1.18.1 (speed only; peak memory is read from `/proc` and is Linux-only). The speed-up is rmath relative to the reference, so above 1× rmath is faster.
+
+On this machine rmath is faster on **22**, ties on **1** and is slower on **17** of 40 cases (geometric mean 1.20× against NumPy/SciPy, versus 0.91× on the 2-core VM). More cores help rmath on `solve`, `inv`, pooling and reductions. Correlation matrix, OLS normal equations, point-cloud multiply, 3-D transpose and batched matmul stay slower, and Tensor autodiff is slower than JAX on both machines.
+
+| Case | 2-core Linux VM | 8-thread Windows laptop |
+|---|---:|---:|
+| Covariance matrix of returns | 1.01× | 1.10× |
+| Correlation matrix of returns | 0.10× | 0.13× |
+| Variance of 20k portfolios  wSw' | 1.52× | 1.27× |
+| Correlated Monte-Carlo + VaR(5%) | 1.58× | 0.90× |
+| Min-variance weights  solve(S, mu) | 0.95× | 0.75× |
+| PCA of covariance (eigh) | 0.94× | 1.16× |
+| OLS via normal equations | 0.45× | 0.22× |
+| Least squares via QR | 0.66× | 0.64× |
+| Cholesky + log-determinant | 0.98× | 0.99× |
+| Dense solve, many right-hand sides | 1.00× | 1.22× |
+| Modal analysis (symmetric eigh) | 1.13× | 1.12× |
+| Matrix inverse | 1.49× | 1.15× |
+| FFT power spectrum | 0.47× | 0.79× |
+| FIR filter (FFT convolution) | 0.47× | 0.86× |
+| 3-D point-cloud rotation | 0.37× | 0.42× |
+| 2x2 average pooling (grid coarsening) | 0.72× | 1.19× |
+| Pairwise distances (cdist) | 0.63× | 0.94× |
+| Column z-score | 0.77× | 1.33× |
+| Row sums / column means | 2.00× | 2.86× |
+| Column standard deviation | 2.20× | 4.26× |
+| Transpose to a new contiguous array | 0.88× | 1.10× |
+| Global median and 95th percentile | 0.63× | 0.77× |
+| Row-wise argmax | 0.33× | 1.89× |
+| Cosine-similarity matrix | 0.78× | 1.24× |
+| Dense layer + ReLU | 1.54× | 1.72× |
+| Softmax cross-entropy loss | 1.31× | 7.02× |
+| Layer normalisation | 2.14× | 1.75× |
+| k-means assignment step | 1.27× | 1.58× |
+| Gelu + bias on activations | 3.61× | 4.98× |
+| Batched matmul (3-D) | 0.89× | 0.39× |
+| Self-attention  softmax(QK'/sqrt d)V | 0.62× | 1.35× |
+| Broadcast bias + GELU on 3-D activations | 2.90× | 2.55× |
+| Token-wise mean/std over last axis (3-D) | 1.59× | 4.53× |
+| Reduce 4-D feature maps (mean, std) | 2.65× | 9.51× |
+| ReLU + scale on 4-D tensor | 0.37× | 0.88× |
+| Reshape + transpose of 3-D batch | 0.31× | 0.26× |
+| MLP forward + backward (2 layers) | 0.20× | 0.41× |
+| MLP training step with Adam | 0.30× | 0.39× |
+| Softmax classifier forward + backward | 0.14× | 0.15× |
+| Ridge regression gradient | 0.04× | 0.02× |
 
 ## Where rmath loses
 

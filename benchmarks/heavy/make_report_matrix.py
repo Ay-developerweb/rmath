@@ -11,6 +11,7 @@ from collections import OrderedDict
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--main", required=True)
+ap.add_argument("--second", help="results from another machine (speed comparison table)")
 ap.add_argument("--out", required=True)
 args = ap.parse_args()
 data = json.load(open(args.main, encoding="utf-8"))
@@ -84,7 +85,7 @@ w("Heavy `Array` and `Tensor` workloads from finance, engineering, data analysis
   "The [Vector / element-wise benchmarks](/benchmarks) are on their own page.\n")
 w(f"**Machine:** {M['cpus']} vCPU cloud VM, {M['platform'].split('-with')[0]}, Python {M['python']}, NumPy {M['numpy']}, "
   f"SciPy {M['scipy']}, JAX {M.get('jax', 'n/a')} (CPU), default thread pools, release wheel of rmath 0.2.0. "
-  "These are small-VM numbers: on a machine with more cores the picture shifts (see the note at the end).\n")
+  "These are small-VM numbers: on a machine with more cores the picture shifts (see the second-machine table below).\n")
 w("## Summary\n")
 w(f"- **{len(rows)} cases.** rmath is faster on **{len(wins)}**, ties on **{len(ties)}** and slower on **{len(losses)}** "
   f"(±{int(TIE*100)} % counts as a tie). Geometric mean against NumPy/SciPy: **{geo(r['speedup'] for r in nonjax):.2f}×**.")
@@ -147,6 +148,25 @@ for key, title in TITLES.items():
             if "np_ms" in r:
                 w(f"| {r['case']} | {ms(r['rmath_ms'])} | {ms(r['np_ms'])} | {ms(r['ref_ms'])} |")
     w("")
+
+if args.second:
+    d2 = json.load(open(args.second, encoding="utf-8"))
+    M2 = d2["machine"]
+    r2 = {r["case"]: r for r in d2["results"] if "speedup" in r}
+    pairs = [(r, r2[r["case"]]) for r in rows if r["case"] in r2]
+    w("## A second machine: 8-thread Windows laptop\n")
+    w(f"The same suite on {M2['cpus']} logical CPUs, {M2['platform'].split('-10.')[0]}, Python {M2['python']}, NumPy {M2['numpy']}, SciPy {M2['scipy']} "
+      "(speed only; peak memory is read from `/proc` and is Linux-only). The speed-up is rmath relative to the reference, so above 1× rmath is faster.\n")
+    a = [b["speedup"] for _, b in pairs]
+    w(f"On this machine rmath is faster on **{sum(verdict(v)=='win' for v in a)}**, ties on **{sum(verdict(v)=='tie' for v in a)}** and is slower on "
+      f"**{sum(verdict(v)=='loss' for v in a)}** of {len(a)} cases (geometric mean {geo(v for (r, b) in pairs if r['reference']!='jax' for v in [b['speedup']]):.2f}× against NumPy/SciPy, "
+      f"versus {geo(r['speedup'] for r, _ in pairs if r['reference']!='jax'):.2f}× on the 2-core VM). "
+      "More cores help rmath on `solve`, `inv`, pooling and reductions. Correlation matrix, OLS normal equations, point-cloud multiply, 3-D transpose "
+      "and batched matmul stay slower, and Tensor autodiff is slower than JAX on both machines.\n")
+    w("| Case | 2-core Linux VM | 8-thread Windows laptop |\n|---|---:|---:|")
+    for r, b in pairs:
+        w(f"| {r['case']} | {x(r['speedup'])} | {x(b['speedup'])} |")
+    w("")
 w("## Where rmath loses\n")
 w("Listed in the open, worst first. These are the targets for the next release.\n")
 w("| Case | Speed | Memory |\n|---|---:|---|")
@@ -166,7 +186,7 @@ w("- **Tensor linear algebra is not differentiable yet.** `Tensor.solve`, `inv`,
   "- JAX runs jit-compiled on CPU with its compile step excluded from timing and memory.\n")
 w("## Reproduce\n")
 w("```bash\npip install rmath-py numpy scipy jax\ncd benchmarks/heavy\npython run_matrix.py --out results.json            # about 10 minutes\n"
-  "python run_matrix.py --scale 0.05 --out smoke.json  # quick check\npython make_report_matrix.py --main results.json --out report.md\n```\n")
+  "python run_matrix.py --scale 0.05 --out smoke.json  # quick check\npython make_report_matrix.py --main results.json [--second other_machine.json] --out report.md\n```\n")
 w("<style>")
 for css in [".bm-chart{margin:16px 0;font-size:13px}", ".bm-group{margin:18px 0 6px;font-weight:600;color:var(--vp-c-text-1)}",
             ".bm-row{display:grid;grid-template-columns:minmax(120px,38%) 1fr 64px;align-items:center;gap:10px;padding:2px 0}",
