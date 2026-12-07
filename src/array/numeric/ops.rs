@@ -3287,6 +3287,78 @@ impl Array {
         _op: &str,
     ) -> PyResult<Self> {
         let res_shape = Array::broadcast_shapes(&self.shape, &other.shape)?;
+        // Tiny inner/output dimensions avoid GEMM packing overhead. Keep this
+        // path limited to contiguous 2-D operands; strided views use the
+        // general implementation below, which materializes them safely.
+        if nd1 == 2 && nd2 == 2 {
+            let m = self.nrows();
+            let k = self.ncols();
+            let n = other.ncols();
+            if k != other.nrows() {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "matmul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n
+                )));
+            }
+
+            if k <= 8
+                && n <= 8
+                && n > 0
+                && self.is_contiguous()
+                && other.is_contiguous()
+                && self.is_f32() == other.is_f32()
+            {
+                if self.is_f32() {
+                    let lhs = self.data_f32();
+                    let rhs = other.data_f32();
+                    let mut out = vec![0.0_f32; m * n];
+                    let compute_row = |i: usize, row: &mut [f32]| {
+                        let a = &lhs[i * k..(i + 1) * k];
+                        for (j, value) in row.iter_mut().enumerate() {
+                            let mut sum = 0.0_f32;
+                            for p in 0..k {
+                                sum = a[p].mul_add(rhs[p * n + j], sum);
+                            }
+                            *value = sum;
+                        }
+                    };
+                    if m * n >= PAR_THRESHOLD {
+                        out.par_chunks_mut(n)
+                            .enumerate()
+                            .for_each(|(i, row)| compute_row(i, row));
+                    } else {
+                        for (i, row) in out.chunks_mut(n).enumerate() {
+                            compute_row(i, row);
+                        }
+                    }
+                    return Ok(Self::from_flat_f32(out, vec![m, n]));
+                } else {
+                    let lhs = self.data();
+                    let rhs = other.data();
+                    let mut out = vec![0.0_f64; m * n];
+                    let compute_row = |i: usize, row: &mut [f64]| {
+                        let a = &lhs[i * k..(i + 1) * k];
+                        for (j, value) in row.iter_mut().enumerate() {
+                            let mut sum = 0.0_f64;
+                            for p in 0..k {
+                                sum = a[p].mul_add(rhs[p * n + j], sum);
+                            }
+                            *value = sum;
+                        }
+                    };
+                    if m * n >= PAR_THRESHOLD {
+                        out.par_chunks_mut(n)
+                            .enumerate()
+                            .for_each(|(i, row)| compute_row(i, row));
+                    } else {
+                        for (i, row) in out.chunks_mut(n).enumerate() {
+                            compute_row(i, row);
+                        }
+                    }
+                    return Ok(Self::from_flat(out, vec![m, n]));
+                }
+            }
+        }
+
         let is_both_f32 = self.is_f32() && other.is_f32();
 
         if is_both_f32 {
