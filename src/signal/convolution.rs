@@ -25,6 +25,12 @@ fn next_fast_len(min_len: usize) -> usize {
 ///
 /// The public mode semantics are preserved: 'same' returns the signal length,
 /// and 'valid' is empty when the signal is shorter than the kernel.
+///
+/// Examples:
+///     >>> from rmath.vector import Vector
+///     >>> from rmath.signal import convolve
+///     >>> convolve(Vector([1.0, 2.0, 3.0]), Vector([1.0, 1.0]), "full")
+///     Vector([1.0, 3.0, 5.0, 3.0])
 #[pyfunction]
 pub fn convolve(_py: Python<'_>, signal: &Vector, kernel: &Vector, mode: &str) -> PyResult<Vector> {
     signal.with_slice(|s| kernel.with_slice(|k| {
