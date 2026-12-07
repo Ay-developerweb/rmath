@@ -58,3 +58,42 @@ def test_small_dimension_matmul_transposed_inputs(dtype):
 
     assert got.dtype == np.dtype(dtype)
     np.testing.assert_allclose(got, expected, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("dtype,rtol", [("float64", 1e-12), ("float32", 1e-5)])
+@pytest.mark.parametrize("m,k,n", [(100_000, 3, 3), (1_000, 8, 8)])
+def test_small_dimension_matmul_random_normal(dtype, rtol, m, k, n):
+    rng = np.random.default_rng(2026 + k)
+    lhs = rng.standard_normal((m, k)).astype(dtype)
+    rhs = rng.standard_normal((k, n)).astype(dtype)
+
+    got = _array(lhs, dtype).matmul(_array(rhs, dtype)).to_numpy()
+    expected = lhs @ rhs
+
+    assert got.shape == (m, n)
+    assert got.dtype == np.dtype(dtype)
+    np.testing.assert_allclose(got, expected, rtol=rtol, atol=rtol)
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_small_dimension_matmul_empty_rows(dtype):
+    lhs = np.empty((0, 3), dtype=dtype)
+    rhs = np.ones((3, 2), dtype=dtype)
+
+    got = _array(lhs, dtype).matmul(_array(rhs, dtype)).to_numpy()
+
+    assert got.shape == (0, 2)
+    assert got.dtype == np.dtype(dtype)
+    np.testing.assert_array_equal(got, np.empty((0, 2), dtype=dtype))
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_small_dimension_matmul_zero_inner_dimension(dtype):
+    lhs = np.empty((4, 0), dtype=dtype)
+    rhs = np.empty((0, 3), dtype=dtype)
+
+    got = _array(lhs, dtype).matmul(_array(rhs, dtype)).to_numpy()
+
+    assert got.shape == (4, 3)
+    assert got.dtype == np.dtype(dtype)
+    np.testing.assert_array_equal(got, np.zeros((4, 3), dtype=dtype))
