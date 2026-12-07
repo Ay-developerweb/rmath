@@ -3814,53 +3814,94 @@ impl Array {
                 && other.is_contiguous()
                 && self.is_f32() == other.is_f32()
             {
+                let output_len = m * n;
+                const ROWS_PER_BLOCK: usize = 8192;
+
                 if self.is_f32() {
                     let lhs = self.data_f32();
                     let rhs = other.data_f32();
-                    let mut out = vec![0.0_f32; m * n];
-                    let compute_row = |i: usize, row: &mut [f32]| {
-                        let a = &lhs[i * k..(i + 1) * k];
-                        for (j, value) in row.iter_mut().enumerate() {
-                            let mut sum = 0.0_f32;
-                            for p in 0..k {
-                                sum = a[p].mul_add(rhs[p * n + j], sum);
-                            }
-                            *value = sum;
-                        }
-                    };
-                    if m * n >= PAR_THRESHOLD {
-                        out.par_chunks_mut(n)
+                    let mut out = Vec::<f32>::with_capacity(output_len);
+
+                    if output_len >= PAR_THRESHOLD {
+                        out.spare_capacity_mut()
+                            .par_chunks_mut(ROWS_PER_BLOCK * n)
                             .enumerate()
-                            .for_each(|(i, row)| compute_row(i, row));
+                            .for_each(|(block_idx, block)| {
+                                let first_row = block_idx * ROWS_PER_BLOCK;
+                                for (row_idx, row) in block.chunks_mut(n).enumerate() {
+                                    let i = first_row + row_idx;
+                                    let a = &lhs[i * k..(i + 1) * k];
+                                    for j in 0..n {
+                                        let mut sum = 0.0_f32;
+                                        for p in 0..k {
+                                            sum += a[p] * rhs[p * n + j];
+                                        }
+                                        row[j].write(sum);
+                                    }
+                                }
+                            });
                     } else {
-                        for (i, row) in out.chunks_mut(n).enumerate() {
-                            compute_row(i, row);
+                        for (i, row) in out.spare_capacity_mut()[..output_len]
+                            .chunks_mut(n)
+                            .enumerate()
+                        {
+                            let a = &lhs[i * k..(i + 1) * k];
+                            for j in 0..n {
+                                let mut sum = 0.0_f32;
+                                for p in 0..k {
+                                    sum += a[p] * rhs[p * n + j];
+                                }
+                                row[j].write(sum);
+                            }
                         }
                     }
+
+                    // SAFETY: every slot in 0..output_len was initialized above.
+                    // The length is set only after all parallel workers have completed.
+                    unsafe { out.set_len(output_len); }
                     return Ok(Self::from_flat_f32(out, vec![m, n]));
                 } else {
                     let lhs = self.data();
                     let rhs = other.data();
-                    let mut out = vec![0.0_f64; m * n];
-                    let compute_row = |i: usize, row: &mut [f64]| {
-                        let a = &lhs[i * k..(i + 1) * k];
-                        for (j, value) in row.iter_mut().enumerate() {
-                            let mut sum = 0.0_f64;
-                            for p in 0..k {
-                                sum = a[p].mul_add(rhs[p * n + j], sum);
-                            }
-                            *value = sum;
-                        }
-                    };
-                    if m * n >= PAR_THRESHOLD {
-                        out.par_chunks_mut(n)
+                    let mut out = Vec::<f64>::with_capacity(output_len);
+
+                    if output_len >= PAR_THRESHOLD {
+                        out.spare_capacity_mut()
+                            .par_chunks_mut(ROWS_PER_BLOCK * n)
                             .enumerate()
-                            .for_each(|(i, row)| compute_row(i, row));
+                            .for_each(|(block_idx, block)| {
+                                let first_row = block_idx * ROWS_PER_BLOCK;
+                                for (row_idx, row) in block.chunks_mut(n).enumerate() {
+                                    let i = first_row + row_idx;
+                                    let a = &lhs[i * k..(i + 1) * k];
+                                    for j in 0..n {
+                                        let mut sum = 0.0_f64;
+                                        for p in 0..k {
+                                            sum += a[p] * rhs[p * n + j];
+                                        }
+                                        row[j].write(sum);
+                                    }
+                                }
+                            });
                     } else {
-                        for (i, row) in out.chunks_mut(n).enumerate() {
-                            compute_row(i, row);
+                        for (i, row) in out.spare_capacity_mut()[..output_len]
+                            .chunks_mut(n)
+                            .enumerate()
+                        {
+                            let a = &lhs[i * k..(i + 1) * k];
+                            for j in 0..n {
+                                let mut sum = 0.0_f64;
+                                for p in 0..k {
+                                    sum += a[p] * rhs[p * n + j];
+                                }
+                                row[j].write(sum);
+                            }
                         }
                     }
+
+                    // SAFETY: every slot in 0..output_len was initialized above.
+                    // The length is set only after all parallel workers have completed.
+                    unsafe { out.set_len(output_len); }
                     return Ok(Self::from_flat(out, vec![m, n]));
                 }
             }
