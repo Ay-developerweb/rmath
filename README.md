@@ -16,6 +16,7 @@
 <p align="center">
   <a href="https://ay-developerweb.github.io/rmath/">Documentation</a> ·
   <a href="https://ay-developerweb.github.io/rmath/benchmarks">Benchmarks</a> ·
+  <a href="https://ay-developerweb.github.io/rmath/benchmarks-matrix">Matrix benchmarks</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -56,7 +57,9 @@ Measured on a 2-core cloud VM with the exact wheel configuration that ships, che
 | `sum`, `mean` | 10M floats | NumPy | **≈1.9×** |
 | `solve`, `QR`, `Cholesky`, `inv` | 1000² | NumPy + LAPACK | **parity to 1.5×** |
 
-Over the 64-case suite RMath is faster on 34 cases, ties on 6 and **slower on 24**, for a geometric-mean speed-up of 1.25× over NumPy/SciPy. The slower ones are listed in the open: simple memory-bound element-wise ops (`exp`, `sqrt`, `a * 2 + 1`), `sort`, row-wise `softmax`, `nonzero`, `SVD` / `eigh` and the lazy fused chains are currently behind NumPy. RMath's plain `sum` was also slightly less accurate than NumPy's pairwise sum in our accuracy tests (relative error around 1e-14). Use RMath where it wins and keep NumPy where it does; the two exchange data without copying.
+On matrices the picture is more mixed ([Matrix, N-D and Tensor benchmarks](https://ay-developerweb.github.io/rmath/benchmarks-matrix)): across 40 finance, engineering, data and ML cases rmath leads on axis reductions, column statistics, `inv`, large GELU, portfolio-variance and softmax-loss work, ties on `solve`/`eigh`/Cholesky, and trails NumPy on FFT, transposes, the correlation matrix and normal-equation products; Tensor autodiff is several times slower than JAX's compiled gradients.
+
+Over the 64-case Vector/Array suite RMath is faster on 34 cases, ties on 6 and **slower on 24**, for a geometric-mean speed-up of 1.25× over NumPy/SciPy. The slower ones are listed in the open: simple memory-bound element-wise ops (`exp`, `sqrt`, `a * 2 + 1`), `sort`, row-wise `softmax`, `nonzero`, `SVD` / `eigh` and the lazy fused chains are currently behind NumPy. RMath's plain `sum` was also slightly less accurate than NumPy's pairwise sum in our accuracy tests (relative error around 1e-14). Use RMath where it wins and keep NumPy where it does; the two exchange data without copying.
 
 ## What is inside
 

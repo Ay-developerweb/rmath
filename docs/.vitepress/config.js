@@ -23,6 +23,7 @@ export default defineConfig({
       { text: 'Install', link: '/install' },
       { text: 'Quickstart', link: '/quickstart' },
       { text: 'Benchmarks', link: '/benchmarks' },
+      { text: 'Matrix benchmarks', link: '/benchmarks-matrix' },
       {
         text: 'API',
         items: [
@@ -67,6 +68,7 @@ export default defineConfig({
           { text: 'Install', link: '/install' },
           { text: 'Quickstart', link: '/quickstart' },
           { text: 'Benchmarks', link: '/benchmarks' },
+          { text: 'Matrix benchmarks', link: '/benchmarks-matrix' },
         ],
       },
       {
