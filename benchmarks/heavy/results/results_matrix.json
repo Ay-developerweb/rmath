@@ -1,0 +1,789 @@
+{
+ "machine": {
+  "python": "3.13.18",
+  "platform": "Linux-6.18.44-fc-v1252-x86_64-with-glibc2.39",
+  "cpus": 2,
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "rmath": "?",
+  "threads": "default",
+  "scale": 1.0,
+  "jax": "0.12.1"
+ },
+ "results": [
+  {
+   "suite": "finance",
+   "case": "Covariance matrix of returns",
+   "size": "100k days x 400 assets",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 486.0049679999996,
+   "ref_ms": 490.50395900000154,
+   "rmath_mb": 310.01953125,
+   "ref_mb": 308.05859375,
+   "speedup": 1.0092570884995602,
+   "rel_err": 3.2851176406431967e-16,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "finance",
+   "case": "Correlation matrix of returns",
+   "size": "400 assets x 100k days",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 4955.100958999999,
+   "ref_ms": 502.6167689999994,
+   "rmath_mb": 3.703125,
+   "ref_mb": 308.05859375,
+   "speedup": 0.1014342135828921,
+   "rel_err": 3.2786273695961654e-16,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "finance",
+   "case": "Variance of 20k portfolios  wSw'",
+   "size": "20k x 500 weights, 500x500 cov",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 144.57766049999776,
+   "ref_ms": 219.14340350000217,
+   "rmath_mb": 153.62109375,
+   "ref_mb": 76.31640625,
+   "speedup": 1.5157487176243634,
+   "rel_err": 7.256976736217395e-16,
+   "agrees": true,
+   "reps": [
+    6,
+    4
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "finance",
+   "case": "Correlated Monte-Carlo + VaR(5%)",
+   "size": "400k scenarios x 250 assets",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 715.5711489999987,
+   "ref_ms": 1129.8157860000017,
+   "rmath_mb": 766.7109375,
+   "ref_mb": 765.06640625,
+   "speedup": 1.5789006971269097,
+   "rel_err": 4.00513396703663e-16,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "finance",
+   "case": "Min-variance weights  solve(S, mu)",
+   "size": "3000 x 3000 SPD",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 405.6949970000048,
+   "ref_ms": 384.305187999999,
+   "rmath_mb": 216.484375,
+   "ref_mb": 68.89453125,
+   "speedup": 0.9472761331587101,
+   "rel_err": 2.497413444272739e-15,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "finance",
+   "case": "PCA of covariance (eigh)",
+   "size": "1000 x 1000",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 174.90839100000244,
+   "ref_ms": 164.65340050000066,
+   "rmath_mb": 20.2265625,
+   "ref_mb": 24.58203125,
+   "speedup": 0.941369362319492,
+   "rel_err": 7.533860434785456e-15,
+   "agrees": true,
+   "reps": [
+    5,
+    6
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "finance",
+   "case": "OLS via normal equations",
+   "size": "200k x 200 design",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 500.39809300000115,
+   "ref_ms": 226.3659380000007,
+   "rmath_mb": 305.84375,
+   "ref_mb": 2.0625,
+   "speedup": 0.4523717039824934,
+   "rel_err": 1.6754861297438345e-14,
+   "agrees": true,
+   "reps": [
+    3,
+    4
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "finance",
+   "case": "Least squares via QR",
+   "size": "100k x 100 design",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 820.0917780000054,
+   "ref_ms": 540.866476000005,
+   "rmath_mb": 299.59375,
+   "ref_mb": 78.3046875,
+   "speedup": 0.659519447102665,
+   "rel_err": 1.7823367077161094e-14,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "finance",
+   "case": "Cholesky + log-determinant",
+   "size": "3000 x 3000 SPD",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 649.0023000000065,
+   "ref_ms": 635.5084819999917,
+   "rmath_mb": 148.21484375,
+   "ref_mb": 138.14453125,
+   "speedup": 0.9792083664418221,
+   "rel_err": 5.710418309176443e-17,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "engineering",
+   "case": "Dense solve, many right-hand sides",
+   "size": "A 2500x2500, B 2500x250",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 282.6350160000004,
+   "ref_ms": 283.81734700000294,
+   "rmath_mb": 97.2734375,
+   "ref_mb": 6.33984375,
+   "speedup": 1.0041832431690012,
+   "rel_err": 7.891713755328471e-16,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "engineering",
+   "case": "Modal analysis (symmetric eigh)",
+   "size": "1500 x 1500",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 594.4477259999985,
+   "ref_ms": 671.5264669999997,
+   "rmath_mb": 41.69140625,
+   "ref_mb": 54.54296875,
+   "speedup": 1.1296644559794335,
+   "rel_err": 4.5634356881815224e-15,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "engineering",
+   "case": "Matrix inverse",
+   "size": "2000 x 2000",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 298.65078299999936,
+   "ref_ms": 443.6882340000068,
+   "rmath_mb": 96.07421875,
+   "ref_mb": 32.59765625,
+   "speedup": 1.485642292791202,
+   "rel_err": 1.197060662920793e-15,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "engineering",
+   "case": "FFT power spectrum",
+   "size": "2^22 samples",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 125.11609899999598,
+   "ref_ms": 58.30042200000207,
+   "rmath_mb": 184.6484375,
+   "ref_mb": 96.08203125,
+   "speedup": 0.46597058624728976,
+   "rel_err": 5.828870428050391e-16,
+   "agrees": true,
+   "reps": [
+    7,
+    15
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "engineering",
+   "case": "FIR filter (FFT convolution)",
+   "size": "4M samples * 2001 taps",
+   "reference": "scipy",
+   "note": "",
+   "rmath_ms": 291.3266439999944,
+   "ref_ms": 136.00346699999477,
+   "rmath_mb": 368.70703125,
+   "ref_mb": 186.546875,
+   "speedup": 0.46684184162708225,
+   "rel_err": 1.2294896240015875e-15,
+   "agrees": true,
+   "reps": [
+    3,
+    7
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "engineering",
+   "case": "3-D point-cloud rotation",
+   "size": "5M points x 3",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 68.42286100000194,
+   "ref_ms": 25.193466000004605,
+   "rmath_mb": 229.6640625,
+   "ref_mb": 114.8359375,
+   "speedup": 0.36820246379355415,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    13,
+    15
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "engineering",
+   "case": "2x2 average pooling (grid coarsening)",
+   "size": "8192 x 8192",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 604.9789770000018,
+   "ref_ms": 433.1821319999989,
+   "rmath_mb": 769.7265625,
+   "ref_mb": 128.00390625,
+   "speedup": 0.7160284050663757,
+   "rel_err": 1.5423452619823745e-16,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "engineering",
+   "case": "Pairwise distances (cdist)",
+   "size": "4000 x 4000 points, 3-D",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 61.87829000000988,
+   "ref_ms": 38.913859000004436,
+   "rmath_mb": 244.859375,
+   "ref_mb": 122.1796875,
+   "speedup": 0.6288774140332292,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    15,
+    15
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "data",
+   "case": "Column z-score",
+   "size": "20k x 2000",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 381.4695169999993,
+   "ref_ms": 294.63042500000824,
+   "rmath_mb": 611.90625,
+   "ref_mb": 610.4140625,
+   "speedup": 0.7723564056102779,
+   "rel_err": 3.298674062991004e-09,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "data",
+   "case": "Row sums / column means",
+   "size": "8000 x 8000",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 41.286128999999505,
+   "ref_ms": 82.46227800000838,
+   "rmath_mb": 2.0,
+   "ref_mb": 0.22265625,
+   "speedup": 1.9973361513260148,
+   "rel_err": 2.357780550474279e-15,
+   "agrees": true,
+   "reps": [
+    15,
+    15
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "data",
+   "case": "Column standard deviation",
+   "size": "20k x 2000",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 78.67409849999518,
+   "ref_ms": 172.827261000009,
+   "rmath_mb": 0.99609375,
+   "ref_mb": 305.140625,
+   "speedup": 2.1967491753339834,
+   "rel_err": 9.83940360002046e-09,
+   "agrees": true,
+   "reps": [
+    12,
+    5
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "data",
+   "case": "Transpose to a new contiguous array",
+   "size": "8192 x 4096",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 894.8910579999989,
+   "ref_ms": 790.9292990000125,
+   "rmath_mb": 511.953125,
+   "ref_mb": 256.00390625,
+   "speedup": 0.8838274691979473,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "data",
+   "case": "Global median and 95th percentile",
+   "size": "20M values",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 644.1879659999898,
+   "ref_ms": 404.5084870000011,
+   "rmath_mb": 154.9921875,
+   "ref_mb": 154.609375,
+   "speedup": 0.627935491424575,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "data",
+   "case": "Row-wise argmax",
+   "size": "10000 x 5000",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 95.72153899999591,
+   "ref_ms": 31.55728699999827,
+   "rmath_mb": 1.57421875,
+   "ref_mb": 0.1875,
+   "speedup": 0.32967801531063573,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    9,
+    15
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "data",
+   "case": "Cosine-similarity matrix",
+   "size": "6000 x 256 embeddings",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 332.0724350000006,
+   "ref_ms": 257.5832329999912,
+   "rmath_mb": 575.3671875,
+   "ref_mb": 299.5625,
+   "speedup": 0.7756838745136757,
+   "rel_err": 1.1102230246251552e-15,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "ml",
+   "case": "Dense layer + ReLU",
+   "size": "batch 8192, 1024 -> 1024",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 243.5425285000008,
+   "ref_ms": 374.5608830000151,
+   "rmath_mb": 130.26171875,
+   "ref_mb": 145.47265625,
+   "speedup": 1.5379690984854577,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    4,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "ml",
+   "case": "Softmax cross-entropy loss",
+   "size": "65536 samples x 1000 classes",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 244.02997099998913,
+   "ref_ms": 318.78136800000334,
+   "rmath_mb": 1.16015625,
+   "ref_mb": 1000.421875,
+   "speedup": 1.3063205584695068,
+   "rel_err": 1.9213293041822732e-15,
+   "agrees": true,
+   "reps": [
+    4,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "ml",
+   "case": "Layer normalisation",
+   "size": "16384 x 1024",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 66.79556200001002,
+   "ref_ms": 143.2148385000005,
+   "rmath_mb": 256.7734375,
+   "ref_mb": 256.18359375,
+   "speedup": 2.14407715440704,
+   "rel_err": 1.3510491411632648e-15,
+   "agrees": true,
+   "reps": [
+    11,
+    6
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "ml",
+   "case": "k-means assignment step",
+   "size": "200k points x 32-d, 256 centroids",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 439.6637399999861,
+   "ref_ms": 559.8070089999965,
+   "rmath_mb": 391.7109375,
+   "ref_mb": 392.234375,
+   "speedup": 1.2732617181485428,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "ml",
+   "case": "Gelu + bias on activations",
+   "size": "1M x 64",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 1001.4779530000055,
+   "ref_ms": 3620.2343930000043,
+   "rmath_mb": 978.09765625,
+   "ref_mb": 1953.5859375,
+   "speedup": 3.6148917528891262,
+   "rel_err": 1.2237839490706873e-16,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "nd",
+   "case": "Batched matmul (3-D)",
+   "size": "64 x 256x256 @ 256x256",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 52.68508599999677,
+   "ref_ms": 46.94263900000806,
+   "rmath_mb": 34.12109375,
+   "ref_mb": 32.90625,
+   "speedup": 0.8910043157187013,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    13,
+    15
+   ],
+   "ref_lib": "np",
+   "jax_ms": 7.692992999977832,
+   "jax_mb": 15.875
+  },
+  {
+   "suite": "nd",
+   "case": "Self-attention  softmax(QK'/sqrt d)V",
+   "size": "batch 16, seq 512, d 64",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 88.40239600000643,
+   "ref_ms": 55.20378800000003,
+   "rmath_mb": 66.00390625,
+   "ref_mb": 97.37890625,
+   "speedup": 0.624460314401388,
+   "rel_err": 5.1994064937354985e-14,
+   "agrees": true,
+   "reps": [
+    10,
+    15
+   ],
+   "ref_lib": "np",
+   "jax_ms": 5.117774000012787,
+   "jax_mb": 1.25
+  },
+  {
+   "suite": "nd",
+   "case": "Broadcast bias + GELU on 3-D activations",
+   "size": "32 x 512 x 768",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 266.1115710000104,
+   "ref_ms": 771.5252939999857,
+   "rmath_mb": 193.234375,
+   "ref_mb": 384.48046875,
+   "speedup": 2.8992549670076375,
+   "rel_err": 1.2174400780011437e-16,
+   "agrees": true,
+   "reps": [
+    3,
+    3
+   ],
+   "ref_lib": "np",
+   "jax_ms": 19.491981000015812,
+   "jax_mb": 48.00390625
+  },
+  {
+   "suite": "nd",
+   "case": "Token-wise mean/std over last axis (3-D)",
+   "size": "32 x 512 x 768",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 36.762895999999046,
+   "ref_ms": 58.36457899999914,
+   "rmath_mb": 1.953125,
+   "ref_mb": 96.265625,
+   "speedup": 1.587594704182191,
+   "rel_err": 9.04636046991688e-09,
+   "agrees": true,
+   "reps": [
+    15,
+    15
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "nd",
+   "case": "Reduce 4-D feature maps (mean, std)",
+   "size": "32 x 64 x 112 x 112 (25M)",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 30.052167999997437,
+   "ref_ms": 79.6643349999897,
+   "rmath_mb": 0.86328125,
+   "ref_mb": 195.85546875,
+   "speedup": 2.6508681503443112,
+   "rel_err": 2.3719091165208326e-20,
+   "agrees": true,
+   "reps": [
+    15,
+    12
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "nd",
+   "case": "ReLU + scale on 4-D tensor",
+   "size": "32 x 64 x 112 x 112",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 149.743665999992,
+   "ref_ms": 54.695798000011564,
+   "rmath_mb": 392.91015625,
+   "ref_mb": 196.65234375,
+   "speedup": 0.3652628485802831,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    6,
+    13
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "nd",
+   "case": "Reshape + transpose of 3-D batch",
+   "size": "64 x 512 x 512",
+   "reference": "numpy",
+   "note": "",
+   "rmath_ms": 209.41597800000977,
+   "ref_ms": 64.9983099999929,
+   "rmath_mb": 255.953125,
+   "ref_mb": 128.00390625,
+   "speedup": 0.310378943482478,
+   "rel_err": 0.0,
+   "agrees": true,
+   "reps": [
+    4,
+    14
+   ],
+   "ref_lib": "np"
+  },
+  {
+   "suite": "tensor",
+   "case": "MLP forward + backward (2 layers)",
+   "size": "batch 4096, 1024-512-64",
+   "reference": "jax",
+   "note": "Output compared: gradient norm of layer 1.  NumPy column is hand-written back-propagation.",
+   "rmath_ms": 210.23373299999548,
+   "ref_ms": 41.51734299998111,
+   "rmath_mb": 87.13671875,
+   "ref_mb": 16.01171875,
+   "speedup": 0.19748183323169172,
+   "rel_err": 1.486891357728477e-07,
+   "agrees": true,
+   "reps": [
+    5,
+    15
+   ],
+   "ref_lib": "jax",
+   "np_ms": 178.51265999999555,
+   "np_mb": 49.45703125
+  },
+  {
+   "suite": "tensor",
+   "case": "MLP training step with Adam",
+   "size": "batch 4096, 1024-512-64",
+   "reference": "jax",
+   "note": "Output compared: loss of the first step.  Each repeat is one full step (forward, backward, update).",
+   "rmath_ms": 168.73605450001605,
+   "ref_ms": 50.17221499997504,
+   "rmath_mb": 95.08984375,
+   "ref_mb": 23.76171875,
+   "speedup": 0.29734140192290837,
+   "rel_err": 1.544916606165383e-08,
+   "agrees": true,
+   "reps": [
+    6,
+    15
+   ],
+   "ref_lib": "jax",
+   "np_ms": 200.0902489999703,
+   "np_mb": 49.51953125
+  },
+  {
+   "suite": "tensor",
+   "case": "Softmax classifier forward + backward",
+   "size": "batch 16384, 512 features, 100 classes",
+   "reference": "jax",
+   "note": "Output compared: gradient norm of the weight matrix.",
+   "rmath_ms": 206.67853799997715,
+   "ref_ms": 28.809442000010677,
+   "rmath_mb": 91.0234375,
+   "ref_mb": 0.1953125,
+   "speedup": 0.1393925188304451,
+   "rel_err": 4.317238874810679e-08,
+   "agrees": true,
+   "reps": [
+    4,
+    15
+   ],
+   "ref_lib": "jax",
+   "np_ms": 92.30002500000012,
+   "np_mb": 38.08984375
+  },
+  {
+   "suite": "tensor",
+   "case": "Ridge regression gradient",
+   "size": "200k samples x 300 features",
+   "reference": "jax",
+   "note": "Loss = mean squared error + 0.01 * ||w||^2.  Output compared: gradient norm.",
+   "rmath_ms": 619.943386999978,
+   "ref_ms": 24.117523999990453,
+   "rmath_mb": 464.83984375,
+   "ref_mb": 1.53515625,
+   "speedup": 0.0389027845215023,
+   "rel_err": 6.456771054444522e-08,
+   "agrees": true,
+   "reps": [
+    3,
+    15
+   ],
+   "ref_lib": "jax",
+   "np_ms": 221.52155649999372,
+   "np_mb": 459.96875
+  }
+ ]
+}

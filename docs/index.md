@@ -29,18 +29,21 @@ features:
     details: No undefined behavior. Panics become Python exceptions. Memory-safe by default.
     badge: Panics become exceptions
   - title: Simple
-    details: Drop-in acceleration. Same types, same API. pip install and go.
+    details: A familiar array API with its own idioms. pip install and go.
     badge: Zero dependencies
 ---
 
 ## Performance
 
-| Operation | rmath | NumPy | Speedup |
-|-----------|-------|-------|---------|
-| Vector sum (10M) | 5.3ms | 12.2ms | 2.3x |
-| Vector std_dev (10M) | 10.6ms | 30.6ms | 2.9x |
-| Array matmul 100x100 | 58us | 123us | 2.1x |
-| Array sin (1M) | 14.1ms | 15.3ms | 1.1x |
+| Operation (2-core cloud VM) | Size | vs NumPy |
+|-----------|------|---------|
+| Standard deviation | 10M floats | 7x faster |
+| Sum, mean | 10M floats | 1.9x faster |
+| `sin` | 10M floats | 2.8x faster |
+| Matrix multiply | 1024², 2048² | 1.7x faster |
+| FFT, transpose, point-cloud multiply | large | slower today |
+
+Measured, with the losses listed: [Vector and element-wise benchmarks](/benchmarks) · [Matrix, N-D and Tensor benchmarks](/benchmarks-matrix).
 
 ## Quick Example
 
@@ -48,11 +51,11 @@ features:
 from rmath import Vector, Array, Tensor
 import rmath.nn.optim as optim
 
-# 10M elements: 2.3x faster than NumPy
+# 10M elements: parallel, GIL-released reductions
 v = Vector.random(10_000_000)
 print(v.mean())           # parallel GIL-released reduction
 
-# Matrix multiply: 2.1x faster at 100x100
+# Matrix multiply
 A = Array.rand(500, 500)
 B = Array.rand(500, 500)
 C = A @ B
