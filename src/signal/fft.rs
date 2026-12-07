@@ -107,6 +107,12 @@ pub fn fft_styled(data_any: Bound<'_, PyAny>) -> PyResult<(Vector, Vector)> {
 ///
 /// For a signal of length N, returns N/2 + 1 bins. The real FFT computes only
 /// the non-redundant half-spectrum rather than a full complex transform.
+///
+/// Examples:
+///     >>> from rmath.signal import rfft
+///     >>> spectrum = rfft([1, 0, 1, 0, 1, 0, 1, 0])
+///     >>> len(spectrum)
+///     5
 #[pyfunction]
 pub fn rfft(data_any: Bound<'_, PyAny>) -> PyResult<Vector> {
     let v = if let Ok(v_ref) = data_any.extract::<PyRef<Vector>>() { v_ref.clone() }

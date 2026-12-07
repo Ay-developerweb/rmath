@@ -3794,6 +3794,139 @@ impl Array {
             return Ok(res);
         }
 
+        // Tiny inner/output dimensions avoid GEMM packing overhead. Keep this
+        // path limited to contiguous 2-D operands; strided views use the
+        // general implementation below, which materializes them safely.
+        if nd1 == 2 && nd2 == 2 {
+            let m = self.nrows();
+            let k = self.ncols();
+            let n = other.ncols();
+            if k != other.nrows() {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "matmul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n
+                )));
+            }
+
+            if k <= 8
+                && n <= 8
+                && n > 0
+                && self.is_contiguous()
+                && other.is_contiguous()
+                && self.is_f32() == other.is_f32()
+            {
+                let output_len = m * n;
+                const ROWS_PER_BLOCK: usize = 8192;
+
+                if self.is_f32() {
+                    let lhs = self.data_f32();
+                    let rhs = other.data_f32();
+                    let mut out = Vec::<f32>::with_capacity(output_len);
+
+                    if output_len >= PAR_THRESHOLD {
+                        out.spare_capacity_mut()[..output_len]
+                            .par_chunks_mut(ROWS_PER_BLOCK * n)
+                            .enumerate()
+                            .for_each(|(block_idx, block)| {
+                                let first_row = block_idx * ROWS_PER_BLOCK;
+                                for (row_idx, row) in block.chunks_mut(n).enumerate() {
+                                    let i = first_row + row_idx;
+                                    let a = &lhs[i * k..(i + 1) * k];
+                                    // Accumulate output columns together and traverse each RHS row contiguously.
+                                    let mut sums = [0.0_f32; 8];
+                                    for p in 0..k {
+                                        let a_value = a[p];
+                                        let rhs_row = &rhs[p * n..(p + 1) * n];
+                                        for j in 0..n {
+                                            sums[j] += a_value * rhs_row[j];
+                                        }
+                                    }
+                                    for j in 0..n {
+                                        row[j].write(sums[j]);
+                                    }
+                                }
+                            });
+                    } else {
+                        for (i, row) in out.spare_capacity_mut()[..output_len]
+                            .chunks_mut(n)
+                            .enumerate()
+                        {
+                            let a = &lhs[i * k..(i + 1) * k];
+                            // Accumulate output columns together and traverse each RHS row contiguously.
+                            let mut sums = [0.0_f32; 8];
+                            for p in 0..k {
+                                let a_value = a[p];
+                                let rhs_row = &rhs[p * n..(p + 1) * n];
+                                for j in 0..n {
+                                    sums[j] += a_value * rhs_row[j];
+                                }
+                            }
+                            for j in 0..n {
+                                row[j].write(sums[j]);
+                            }
+                        }
+                    }
+
+                    // SAFETY: every slot in 0..output_len was initialized above.
+                    // The length is set only after all parallel workers have completed.
+                    unsafe { out.set_len(output_len); }
+                    return Ok(Self::from_flat_f32(out, vec![m, n]));
+                } else {
+                    let lhs = self.data();
+                    let rhs = other.data();
+                    let mut out = Vec::<f64>::with_capacity(output_len);
+
+                    if output_len >= PAR_THRESHOLD {
+                        out.spare_capacity_mut()[..output_len]
+                            .par_chunks_mut(ROWS_PER_BLOCK * n)
+                            .enumerate()
+                            .for_each(|(block_idx, block)| {
+                                let first_row = block_idx * ROWS_PER_BLOCK;
+                                for (row_idx, row) in block.chunks_mut(n).enumerate() {
+                                    let i = first_row + row_idx;
+                                    let a = &lhs[i * k..(i + 1) * k];
+                                    // Accumulate output columns together and traverse each RHS row contiguously.
+                                    let mut sums = [0.0_f64; 8];
+                                    for p in 0..k {
+                                        let a_value = a[p];
+                                        let rhs_row = &rhs[p * n..(p + 1) * n];
+                                        for j in 0..n {
+                                            sums[j] += a_value * rhs_row[j];
+                                        }
+                                    }
+                                    for j in 0..n {
+                                        row[j].write(sums[j]);
+                                    }
+                                }
+                            });
+                    } else {
+                        for (i, row) in out.spare_capacity_mut()[..output_len]
+                            .chunks_mut(n)
+                            .enumerate()
+                        {
+                            let a = &lhs[i * k..(i + 1) * k];
+                            // Accumulate output columns together and traverse each RHS row contiguously.
+                            let mut sums = [0.0_f64; 8];
+                            for p in 0..k {
+                                let a_value = a[p];
+                                let rhs_row = &rhs[p * n..(p + 1) * n];
+                                for j in 0..n {
+                                    sums[j] += a_value * rhs_row[j];
+                                }
+                            }
+                            for j in 0..n {
+                                row[j].write(sums[j]);
+                            }
+                        }
+                    }
+
+                    // SAFETY: every slot in 0..output_len was initialized above.
+                    // The length is set only after all parallel workers have completed.
+                    unsafe { out.set_len(output_len); }
+                    return Ok(Self::from_flat(out, vec![m, n]));
+                }
+            }
+        }
+
         let is_both_f32 = self.is_f32() && other.is_f32();
 
         if is_both_f32 {
