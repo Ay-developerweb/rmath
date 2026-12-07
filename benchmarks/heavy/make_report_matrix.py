@@ -42,10 +42,14 @@ def x(v):
 
 
 def mb(v):
+    if v is None:
+        return "n/a"
     return "< 5 MB" if v < 5 else f"{v:,.0f} MB"
 
 
 def memratio(r):
+    if r["rmath_mb"] is None or r["ref_mb"] is None:
+        return "n/a"
     a, b = r["rmath_mb"], r["ref_mb"]
     if max(a, b) < 5:
         return "same"

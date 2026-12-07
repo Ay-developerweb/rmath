@@ -645,10 +645,14 @@ def _(lib):
 
 # ================================================================================ runner
 def _vm(field):
-    with open("/proc/self/status") as fh:
-        for line in fh:
-            if line.startswith(field):
-                return int(line.split()[1]) / 1024.0
+    """Linux only (/proc). Elsewhere memory is reported as unavailable; timing still works."""
+    try:
+        with open("/proc/self/status") as fh:
+            for line in fh:
+                if line.startswith(field):
+                    return int(line.split()[1]) / 1024.0
+    except OSError:
+        pass
     return float("nan")
 
 
@@ -685,7 +689,7 @@ def run_child(name, lib):
     ts.sort()
     np.save(os.path.join(args.scratch, f"{lib}.npy"), first)
     print(json.dumps({"median": statistics.median(ts), "min": ts[0], "p25": ts[len(ts) // 4],
-                      "p75": ts[(3 * len(ts)) // 4], "reps": len(ts), "peak_mb": max(peak - base, 0.0)}))
+                      "p75": ts[(3 * len(ts)) // 4], "reps": len(ts), "peak_mb": (max(peak - base, 0.0) if peak == peak and base == base else None)}))
 
 
 def relerr(a, b):
