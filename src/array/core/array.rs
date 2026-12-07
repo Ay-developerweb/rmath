@@ -970,6 +970,56 @@ impl Array {
         self.strides == expected
     }
 
+/// Copy a strided N-D view into row-major storage using 32-row tiles.
+/// The leading dimensions select independent 2-D batches.
+fn copy_strided_tiled<T: Copy + Send + Sync>(
+    src: &[T], dst: &mut [T], shape: &[usize], strides: &[isize], offset: usize, parallel: bool,
+) {
+    const TILE: usize = 32;
+    let ndim = shape.len();
+    let rows = shape[ndim - 2];
+    let cols = shape[ndim - 1];
+    let batch_count: usize = shape[..ndim - 2].iter().product();
+    let tile_rows = rows.div_ceil(TILE);
+
+    for batch in 0..batch_count {
+        let mut remainder = batch;
+        let mut source_base = offset as isize;
+        for d in (0..ndim - 2).rev() {
+            let coordinate = remainder % shape[d];
+            remainder /= shape[d];
+            source_base += coordinate as isize * strides[d];
+        }
+        let batch_start = batch * rows * cols;
+        let batch_end = batch_start + rows * cols;
+        let batch_dst = &mut dst[batch_start..batch_end];
+        let tile_len = TILE * cols;
+        let copy_tile_row = |tile_row: usize, chunk: &mut [T]| {
+            let first_row = tile_row * TILE;
+            let row_count = (rows - first_row).min(TILE);
+            for local_row in 0..row_count {
+                let row = first_row + local_row;
+                let source_row = source_base + row as isize * strides[ndim - 2];
+                let output_row = local_row * cols;
+                for col_start in (0..cols).step_by(TILE) {
+                    let col_end = (col_start + TILE).min(cols);
+                    for col in col_start..col_end {
+                        let source_index = (source_row + col as isize * strides[ndim - 1]) as usize;
+                        chunk[output_row + col] = src[source_index];
+                    }
+                }
+            }
+        };
+        if parallel && tile_rows > 1 {
+            batch_dst.par_chunks_mut(tile_len).enumerate()
+                .for_each(|(tile_row, chunk)| copy_tile_row(tile_row, chunk));
+        } else {
+            batch_dst.chunks_mut(tile_len).enumerate()
+                .for_each(|(tile_row, chunk)| copy_tile_row(tile_row, chunk));
+        }
+    }
+}
+
     /// Ensure the array is contiguous, copying if necessary.
     pub fn to_contiguous(&self) -> Self {
         if self.is_contiguous() {
@@ -980,47 +1030,32 @@ impl Array {
                     ArrayStorage::InlineF32(_, n) => *n == self.len(),
                     ArrayStorage::HeapF32(v) => v.len() == self.len(),
                 };
-                if matches_len {
-                    return self.clone();
-                }
+                if matches_len { return self.clone(); }
             }
             if self.is_f32() {
                 return Self::from_flat_f32(self.data_f32().to_vec(), self.shape.clone());
-            } else {
-                return Self::from_flat(self.data().to_vec(), self.shape.clone());
             }
+            return Self::from_flat(self.data().to_vec(), self.shape.clone());
         }
 
         let n = self.len();
+        let parallel = n >= PAR_THRESHOLD;
         if self.is_f32() {
             let mut data = vec![0.0_f32; n];
-            if self.ndim() == 2 {
-                let r = self.shape[0];
-                let c = self.shape[1];
-                let rs = self.strides[0];
-                let cs = self.strides[1];
+            if n > 0 && self.ndim() >= 2 {
                 let slice = match &self.storage {
-                    ArrayStorage::InlineF32(d, n) => &d[..*n],
+                    ArrayStorage::InlineF32(d, len) => &d[..*len],
                     ArrayStorage::HeapF32(v) => v.as_slice(),
                     _ => unreachable!(),
                 };
-                let offset = self.offset;
-
-                for i in 0..r {
-                    let row_offset = offset as isize + i as isize * rs;
-                    for j in 0..c {
-                        data[i * c + j] = slice[(row_offset + j as isize * cs) as usize];
-                    }
-                }
-            } else {
+                Self::copy_strided_tiled(slice, &mut data, &self.shape, &self.strides, self.offset, parallel);
+            } else if n > 0 {
                 let mut idx = vec![0; self.ndim()];
-                for i in 0..n {
-                    data[i] = self.get_f32(&idx);
+                for value in &mut data {
+                    *value = self.get_f32(&idx);
                     for d in (0..self.ndim()).rev() {
                         idx[d] += 1;
-                        if idx[d] < self.shape[d] {
-                            break;
-                        }
+                        if idx[d] < self.shape[d] { break; }
                         idx[d] = 0;
                     }
                 }
@@ -1028,33 +1063,20 @@ impl Array {
             Self::from_flat_f32(data, self.shape.clone())
         } else {
             let mut data = vec![0.0_f64; n];
-            if self.ndim() == 2 {
-                let r = self.shape[0];
-                let c = self.shape[1];
-                let rs = self.strides[0];
-                let cs = self.strides[1];
+            if n > 0 && self.ndim() >= 2 {
                 let slice = match &self.storage {
-                    ArrayStorage::Inline(d, n) => &d[..*n],
+                    ArrayStorage::Inline(d, len) => &d[..*len],
                     ArrayStorage::Heap(v) => v.as_slice(),
                     _ => unreachable!(),
                 };
-                let offset = self.offset;
-
-                for i in 0..r {
-                    let row_offset = offset as isize + i as isize * rs;
-                    for j in 0..c {
-                        data[i * c + j] = slice[(row_offset + j as isize * cs) as usize];
-                    }
-                }
-            } else {
+                Self::copy_strided_tiled(slice, &mut data, &self.shape, &self.strides, self.offset, parallel);
+            } else if n > 0 {
                 let mut idx = vec![0; self.ndim()];
-                for i in 0..n {
-                    data[i] = self.get(&idx);
+                for value in &mut data {
+                    *value = self.get(&idx);
                     for d in (0..self.ndim()).rev() {
                         idx[d] += 1;
-                        if idx[d] < self.shape[d] {
-                            break;
-                        }
+                        if idx[d] < self.shape[d] { break; }
                         idx[d] = 0;
                     }
                 }

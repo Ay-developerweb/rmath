@@ -1,6 +1,6 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use numpy::{PyArrayMethods, ToPyArray, PyReadonlyArrayDyn, PyUntypedArrayMethods};
+use numpy::{IntoPyArray, PyArrayMethods, ToPyArray, PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use crate::array::core::Array;
 
 /// Interoperability with NumPy, Pandas, and PyTorch.
@@ -22,30 +22,41 @@ impl Array {
     ///     <class 'numpy.ndarray'>
     pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         if self.is_f32() {
-            let contig;
-            let slice = if self.is_contiguous() {
-                self.data_f32()
-            } else {
-                contig = self.to_contiguous();
-                contig.data_f32()
+            if self.is_contiguous() {
+                let arr = self.data_f32().to_pyarray(py);
+                let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+                return Ok(reshaped.into_any());
+            }
+            let contig = self.to_contiguous();
+            let data = match contig.storage {
+                crate::array::core::ArrayStorage::InlineF32(values, len) => values[..len].to_vec(),
+                crate::array::core::ArrayStorage::HeapF32(values) => {
+                    std::sync::Arc::try_unwrap(values).unwrap_or_else(|shared| (*shared).clone())
+                }
+                _ => unreachable!(),
             };
-            let arr = slice.to_pyarray(py); 
+            let arr = data.into_pyarray(py);
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
             Ok(reshaped.into_any())
         } else {
-            let contig;
-            let slice = if self.is_contiguous() {
-                self.data()
-            } else {
-                contig = self.to_contiguous();
-                contig.data()
+            if self.is_contiguous() {
+                let arr = self.data().to_pyarray(py);
+                let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+                return Ok(reshaped.into_any());
+            }
+            let contig = self.to_contiguous();
+            let data = match contig.storage {
+                crate::array::core::ArrayStorage::Inline(values, len) => values[..len].to_vec(),
+                crate::array::core::ArrayStorage::Heap(values) => {
+                    std::sync::Arc::try_unwrap(values).unwrap_or_else(|shared| (*shared).clone())
+                }
+                _ => unreachable!(),
             };
-            let arr = slice.to_pyarray(py); 
+            let arr = data.into_pyarray(py);
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
             Ok(reshaped.into_any())
         }
     }
-
     /// Zero-copy export to NumPy (opt-in, consumes buffer).
     ///
     /// Moves the underlying Heap buffer into a NumPy array without copying
