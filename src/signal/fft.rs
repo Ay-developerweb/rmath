@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 use crate::vector::{Vector, complex::ComplexVector};
 use num_complex::Complex64;
 use rustfft::{FftPlanner, Fft};
+use realfft::{RealFftPlanner, RealToComplex, ComplexToReal};
 use std::sync::{Arc, Mutex};
 use std::collections::HashMap;
 use once_cell::sync::Lazy;
@@ -9,6 +10,8 @@ use once_cell::sync::Lazy;
 type FftCache = Mutex<HashMap<(usize, bool), Arc<dyn Fft<f64>>>>;
 static PLANNER: Lazy<Mutex<FftPlanner<f64>>> = Lazy::new(|| Mutex::new(FftPlanner::new()));
 static CACHE: Lazy<FftCache> = Lazy::new(|| Mutex::new(HashMap::new()));
+static REAL_PLANNER: Lazy<Mutex<RealFftPlanner<f64>>> =
+    Lazy::new(|| Mutex::new(RealFftPlanner::new()));
 
 fn get_fft(n: usize, inverse: bool) -> Arc<dyn Fft<f64>> {
     let mut cache = CACHE.lock().unwrap();
@@ -19,6 +22,14 @@ fn get_fft(n: usize, inverse: bool) -> Arc<dyn Fft<f64>> {
     let fft = if inverse { planner.plan_fft_inverse(n) } else { planner.plan_fft_forward(n) };
     cache.insert((n, inverse), Arc::clone(&fft));
     fft
+}
+
+pub(crate) fn get_real_forward(n: usize) -> Arc<dyn RealToComplex<f64>> {
+    REAL_PLANNER.lock().unwrap().plan_fft_forward(n)
+}
+
+pub(crate) fn get_real_inverse(n: usize) -> Arc<dyn ComplexToReal<f64>> {
+    REAL_PLANNER.lock().unwrap().plan_fft_inverse(n)
 }
 
 /// Internal FFT kernel – zero FFI overhead
@@ -92,21 +103,25 @@ pub fn fft_styled(data_any: Bound<'_, PyAny>) -> PyResult<(Vector, Vector)> {
     Ok((cv.to_mags(), cv.to_phases()))
 }
 
-/// Real-input FFT – returns ONLY magnitudes for the positive frequencies.
+/// Real-input FFT – returns magnitudes for the non-negative frequency bins.
 ///
-/// For a signal of length N, returns magnitudes for the first floor(N/2) + 1 bins.
-/// This is the most common use case for power spectrum analysis.
-///
-/// Examples:
-///     >>> from rmath.signal import rfft
-///     >>> spectrum = rfft([1, 0, 1, 0, 1, 0, 1, 0])
-///     >>> len(spectrum)
-///     5
+/// For a signal of length N, returns N/2 + 1 bins. The real FFT computes only
+/// the non-redundant half-spectrum rather than a full complex transform.
 #[pyfunction]
 pub fn rfft(data_any: Bound<'_, PyAny>) -> PyResult<Vector> {
-    let cv = fft(data_any)?;
-    let mags = cv.to_mags();
-    let n = mags.len_internal();
-    let half_n = (n / 2) + 1;
-    Ok(mags.head(half_n))
+    let v = if let Ok(v_ref) = data_any.extract::<PyRef<Vector>>() { v_ref.clone() }
+    else { let list: Vec<f64> = data_any.extract()?; Vector::new(list) };
+
+    let n = v.len_internal();
+    if n == 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err("Empty signal"));
+    }
+
+    let plan = get_real_forward(n);
+    let mut input = v.with_slice(|slice| slice.to_vec());
+    let mut spectrum = plan.make_output_vec();
+    plan.process(&mut input, &mut spectrum)
+        .map_err(|err| pyo3::exceptions::PyRuntimeError::new_err(err.to_string()))?;
+
+    Ok(Vector::new(spectrum.iter().map(|bin| bin.norm()).collect()))
 }
