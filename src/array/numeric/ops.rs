@@ -236,6 +236,41 @@ fn selection_values_f64(array: &Array) -> Vec<f64> {
     result
 }
 
+
+/// Return a validated 2-D view's storage offset and element strides.
+///
+/// Only non-empty, non-negative-stride views are eligible for direct GEMM.
+/// The final addressed element is checked against the backing storage length.
+fn matmul_2d_view_bounds(array: &Array) -> Option<(usize, isize, isize)> {
+    if array.ndim() != 2 || array.strides.len() != 2 {
+        return None;
+    }
+    let rows = array.shape[0];
+    let cols = array.shape[1];
+    if rows == 0 || cols == 0 {
+        return None;
+    }
+    let rs = array.strides[0];
+    let cs = array.strides[1];
+    if rs < 0 || cs < 0 {
+        return None;
+    }
+    let row_extent = (rows - 1).checked_mul(rs as usize)?;
+    let col_extent = (cols - 1).checked_mul(cs as usize)?;
+    let max_index = array.offset.checked_add(row_extent)?.checked_add(col_extent)?;
+    let storage_len = match &array.storage {
+        ArrayStorage::Inline(_, len) | ArrayStorage::InlineF32(_, len) => *len,
+        ArrayStorage::Heap(values) => values.len(),
+        ArrayStorage::HeapF32(values) => values.len(),
+    };
+    if max_index < storage_len {
+        debug_assert!(max_index < storage_len, "2-D GEMM view exceeds backing storage");
+        Some((array.offset, rs, cs))
+    } else {
+        None
+    }
+}
+
 #[pymethods]
 impl Array {
     /// Start a lazy operation pipeline for loop fusion
@@ -3943,6 +3978,31 @@ impl Array {
 
                 let mut out = vec![0.0_f32; m * n];
 
+                // Same-dtype 2-D views can be passed directly: GEMM accepts
+                // arbitrary non-negative input strides and packs them itself.
+                if let (Some((a_offset, rsa, csa)), Some((b_offset, rsb, csb))) =
+                    (matmul_2d_view_bounds(self), matmul_2d_view_bounds(other))
+                {
+                    if matches!(&self.storage, ArrayStorage::InlineF32(_, _) | ArrayStorage::HeapF32(_))
+                        && matches!(&other.storage, ArrayStorage::InlineF32(_, _) | ArrayStorage::HeapF32(_))
+                    {
+                        let a_storage = self.storage_slice_f32();
+                        let b_storage = other.storage_slice_f32();
+                        // SAFETY: the validated maximum addressed element for
+                        // each view is strictly below its storage length. The
+                        // output is a fresh allocation and cannot alias either input.
+                        unsafe {
+                            crate::array::gemm::gemm_f32(
+                                m, k, n,
+                                a_storage.as_ptr().add(a_offset), rsa, csa,
+                                b_storage.as_ptr().add(b_offset), rsb, csb,
+                                out.as_mut_ptr(), n as isize, 1,
+                            );
+                        }
+                        return Ok(Self::from_flat_f32(out, vec![m, n]));
+                    }
+                }
+
                 let s_contig = self.to_contiguous();
                 let o_contig = other.to_contiguous();
                 let rsa = s_contig.strides[0];
@@ -4070,6 +4130,33 @@ impl Array {
             }
 
             let mut out = vec![0.0; m * n];
+
+            // Avoid materializing same-dtype f64 2-D views (notably X.T).
+            // Mixed precision continues through the promotion/copy path.
+            if !self.is_f32() && !other.is_f32() {
+                if let (Some((a_offset, rsa, csa)), Some((b_offset, rsb, csb))) =
+                    (matmul_2d_view_bounds(self), matmul_2d_view_bounds(other))
+                {
+                    if matches!(&self.storage, ArrayStorage::Inline(_, _) | ArrayStorage::Heap(_))
+                        && matches!(&other.storage, ArrayStorage::Inline(_, _) | ArrayStorage::Heap(_))
+                    {
+                        let a_storage = self.storage_slice();
+                        let b_storage = other.storage_slice();
+                        // SAFETY: the validated maximum addressed element for
+                        // each view is strictly below its storage length. The
+                        // output is a fresh allocation and cannot alias either input.
+                        unsafe {
+                            crate::array::gemm::gemm_f64(
+                                m, k, n,
+                                a_storage.as_ptr().add(a_offset), rsa, csa,
+                                b_storage.as_ptr().add(b_offset), rsb, csb,
+                                out.as_mut_ptr(), n as isize, 1,
+                            );
+                        }
+                        return Ok(Self::from_flat(out, vec![m, n]));
+                    }
+                }
+            }
 
             let s_contig = self.to_contiguous();
             let o_contig = other.to_contiguous();
