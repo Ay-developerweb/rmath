@@ -700,6 +700,10 @@ def relerr(a, b):
     return float(np.max(np.abs(a - b)) / d)
 
 
+def _fmb(v):
+    return f"{v:7.0f}" if v is not None else "    n/a"
+
+
 def run_parent():
     sel = [s for s in args.only.split(",") if s]
     results = []
@@ -742,7 +746,7 @@ def run_parent():
                     rec[f"{lib}_mb"] = outs[lib]["peak_mb"]
             results.append(rec)
             flag = "" if rec["agrees"] else "  <-- MISMATCH"
-            print(f"  {c['suite']:11} {c['name']:48} rmath {rec['rmath_ms']:9.1f} ms {rec['rmath_mb']:7.0f} MB | {refkey:5} {rec['ref_ms']:9.1f} ms {rec['ref_mb']:7.0f} MB | x{rec['speedup']:6.2f} err {err:.1e}{flag}", flush=True)
+            print(f"  {c['suite']:11} {c['name']:48} rmath {rec['rmath_ms']:9.1f} ms {_fmb(rec['rmath_mb'])} MB | {refkey:5} {rec['ref_ms']:9.1f} ms {_fmb(rec['ref_mb'])} MB | x{rec['speedup']:6.2f} err {err:.1e}{flag}", flush=True)
     import numpy
     import scipy
     meta = {"python": platform.python_version(), "platform": platform.platform(), "cpus": os.cpu_count(),
