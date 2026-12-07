@@ -1,4 +1,4 @@
-"""Blocked QR regression coverage for tall-skinny and boundary shapes."""
+""""Blocked QR regression coverage for tall-skinny and boundary shapes."""
 
 import numpy as np
 import pytest
@@ -11,6 +11,7 @@ _CASES = [
     ((5_000, 40), "reduced"),
     ((300, 300), "reduced"),
     ((300, 300), "complete"),
+    ((200, 10), "complete"),
     ((7, 3), "reduced"),
     ((7, 3), "complete"),
     ((1, 1), "reduced"),
