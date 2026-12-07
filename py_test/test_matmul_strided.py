@@ -31,7 +31,7 @@ def test_large_transposed_lhs_ols_shape(dtype, rtol):
     lhs_base = rng.standard_normal((5_000, 40)).astype(dtype)
     rhs = rng.standard_normal((5_000, 1)).astype(dtype)
 
-    lhs_view = _array(lhs_base.T.copy(), dtype).transpose()
+    lhs_view = _array(lhs_base, dtype).transpose()
     rhs_array = _array(rhs, dtype)
 
     _assert_matches_numpy_and_contiguous(
@@ -60,7 +60,7 @@ def test_transposed_rhs(dtype, rtol):
     rhs_base = rng.standard_normal((5, 3)).astype(dtype)
 
     lhs_array = _array(lhs, dtype)
-    rhs_view = _array(rhs_base.T.copy(), dtype).transpose()
+    rhs_view = _array(rhs_base, dtype).transpose()
 
     _assert_matches_numpy_and_contiguous(
         lhs_array, rhs_view, lhs, rhs_base.T, dtype, rtol
