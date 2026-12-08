@@ -12,6 +12,7 @@ Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet
 
 ### Added
 - `Array.swapaxes(axis1, axis2)` and the `Array.mT` property (swap the last two axes)
+- `Array.to_numpy(copy=False)`: read-only NumPy view that shares the Array's memory without copying
 - `Generator` objects with independent, reproducible streams
   (`rmath.array.Generator`), plus module-level `permutation`, `integers`
   (torch-style alias `randint`) and `choice` (numpy semantics)
@@ -38,6 +39,7 @@ Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet
 - `choice` without replacement now costs O(size) rather than O(n); permutation
   index generation draws in parallel
 - `linalg.inv`, `solve` and `slogdet` ported to faer's LU
+- `Array.to_numpy_zc()` now genuinely moves the buffer into NumPy when the Array is its sole owner (previously it copied despite the name); it copies only when the buffer is shared
 - `Vector.shape` returns a tuple
 - Python type stubs regenerated against the live runtime: 236 methods,
   92 module functions, 3 attributes and 4 classes added, ~176 signatures

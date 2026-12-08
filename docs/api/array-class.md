@@ -410,12 +410,13 @@ np_arr = np.array(a)          # rmath -> numpy
 t = torch.tensor(a)           # rmath -> torch
 
 # Explicit conversion
-np_arr = a.to_numpy()         # rmath -> numpy
+np_arr = a.to_numpy()         # rmath -> numpy (writable copy)
+view = a.to_numpy(copy=False) # read-only view sharing memory, no copy
 a = rm.Array.from_numpy(arr)  # numpy -> rmath
 t = a.to_torch()              # rmath -> torch
 a = rm.Array.from_torch(t)    # torch -> rmath
 
-# Zero-copy (consumes the Array)
+# Move the buffer into NumPy (consumes the Array; copies if the buffer is shared)
 zc = a.to_numpy_zc()
 
 # JAX (if installed)
@@ -446,8 +447,8 @@ arr = v.into_array()          # Vector -> Array (column)
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `to_numpy` | `() -> ndarray` | Convert to NumPy |
-| `to_numpy_zc` | `() -> ndarray` | Zero-copy (consumes Array) |
+| `to_numpy` | `(copy=True) -> ndarray` | Convert to NumPy. `copy=False` returns a read-only view without copying when possible |
+| `to_numpy_zc` | `() -> ndarray` | Moves the buffer into NumPy (consumes Array; copies if shared) |
 | `to_list` | `() -> list` | To Python list |
 | `to_flat_list` | `() -> list` | Flat Python list |
 | `to_torch` | `() -> Tensor` | To PyTorch tensor |
