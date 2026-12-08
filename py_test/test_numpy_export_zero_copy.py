@@ -87,3 +87,15 @@ def test_to_numpy_zc_shared_heap_buffer_copies_without_corrupting_sibling(dtype)
     np.testing.assert_array_equal(exported, source)
     np.testing.assert_array_equal(sibling.to_numpy(), source.reshape(16, 8))
     assert array.shape == (0, 0)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_to_numpy_zc_noncontiguous_makes_one_contiguous_export(dtype):
+    source = np.arange(12 * 17, dtype=dtype).reshape(12, 17)
+    array = Array(source).transpose()
+
+    exported = array.to_numpy_zc()
+
+    np.testing.assert_array_equal(exported, source.T)
+    assert not exported.flags.owndata
+    assert array.shape == (0, 0)
