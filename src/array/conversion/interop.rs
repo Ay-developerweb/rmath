@@ -1,7 +1,18 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-use numpy::{IntoPyArray, PyArrayMethods, ToPyArray, PyReadonlyArrayDyn, PyUntypedArrayMethods};
+use numpy::{IntoPyArray, PyArrayDyn, PyArrayMethods, ToPyArray, PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use crate::array::core::Array;
+
+enum NumpyArrayOwnerStorage {
+    F64(std::sync::Arc<Vec<f64>>),
+    F32(std::sync::Arc<Vec<f32>>),
+}
+
+/// Keeps the Rust allocation alive for NumPy arrays borrowing its memory.
+#[pyclass(module = "rmath.array")]
+struct NumpyArrayOwner {
+    _storage: NumpyArrayOwnerStorage,
+}
 
 /// Interoperability with NumPy, Pandas, and PyTorch.
 /// 
@@ -14,112 +25,144 @@ impl Array {
 
     /// Export to a NumPy ndarray.
     ///
-    /// This provides an optimized zero-copy bridge where possible.
+    /// By default this returns a writable, independent copy. With copy=False,
+    /// a read-only view shares heap storage when the Array is contiguous; inline
+    /// and non-contiguous storage falls back to a writable copy.
     ///
     /// Example:
     ///     >>> np_arr = a.to_numpy()
     ///     >>> type(np_arr)
     ///     <class 'numpy.ndarray'>
-    pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        if self.is_f32() {
-            if self.is_contiguous() {
-                let arr = self.data_f32().to_pyarray(py);
-                let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
-                return Ok(reshaped.into_any());
-            }
-            let contig = self.to_contiguous();
-            let data = match contig.storage {
-                crate::array::core::ArrayStorage::InlineF32(values, len) => values[..len].to_vec(),
-                crate::array::core::ArrayStorage::HeapF32(values) => {
-                    std::sync::Arc::try_unwrap(values).unwrap_or_else(|shared| (*shared).clone())
+    #[pyo3(signature = (copy=true))]
+    pub fn to_numpy<'py>(&self, py: Python<'py>, copy: bool) -> PyResult<Bound<'py, PyAny>> {
+        if !copy && self.is_contiguous() {
+            match &self.storage {
+                crate::array::core::ArrayStorage::Heap(arc) => {
+                    let end = self.offset + self.len();
+                    let slice = &arc[self.offset..end];
+                    let view = numpy::ndarray::ArrayViewD::from_shape(
+                        numpy::ndarray::IxDyn(&self.shape),
+                        slice,
+                    )
+                    .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
+                    let owner = Py::new(
+                        py,
+                        NumpyArrayOwner {
+                            _storage: NumpyArrayOwnerStorage::F64(std::sync::Arc::clone(arc)),
+                        },
+                    )?
+                    .into_bound(py)
+                    .into_any();
+
+                    // SAFETY: owner retains an Arc clone of the exact Vec backing
+                    // view, so the allocation and its pointer remain valid for the
+                    // lifetime of the NumPy array. Array mutation cannot write through
+                    // this shared allocation: data_mut() uses Arc::get_mut(), which
+                    // returns None while this owner clone exists, and make_owned()
+                    // detaches shared storage before mutation.
+                    let arr = unsafe {
+                        PyArrayDyn::<f64>::borrow_from_array(&view, owner)
+                    }
+                    .into_any();
+                    arr.call_method1("setflags", (false,))?;
+                    return Ok(arr);
                 }
-                _ => unreachable!(),
-            };
-            let arr = data.into_pyarray(py);
+                crate::array::core::ArrayStorage::HeapF32(arc) => {
+                    let end = self.offset + self.len();
+                    let slice = &arc[self.offset..end];
+                    let view = numpy::ndarray::ArrayViewD::from_shape(
+                        numpy::ndarray::IxDyn(&self.shape),
+                        slice,
+                    )
+                    .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
+                    let owner = Py::new(
+                        py,
+                        NumpyArrayOwner {
+                            _storage: NumpyArrayOwnerStorage::F32(std::sync::Arc::clone(arc)),
+                        },
+                    )?
+                    .into_bound(py)
+                    .into_any();
+
+                    // SAFETY: owner retains an Arc clone of the exact Vec backing
+                    // view, so the allocation and its pointer remain valid for the
+                    // lifetime of the NumPy array. Array mutation cannot write through
+                    // this shared allocation: data_mut_f32() uses Arc::get_mut(),
+                    // which returns None while this owner clone exists, and
+                    // make_owned() detaches shared storage before mutation.
+                    let arr = unsafe {
+                        PyArrayDyn::<f32>::borrow_from_array(&view, owner)
+                    }
+                    .into_any();
+                    arr.call_method1("setflags", (false,))?;
+                    return Ok(arr);
+                }
+                _ => {}
+            }
+        }
+
+        // This path intentionally copies. It preserves the historical default
+        // behavior and is also the best-effort fallback for copy=False.
+        let contiguous = self.to_contiguous();
+        if contiguous.is_f32() {
+            let arr = contiguous.data_f32().to_pyarray(py);
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
             Ok(reshaped.into_any())
         } else {
-            if self.is_contiguous() {
-                let arr = self.data().to_pyarray(py);
-                let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
-                return Ok(reshaped.into_any());
-            }
-            let contig = self.to_contiguous();
-            let data = match contig.storage {
-                crate::array::core::ArrayStorage::Inline(values, len) => values[..len].to_vec(),
-                crate::array::core::ArrayStorage::Heap(values) => {
-                    std::sync::Arc::try_unwrap(values).unwrap_or_else(|shared| (*shared).clone())
-                }
-                _ => unreachable!(),
-            };
-            let arr = data.into_pyarray(py);
+            let arr = contiguous.data().to_pyarray(py);
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
             Ok(reshaped.into_any())
         }
     }
-    /// Zero-copy export to NumPy (opt-in, consumes buffer).
-    ///
-    /// Moves the underlying Heap buffer into a NumPy array without copying
-    /// when the Array is the sole owner. The array becomes empty afterwards.
-    /// Falls back to a copy when the buffer is shared or storage is Inline.
-    pub fn to_numpy_zc<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        if !self.is_contiguous() {
-            let contig = self.to_contiguous();
-            *self = contig;
-        }
-        if self.is_f32() {
-            if matches!(self.storage, crate::array::core::ArrayStorage::HeapF32(_)) {
-                let empty = Self::from_flat_f32(vec![], vec![0, 0]);
-                let taken = std::mem::replace(self, empty);
-                let n = taken.len();
-                let shape = taken.shape.clone();
-                if let crate::array::core::ArrayStorage::HeapF32(arc) = taken.storage {
-                    match std::sync::Arc::try_unwrap(arc) {
-                        Ok(v) => {
-                            let arr = v.to_pyarray(py);
-                            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
-                            return Ok(reshaped.into_any());
-                        }
-                        Err(shared) => {
-                            let v = shared[..n].to_vec();
-                            let arr = v.to_pyarray(py);
-                            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
-                            return Ok(reshaped.into_any());
-                        }
-                    }
-                }
-            }
-            let vec = self.to_vec_f32();
-            let arr = vec.to_pyarray(py);
-            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
-            return Ok(reshaped.into_any());
-        }
 
-        if matches!(self.storage, crate::array::core::ArrayStorage::Heap(_)) {
-            let empty = Self::from_flat(vec![], vec![0, 0]);
-            let taken = std::mem::replace(self, empty);
-            let n = taken.len();
-            let shape = taken.shape.clone();
-            if let crate::array::core::ArrayStorage::Heap(arc) = taken.storage {
-                match std::sync::Arc::try_unwrap(arc) {
-                    Ok(v) => {
-                        let arr = v.to_pyarray(py);
-                        let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
-                        return Ok(reshaped.into_any());
-                    }
-                    Err(shared) => {
-                        let v = shared[..n].to_vec();
-                        let arr = v.to_pyarray(py);
-                        let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
-                        return Ok(reshaped.into_any());
-                    }
+    /// Consume this Array and export its buffer to NumPy.
+    ///
+    /// Heap storage is moved into NumPy without copying when this Array is the
+    /// sole owner. Shared heap storage and inline storage require one copy.
+    /// The Array is left empty after the operation.
+    pub fn to_numpy_zc<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        // Normalize views and offset slices once. This also ensures a heap buffer
+        // contains exactly the elements represented by the Array.
+        *self = self.to_contiguous();
+
+        let is_f32 = self.is_f32();
+        let empty = if is_f32 {
+            Self::from_flat_f32(vec![], vec![0, 0])
+        } else {
+            Self::from_flat(vec![], vec![0, 0])
+        };
+        let taken = std::mem::replace(self, empty);
+        let shape = taken.shape.clone();
+
+        if is_f32 {
+            let data = match taken.storage {
+                crate::array::core::ArrayStorage::InlineF32(values, len) => {
+                    values[..len].to_vec()
                 }
-            }
+                crate::array::core::ArrayStorage::HeapF32(arc) => {
+                    std::sync::Arc::try_unwrap(arc)
+                        .unwrap_or_else(|shared| (*shared).clone())
+                }
+                _ => unreachable!("float32 Array has float64 storage"),
+            };
+            let arr = data.into_pyarray(py);
+            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
+            Ok(reshaped.into_any())
+        } else {
+            let data = match taken.storage {
+                crate::array::core::ArrayStorage::Inline(values, len) => {
+                    values[..len].to_vec()
+                }
+                crate::array::core::ArrayStorage::Heap(arc) => {
+                    std::sync::Arc::try_unwrap(arc)
+                        .unwrap_or_else(|shared| (*shared).clone())
+                }
+                _ => unreachable!("float64 Array has float32 storage"),
+            };
+            let arr = data.into_pyarray(py);
+            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
+            Ok(reshaped.into_any())
         }
-        let vec = self.to_vec_f64();
-        let arr = vec.to_pyarray(py);
-        let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
-        Ok(reshaped.into_any())
     }
 
     /// Import from numpy ndarray (optimized)
