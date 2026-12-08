@@ -201,11 +201,17 @@ impl Array {
         // once into a Vec, which is then moved into NumPy.
         let can_transfer_heap = self.is_contiguous()
             && self.offset == 0
-            && match &self.storage {
-                crate::array::core::ArrayStorage::Heap(values) => values.len() == len,
-                crate::array::core::ArrayStorage::HeapF32(values) => values.len() == len,
-                _ => false,
-            };
+            && (if is_f32 {
+                matches!(
+                    &self.storage,
+                    crate::array::core::ArrayStorage::HeapF32(values) if values.len() == len
+                )
+            } else {
+                matches!(
+                    &self.storage,
+                    crate::array::core::ArrayStorage::Heap(values) if values.len() == len
+                )
+            });
 
         let empty = if is_f32 {
             Self::from_flat_f32(vec![], vec![0, 0])
