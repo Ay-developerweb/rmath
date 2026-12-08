@@ -141,6 +141,19 @@ impl Array {
             }
         }
 
+        // A non-contiguous copy=False fallback gathers directly into one Vec,
+        // then transfers that Vec to NumPy.
+        if !copy && !self.is_contiguous() {
+            let data = if self.is_f32() {
+                collect_array_f32(self)
+            } else {
+                collect_array_f64(self)
+            };
+            let arr = data.into_pyarray(py);
+            let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+            return Ok(reshaped.into_any());
+        }
+
         // Non-contiguous views are materialized once, then their new buffer is
         // moved into NumPy. Contiguous arrays preserve the historical ToPyArray
         // behavior: a writable, independent NumPy-owned allocation.
