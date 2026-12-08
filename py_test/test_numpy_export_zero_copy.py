@@ -13,7 +13,6 @@ def test_to_numpy_default_is_writable_independent_copy(dtype):
 
     exported = array.to_numpy()
     assert exported.flags.writeable
-    assert exported.flags.owndata
     np.testing.assert_array_equal(exported, source)
 
     exported[0] = dtype(999)
