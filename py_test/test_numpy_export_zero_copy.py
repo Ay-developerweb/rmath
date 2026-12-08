@@ -98,3 +98,24 @@ def test_to_numpy_zc_noncontiguous_makes_one_contiguous_export(dtype):
     np.testing.assert_array_equal(exported, source.T)
     assert not exported.flags.owndata
     assert array.shape == (0, 0)
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_noncontiguous_and_offset_exports_match_numpy(dtype):
+    source = np.arange(8 * 5, dtype=dtype).reshape(8, 5)
+
+    transposed_zc = Array(source).transpose()
+    np.testing.assert_array_equal(transposed_zc.to_numpy_zc(), source.T)
+
+    transposed_copy_false = Array(source).transpose()
+    np.testing.assert_array_equal(
+        transposed_copy_false.to_numpy(copy=False), source.T
+    )
+
+    sliced_zc = Array(source)[2:6]
+    np.testing.assert_array_equal(sliced_zc.to_numpy_zc(), source[2:6])
+
+    sliced_copy_false = Array(source)[2:6]
+    np.testing.assert_array_equal(
+        sliced_copy_false.to_numpy(copy=False), source[2:6]
+    )
+
