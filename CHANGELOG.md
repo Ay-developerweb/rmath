@@ -46,6 +46,21 @@ Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet
   than 0.1.x for the same seed. `rand`, `randn`, `integers`, and any windowed
   or prefix draw are byte-identical to 0.1.x.
 
+### Performance
+Measured on the same machine before and after each change (heavy-workload
+benchmarks in `benchmarks/heavy`). Absolute times vary between machines and
+runs; treat results within about 30 % as ties.
+- `stats.correlation_matrix`: about 10x faster (standardise once, one matrix product)
+- Strided (transposed or sliced) arrays: contiguous copies and `to_numpy()` are tiled
+  and parallel; transposing an 8192 x 4096 array 1048 -> 597 ms, a 3-D batch 295 -> 95 ms
+- `percentile` and `median` use selection instead of a full sort (about 650 -> 392 ms on 20M values)
+- `signal` real-input FFT and `convolve`: real-FFT plan, fast lengths
+  (FFT power spectrum 209 -> 99 ms, FIR convolution 464 -> 305 ms)
+- `matmul` with a small inner dimension has a dedicated path (112 -> 87 ms)
+- `matmul` no longer copies transposed or sliced 2-D views, so `X.T.matmul(y)` on a
+  200k x 200 design drops from 341 ms to the cost of the product itself
+- `linalg.qr` on tall-skinny matrices uses blocked QR (100k x 100: about 2.1 s -> 0.93 s)
+
 ### Fixed
 - `Vector32` repr reported the wrong class name
 - Mixed f32/f64 `broadcast_op` crash; `median` panic on NaN; `iqr` ordering
