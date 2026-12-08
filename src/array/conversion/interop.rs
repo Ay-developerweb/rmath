@@ -101,15 +101,46 @@ impl Array {
             }
         }
 
-        // This path intentionally copies. It preserves the historical default
-        // behavior and is also the best-effort fallback for copy=False.
-        let contiguous = self.to_contiguous();
-        if contiguous.is_f32() {
-            let arr = contiguous.data_f32().to_pyarray(py);
+        // Non-contiguous views are materialized once, then their new buffer is
+        // moved into NumPy. Contiguous arrays preserve the historical ToPyArray
+        // behavior: a writable, independent NumPy-owned allocation.
+        if !self.is_contiguous() {
+            let contiguous = self.to_contiguous();
+            if contiguous.is_f32() {
+                let data = match contiguous.storage {
+                    crate::array::core::ArrayStorage::InlineF32(values, len) => {
+                        values[..len].to_vec()
+                    }
+                    crate::array::core::ArrayStorage::HeapF32(arc) => {
+                        std::sync::Arc::try_unwrap(arc)
+                            .unwrap_or_else(|shared| (*shared).clone())
+                    }
+                    _ => unreachable!("float32 Array has float64 storage"),
+                };
+                let arr = data.into_pyarray(py);
+                let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+                Ok(reshaped.into_any())
+            } else {
+                let data = match contiguous.storage {
+                    crate::array::core::ArrayStorage::Inline(values, len) => {
+                        values[..len].to_vec()
+                    }
+                    crate::array::core::ArrayStorage::Heap(arc) => {
+                        std::sync::Arc::try_unwrap(arc)
+                            .unwrap_or_else(|shared| (*shared).clone())
+                    }
+                    _ => unreachable!("float64 Array has float32 storage"),
+                };
+                let arr = data.into_pyarray(py);
+                let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
+                Ok(reshaped.into_any())
+            }
+        } else if self.is_f32() {
+            let arr = self.data_f32().to_pyarray(py);
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
             Ok(reshaped.into_any())
         } else {
-            let arr = contiguous.data().to_pyarray(py);
+            let arr = self.data().to_pyarray(py);
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
             Ok(reshaped.into_any())
         }
