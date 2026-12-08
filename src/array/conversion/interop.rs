@@ -14,6 +14,46 @@ struct NumpyArrayOwner {
     _storage: NumpyArrayOwnerStorage,
 }
 
+fn collect_array_f64(array: &Array) -> Vec<f64> {
+    if array.is_contiguous() {
+        return array.data().to_vec();
+    }
+
+    let mut values = Vec::with_capacity(array.len());
+    let mut indices = vec![0; array.ndim()];
+    for _ in 0..array.len() {
+        values.push(array.get(&indices));
+        for axis in (0..indices.len()).rev() {
+            indices[axis] += 1;
+            if indices[axis] < array.shape[axis] {
+                break;
+            }
+            indices[axis] = 0;
+        }
+    }
+    values
+}
+
+fn collect_array_f32(array: &Array) -> Vec<f32> {
+    if array.is_contiguous() {
+        return array.data_f32().to_vec();
+    }
+
+    let mut values = Vec::with_capacity(array.len());
+    let mut indices = vec![0; array.ndim()];
+    for _ in 0..array.len() {
+        values.push(array.get(&indices) as f32);
+        for axis in (0..indices.len()).rev() {
+            indices[axis] += 1;
+            if indices[axis] < array.shape[axis] {
+                break;
+            }
+            indices[axis] = 0;
+        }
+    }
+    values
+}
+
 /// Interoperability with NumPy, Pandas, and PyTorch.
 /// 
 /// Optimized via the `numpy` crate and DLPack protocol.
@@ -152,43 +192,59 @@ impl Array {
     /// sole owner. Shared heap storage and inline storage require one copy.
     /// The Array is left empty after the operation.
     pub fn to_numpy_zc<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        // Normalize views and offset slices once. This also ensures a heap buffer
-        // contains exactly the elements represented by the Array.
-        *self = self.to_contiguous();
-
         let is_f32 = self.is_f32();
+        let shape = self.shape.clone();
+        let len = self.len();
+
+        // Only a full, contiguous heap allocation can be transferred directly.
+        // Views, offset slices, inline buffers, and shared allocations are copied
+        // once into a Vec, which is then moved into NumPy.
+        let can_transfer_heap = self.is_contiguous()
+            && self.offset == 0
+            && match &self.storage {
+                crate::array::core::ArrayStorage::Heap(values) => values.len() == len,
+                crate::array::core::ArrayStorage::HeapF32(values) => values.len() == len,
+                _ => false,
+            };
+
         let empty = if is_f32 {
             Self::from_flat_f32(vec![], vec![0, 0])
         } else {
             Self::from_flat(vec![], vec![0, 0])
         };
-        let taken = std::mem::replace(self, empty);
-        let shape = taken.shape.clone();
 
         if is_f32 {
-            let data = match taken.storage {
-                crate::array::core::ArrayStorage::InlineF32(values, len) => {
-                    values[..len].to_vec()
+            let data = if can_transfer_heap {
+                let taken = std::mem::replace(self, empty);
+                match taken.storage {
+                    crate::array::core::ArrayStorage::HeapF32(arc) => {
+                        std::sync::Arc::try_unwrap(arc)
+                            .unwrap_or_else(|shared| (*shared).clone())
+                    }
+                    _ => unreachable!("float32 heap transfer requires HeapF32 storage"),
                 }
-                crate::array::core::ArrayStorage::HeapF32(arc) => {
-                    std::sync::Arc::try_unwrap(arc)
-                        .unwrap_or_else(|shared| (*shared).clone())
-                }
-                _ => unreachable!("float32 Array has float64 storage"),
+            } else {
+                let data = collect_array_f32(self);
+                *self = empty;
+                data
             };
             let arr = data.into_pyarray(py);
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
             Ok(reshaped.into_any())
         } else {
-            let data = match taken.storage {
-                crate::array::core::ArrayStorage::Inline(values, len) => {
-                    values[..len].to_vec()
+            let data = if can_transfer_heap {
+                let taken = std::mem::replace(self, empty);
+                match taken.storage {
+                    crate::array::core::ArrayStorage::Heap(arc) => {
+                        std::sync::Arc::try_unwrap(arc)
+                            .unwrap_or_else(|shared| (*shared).clone())
+                    }
+                    _ => unreachable!("float64 heap transfer requires Heap storage"),
                 }
-                crate::array::core::ArrayStorage::Heap(arc) => {
-                    std::sync::Arc::try_unwrap(arc)
-                        .unwrap_or_else(|shared| (*shared).clone())
-                }
-                _ => unreachable!("float64 Array has float32 storage"),
+            } else {
+                let data = collect_array_f64(self);
+                *self = empty;
+                data
             };
             let arr = data.into_pyarray(py);
             let reshaped = arr.reshape(numpy::ndarray::IxDyn(&shape))?;
