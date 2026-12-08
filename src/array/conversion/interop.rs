@@ -14,46 +14,6 @@ struct NumpyArrayOwner {
     _storage: NumpyArrayOwnerStorage,
 }
 
-fn collect_array_f64(array: &Array) -> Vec<f64> {
-    if array.is_contiguous() {
-        return array.data().to_vec();
-    }
-
-    let mut values = Vec::with_capacity(array.len());
-    let mut indices = vec![0; array.ndim()];
-    for _ in 0..array.len() {
-        values.push(array.get(&indices));
-        for axis in (0..indices.len()).rev() {
-            indices[axis] += 1;
-            if indices[axis] < array.shape[axis] {
-                break;
-            }
-            indices[axis] = 0;
-        }
-    }
-    values
-}
-
-fn collect_array_f32(array: &Array) -> Vec<f32> {
-    if array.is_contiguous() {
-        return array.data_f32().to_vec();
-    }
-
-    let mut values = Vec::with_capacity(array.len());
-    let mut indices = vec![0; array.ndim()];
-    for _ in 0..array.len() {
-        values.push(array.get(&indices) as f32);
-        for axis in (0..indices.len()).rev() {
-            indices[axis] += 1;
-            if indices[axis] < array.shape[axis] {
-                break;
-            }
-            indices[axis] = 0;
-        }
-    }
-    values
-}
-
 /// Interoperability with NumPy, Pandas, and PyTorch.
 /// 
 /// Optimized via the `numpy` crate and DLPack protocol.
@@ -138,20 +98,6 @@ impl Array {
                     return Ok(arr);
                 }
                 _ => {}
-            }
-        }
-
-        // A non-contiguous copy=False fallback gathers directly into one Vec,
-        // then transfers that Vec to NumPy.
-        if !copy && !self.is_contiguous() {
-            if self.is_f32() {
-                let arr = collect_array_f32(self).into_pyarray(py);
-                let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
-                return Ok(reshaped.into_any());
-            } else {
-                let arr = collect_array_f64(self).into_pyarray(py);
-                let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;
-                return Ok(reshaped.into_any());
             }
         }
 
@@ -244,7 +190,17 @@ impl Array {
                     _ => unreachable!("float32 heap transfer requires HeapF32 storage"),
                 }
             } else {
-                let data = collect_array_f32(self);
+                let contiguous = self.to_contiguous();
+                let data = match contiguous.storage {
+                    crate::array::core::ArrayStorage::InlineF32(values, len) => {
+                        values[..len].to_vec()
+                    }
+                    crate::array::core::ArrayStorage::HeapF32(arc) => {
+                        std::sync::Arc::try_unwrap(arc)
+                            .unwrap_or_else(|shared| (*shared).clone())
+                    }
+                    _ => unreachable!("float32 contiguous array has float64 storage"),
+                };
                 *self = empty;
                 data
             };
@@ -262,7 +218,17 @@ impl Array {
                     _ => unreachable!("float64 heap transfer requires Heap storage"),
                 }
             } else {
-                let data = collect_array_f64(self);
+                let contiguous = self.to_contiguous();
+                let data = match contiguous.storage {
+                    crate::array::core::ArrayStorage::Inline(values, len) => {
+                        values[..len].to_vec()
+                    }
+                    crate::array::core::ArrayStorage::Heap(arc) => {
+                        std::sync::Arc::try_unwrap(arc)
+                            .unwrap_or_else(|shared| (*shared).clone())
+                    }
+                    _ => unreachable!("float64 contiguous array has float32 storage"),
+                };
                 *self = empty;
                 data
             };
