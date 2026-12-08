@@ -246,7 +246,7 @@ impl Array {
         dtype: Option<Bound<'py, PyAny>>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let arr = self.to_numpy(py)?;
+        let arr = self.to_numpy(py, true)?;
         // If a specific dtype was requested, cast
         if let Some(dt) = dtype {
             let kwargs = PyDict::new(py);
@@ -273,7 +273,7 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("Only 2-D arrays can become DataFrames"));
         }
         let pd = py.import("pandas")?;
-        let np_arr = self.to_numpy(py)?;
+        let np_arr = self.to_numpy(py, true)?;
         let kwargs = PyDict::new(py);
         if let Some(cols) = columns {
             kwargs.set_item("columns", cols)?;
@@ -311,7 +311,7 @@ impl Array {
     /// Export to torch.Tensor (via NumPy — single memcpy, no N Python floats)
     pub fn to_torch<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let torch = py.import("torch")?;
-        let np_arr = self.to_numpy(py)?;
+        let np_arr = self.to_numpy(py, true)?;
         // torch.from_numpy() shares memory; .clone() detaches from NumPy
         let tensor = torch.call_method1("from_numpy", (&np_arr,))?;
         Ok(tensor.call_method0("clone")?.into_any())
@@ -338,7 +338,7 @@ impl Array {
     #[pyo3(signature = (_stream=None))]
     pub fn __dlpack__<'py>(&self, py: Python<'py>, _stream: Option<Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
         // Export via numpy's dlpack for now to ensure standard compliance
-        let np_arr = self.to_numpy(py)?;
+        let np_arr = self.to_numpy(py, true)?;
         np_arr.call_method0("__dlpack__")
     }
 
@@ -351,7 +351,7 @@ impl Array {
     /// Export to jax.numpy array (via NumPy — single memcpy, no N Python floats)
     pub fn to_jax<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let jnp = py.import("jax.numpy")?;
-        let np_arr = self.to_numpy(py)?;
+        let np_arr = self.to_numpy(py, true)?;
         // jnp.asarray accepts NumPy arrays with efficient transfer
         Ok(jnp.call_method1("asarray", (&np_arr,))?.into_any())
     }
