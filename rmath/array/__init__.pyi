@@ -2054,8 +2054,14 @@ class Array:
             [[1.0, 2.0], [3.0, 4.0]]
         """
         ...
-    def to_numpy(self) -> Any:
-        """Convert to a NumPy ndarray (copies data).
+    def to_numpy(self, copy: bool = True) -> Any:
+        """Convert to a NumPy ndarray.
+
+        Args:
+            copy: ``True`` (default) returns a writable ndarray that owns its
+                own memory. ``False`` returns a read-only view that shares the
+                Array's memory without copying, when the Array is contiguous;
+                otherwise it falls back to a normal copy.
 
         Returns:
             A NumPy ndarray with the same data.
@@ -2066,13 +2072,14 @@ class Array:
         """
         ...
     def to_numpy_zc(self) -> Any:
-        """Convert to a NumPy ndarray with zero-copy (consumes the Array).
+        """Move the Array's buffer into a NumPy ndarray (consumes the Array).
 
-        The source Array becomes empty after this call. Falls back to a
-        copy if the underlying buffer is shared (e.g. sliced arrays).
+        The source Array becomes empty after this call. The buffer is moved
+        without copying only when this Array is its sole owner; if the buffer
+        is shared with another Array or view, the data is copied instead.
 
         Returns:
-            A NumPy ndarray backed by the original memory.
+            A writable NumPy ndarray.
 
         Example:
             >>> import numpy as np

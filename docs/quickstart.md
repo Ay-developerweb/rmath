@@ -117,7 +117,11 @@ arr = np.random.randn(10000)
 v = Vector.from_numpy(arr)
 result = v.to_numpy()
 
-# Zero-copy (consumes the Array)
+# Move the buffer into NumPy (consumes the Array; copies if the buffer is shared)
 a = Array.rand(100, 100)
 arr = a.to_numpy_zc()  # a is now empty
+
+# Or share memory without consuming: read-only view, no copy
+b = Array.rand(100, 100)
+view = b.to_numpy(copy=False)
 ```
