@@ -164,12 +164,14 @@ impl Array {
             && (if is_f32 {
                 matches!(
                     &self.storage,
-                    crate::array::core::ArrayStorage::HeapF32(values) if values.len() == len
+                    crate::array::core::ArrayStorage::HeapF32(values)
+                        if values.len() == len && std::sync::Arc::strong_count(values) == 1
                 )
             } else {
                 matches!(
                     &self.storage,
-                    crate::array::core::ArrayStorage::Heap(values) if values.len() == len
+                    crate::array::core::ArrayStorage::Heap(values)
+                        if values.len() == len && std::sync::Arc::strong_count(values) == 1
                 )
             });
 
@@ -190,16 +192,20 @@ impl Array {
                     _ => unreachable!("float32 heap transfer requires HeapF32 storage"),
                 }
             } else {
-                let contiguous = self.to_contiguous();
-                let data = match contiguous.storage {
-                    crate::array::core::ArrayStorage::InlineF32(values, len) => {
-                        values[..len].to_vec()
+                let data = if self.is_contiguous() {
+                    self.data_f32().to_vec()
+                } else {
+                    let contiguous = self.to_contiguous();
+                    match contiguous.storage {
+                        crate::array::core::ArrayStorage::InlineF32(values, len) => {
+                            values[..len].to_vec()
+                        }
+                        crate::array::core::ArrayStorage::HeapF32(arc) => {
+                            std::sync::Arc::try_unwrap(arc)
+                                .unwrap_or_else(|shared| (*shared).clone())
+                        }
+                        _ => unreachable!("float32 contiguous array has float64 storage"),
                     }
-                    crate::array::core::ArrayStorage::HeapF32(arc) => {
-                        std::sync::Arc::try_unwrap(arc)
-                            .unwrap_or_else(|shared| (*shared).clone())
-                    }
-                    _ => unreachable!("float32 contiguous array has float64 storage"),
                 };
                 *self = empty;
                 data
@@ -218,16 +224,20 @@ impl Array {
                     _ => unreachable!("float64 heap transfer requires Heap storage"),
                 }
             } else {
-                let contiguous = self.to_contiguous();
-                let data = match contiguous.storage {
-                    crate::array::core::ArrayStorage::Inline(values, len) => {
-                        values[..len].to_vec()
+                let data = if self.is_contiguous() {
+                    self.data().to_vec()
+                } else {
+                    let contiguous = self.to_contiguous();
+                    match contiguous.storage {
+                        crate::array::core::ArrayStorage::Inline(values, len) => {
+                            values[..len].to_vec()
+                        }
+                        crate::array::core::ArrayStorage::Heap(arc) => {
+                            std::sync::Arc::try_unwrap(arc)
+                                .unwrap_or_else(|shared| (*shared).clone())
+                        }
+                        _ => unreachable!("float64 contiguous array has float32 storage"),
                     }
-                    crate::array::core::ArrayStorage::Heap(arc) => {
-                        std::sync::Arc::try_unwrap(arc)
-                            .unwrap_or_else(|shared| (*shared).clone())
-                    }
-                    _ => unreachable!("float64 contiguous array has float32 storage"),
                 };
                 *self = empty;
                 data
