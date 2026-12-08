@@ -188,20 +188,52 @@ impl Array {
     pub fn gram_matrix(&self) -> Self {
         let r = self.nrows();
         let c = self.ncols();
+        const BLOCK: usize = 64;
+
         if self.is_f32() {
             let mut out = vec![0.0f32; c * c];
             let contig = self.to_contiguous();
             let d = contig.data_f32();
             let rs = c as isize;
-            let cs = 1;
-            
-            unsafe {
-                crate::array::gemm::gemm_f32(
-                    c, r, c,
-                    d.as_ptr(), cs, rs,
-                    d.as_ptr(), rs, cs,
-                    out.as_mut_ptr(), c as isize, 1,
-                );
+            let nblocks = (c + BLOCK - 1) / BLOCK;
+
+            // GEMM already parallelizes its row panels with Rayon. Keep the
+            // block-pair loop sequential to avoid nested pool oversubscription.
+            for bi in 0..nblocks {
+                let i0 = bi * BLOCK;
+                let ib = BLOCK.min(c - i0);
+                for bj in bi..nblocks {
+                    let j0 = bj * BLOCK;
+                    let jb = BLOCK.min(c - j0);
+
+                    // SAFETY: both input views address valid regions of the
+                    // contiguous r x c input; the output block is in-bounds,
+                    // disjoint from the input, and disjoint from prior blocks.
+                    unsafe {
+                        crate::array::gemm::gemm_f32(
+                            ib, r, jb,
+                            d.as_ptr().add(i0), 1, rs,
+                            d.as_ptr().add(j0), rs, 1,
+                            out.as_mut_ptr().add(i0 * c + j0), c as isize, 1,
+                        );
+                    }
+
+                    if bi == bj {
+                        for i in 0..ib {
+                            for j in i + 1..ib {
+                                let upper = out[(i0 + i) * c + i0 + j];
+                                out[(i0 + j) * c + i0 + i] = upper;
+                            }
+                        }
+                    } else {
+                        for i in 0..ib {
+                            for j in 0..jb {
+                                out[(j0 + j) * c + i0 + i] =
+                                    out[(i0 + i) * c + j0 + j];
+                            }
+                        }
+                    }
+                }
             }
             Self::from_flat_f32(out, vec![c, c])
         } else {
@@ -209,15 +241,45 @@ impl Array {
             let contig = self.to_contiguous();
             let d = contig.data();
             let rs = c as isize;
-            let cs = 1;
-            
-            unsafe {
-                crate::array::gemm::gemm_f64(
-                    c, r, c,
-                    d.as_ptr(), cs, rs,
-                    d.as_ptr(), rs, cs,
-                    out.as_mut_ptr(), c as isize, 1,
-                );
+            let nblocks = (c + BLOCK - 1) / BLOCK;
+
+            // GEMM already parallelizes its row panels with Rayon. Keep the
+            // block-pair loop sequential to avoid nested pool oversubscription.
+            for bi in 0..nblocks {
+                let i0 = bi * BLOCK;
+                let ib = BLOCK.min(c - i0);
+                for bj in bi..nblocks {
+                    let j0 = bj * BLOCK;
+                    let jb = BLOCK.min(c - j0);
+
+                    // SAFETY: both input views address valid regions of the
+                    // contiguous r x c input; the output block is in-bounds,
+                    // disjoint from the input, and disjoint from prior blocks.
+                    unsafe {
+                        crate::array::gemm::gemm_f64(
+                            ib, r, jb,
+                            d.as_ptr().add(i0), 1, rs,
+                            d.as_ptr().add(j0), rs, 1,
+                            out.as_mut_ptr().add(i0 * c + j0), c as isize, 1,
+                        );
+                    }
+
+                    if bi == bj {
+                        for i in 0..ib {
+                            for j in i + 1..ib {
+                                let upper = out[(i0 + i) * c + i0 + j];
+                                out[(i0 + j) * c + i0 + i] = upper;
+                            }
+                        }
+                    } else {
+                        for i in 0..ib {
+                            for j in 0..jb {
+                                out[(j0 + j) * c + i0 + i] =
+                                    out[(i0 + i) * c + j0 + j];
+                            }
+                        }
+                    }
+                }
             }
             Self::from_flat(out, vec![c, c])
         }
