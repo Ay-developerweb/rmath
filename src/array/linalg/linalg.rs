@@ -511,10 +511,16 @@ impl Array {
         } else {
             self.data()
         };
-        // Blocked in-house path where the measured crossover beats faer:
-        // k <= 512 (1.05-1.17x) and k >= 1024 (1.03-1.09x); faer keeps the
-        // 512 < k < 1024 band (0.93-0.96x).
-        if k <= QR_BLOCKED_MIN || k >= QR_BLOCKED_BIG {
+        // The in-house panel kernel is effective for compact and square
+        // matrices, but its panel factorization applies each reflector across
+        // the full remaining column height. For tall-skinny inputs that makes
+        // the long dimension a sequence of Level-2 dot/axpy passes. Route
+        // those shapes through faer's compact-WY blocked QR instead: panel
+        // updates and explicit Q formation are accumulated with blocked
+        // matrix products, avoiding the column-by-column long-dimension path.
+        // Keep the existing in-house crossover for non-tall shapes.
+        let tall_skinny = n > 0 && m >= n.saturating_mul(8);
+        if (k <= QR_BLOCKED_MIN && !tall_skinny) || k >= QR_BLOCKED_BIG {
             let (q_vec, r_vec) = blocked_qr_internal(slice, m, n, complete);
             return Ok((
                 Self::from_flat(q_vec, vec![m, q_cols]),
