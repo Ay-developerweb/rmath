@@ -53,12 +53,16 @@ def test_all_axis_reductions_match_numpy(ndim, shape, dtype):
 @pytest.mark.parametrize("dtype", [np.float64, np.float32])
 def test_axis_reductions_accept_transposed_and_sliced_views(dtype):
     source = np.arange(4 * 5 * 6, dtype=dtype).reshape(4, 5, 6) / 7
-    transposed = source.transpose(2, 1, 0)
-    sliced = source[1:4:2, 1:5:2, 1:6:2]
+    base = Array(source)
+    transposed = base.transpose()
+    sliced = base[1:4:2, 1:5:2, 1:6:2]
+    cases = (
+        (transposed, source.transpose(2, 1, 0)),
+        (sliced, source[1:4:2, 1:5:2, 1:6:2]),
+    )
 
-    for view in (transposed, sliced):
-        array = Array(view)
-        for axis in range(view.ndim):
+    for array, view in cases:
+        for axis in range(len(view.shape)):
             for name in ("sum", "mean", "std", "var", "max", "min"):
                 ddof = 1 if name in ("std", "var") else 0
                 expected = getattr(np, name)(view, axis=axis, ddof=ddof) if name in ("std", "var") else getattr(np, name)(view, axis=axis)
@@ -100,3 +104,26 @@ def test_axis_reductions_reject_out_of_range_axes():
         array.sum(axis=3)
     with pytest.raises(ValueError, match=r"axis .* is out of bounds"):
         array.mean(axis=-4)
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_nd_axis_nan_and_tie_semantics(dtype):
+    source = np.array(
+        [[[4.0, 9.0], [4.0, 1.0]], [[2.0, np.nan], [8.0, 1.0]]],
+        dtype=dtype,
+    )
+    array = Array(source)
+    for axis in range(source.ndim):
+        for name in ("max", "min"):
+            actual = _array_result(getattr(array, name)(axis=axis))
+            expected = getattr(np, name)(source, axis=axis)
+            np.testing.assert_allclose(actual, expected, equal_nan=True)
+        for name in ("argmax", "argmin"):
+            actual = _array_result(getattr(array, name)(axis=axis))
+            expected = getattr(np, name)(source, axis=axis)
+            np.testing.assert_array_equal(actual, expected)
+
+    tied = np.array([[[5.0, 5.0], [1.0, 1.0]], [[5.0, 2.0], [1.0, 1.0]]], dtype=dtype)
+    tied_array = Array(tied)
+    np.testing.assert_array_equal(tied_array.argmax(axis=0).to_numpy(), np.argmax(tied, axis=0))
+    np.testing.assert_array_equal(tied_array.argmin(axis=0).to_numpy(), np.argmin(tied, axis=0))
