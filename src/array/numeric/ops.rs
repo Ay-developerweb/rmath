@@ -417,6 +417,16 @@ fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyRes
 }
 
 
+/// 1-D input reduced over its only axis yields a scalar (NumPy semantics), not a 0-d Array.
+fn nd_axis_result<'py>(py: Python<'py>, result: Array) -> PyResult<Bound<'py, PyAny>> {
+    if result.shape.is_empty() {
+        let v = result.to_vec_f64()[0];
+        Ok(v.into_pyobject(py)?.into_any())
+    } else {
+        Ok(result.into_pyobject(py)?.into_any())
+    }
+}
+
 #[pymethods]
 impl Array {
     /// Start a lazy operation pipeline for loop fusion
@@ -1379,7 +1389,7 @@ impl Array {
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 0)?;
-                return Ok(result.into_pyobject(py)?.into_any().into());
+                return nd_axis_result(py, result);
             }
         }
         match resolved {
@@ -2050,7 +2060,7 @@ impl Array {
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 1)?;
-                return Ok(result.into_pyobject(py)?.into_any().into());
+                return nd_axis_result(py, result);
             }
         }
         match resolved {
@@ -2088,7 +2098,7 @@ impl Array {
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 3)?;
-                return Ok(result.into_pyobject(py)?.into_any().into());
+                return nd_axis_result(py, result);
             }
         }
         match resolved {
@@ -2126,7 +2136,7 @@ impl Array {
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 2)?;
-                return Ok(result.into_pyobject(py)?.into_any().into());
+                return nd_axis_result(py, result);
             }
         }
         match resolved {
@@ -2169,7 +2179,7 @@ impl Array {
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 4)?;
-                return Ok(result.into_pyobject(py)?.into_any().into());
+                return nd_axis_result(py, result);
             }
         }
         match resolved {
@@ -2207,7 +2217,7 @@ impl Array {
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 5)?;
-                return Ok(result.into_pyobject(py)?.into_any().into());
+                return nd_axis_result(py, result);
             }
         }
         match resolved {
@@ -2248,7 +2258,7 @@ impl Array {
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 6)?;
-                return Ok(result.into_pyobject(py)?.into_any().into());
+                return nd_axis_result(py, result);
             }
         }
         match resolved {
@@ -2291,7 +2301,7 @@ impl Array {
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 7)?;
-                return Ok(result.into_pyobject(py)?.into_any().into());
+                return nd_axis_result(py, result);
             }
         }
         match resolved {
