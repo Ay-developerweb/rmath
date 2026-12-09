@@ -22,9 +22,14 @@ export default defineConfig({
       { text: 'Home', link: '/' },
       { text: 'Install', link: '/install' },
       { text: 'Quickstart', link: '/quickstart' },
-      { text: 'Benchmarks', link: '/benchmarks' },
-      { text: 'Matrix benchmarks', link: '/benchmarks-matrix' },
-      { text: 'Element-wise benchmarks', link: '/benchmarks-scaling' },
+      {
+        text: 'Benchmarks',
+        items: [
+          { text: 'Overview (64 cases)', link: '/benchmarks' },
+          { text: 'Element-wise and reductions', link: '/benchmarks-scaling' },
+          { text: 'Matrix, N-D and Tensor', link: '/benchmarks-matrix' },
+        ],
+      },
       {
         text: 'API',
         items: [
@@ -68,9 +73,14 @@ export default defineConfig({
         items: [
           { text: 'Install', link: '/install' },
           { text: 'Quickstart', link: '/quickstart' },
-          { text: 'Benchmarks', link: '/benchmarks' },
-          { text: 'Matrix benchmarks', link: '/benchmarks-matrix' },
-          { text: 'Element-wise benchmarks', link: '/benchmarks-scaling' },
+        ],
+      },
+      {
+        text: 'Benchmarks',
+        items: [
+          { text: 'Overview (64 cases)', link: '/benchmarks' },
+          { text: 'Element-wise and reductions', link: '/benchmarks-scaling' },
+          { text: 'Matrix, N-D and Tensor', link: '/benchmarks-matrix' },
         ],
       },
       {
