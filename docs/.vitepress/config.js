@@ -24,6 +24,7 @@ export default defineConfig({
       { text: 'Quickstart', link: '/quickstart' },
       { text: 'Benchmarks', link: '/benchmarks' },
       { text: 'Matrix benchmarks', link: '/benchmarks-matrix' },
+      { text: 'Element-wise benchmarks', link: '/benchmarks-scaling' },
       {
         text: 'API',
         items: [
@@ -69,6 +70,7 @@ export default defineConfig({
           { text: 'Quickstart', link: '/quickstart' },
           { text: 'Benchmarks', link: '/benchmarks' },
           { text: 'Matrix benchmarks', link: '/benchmarks-matrix' },
+          { text: 'Element-wise benchmarks', link: '/benchmarks-scaling' },
         ],
       },
       {
