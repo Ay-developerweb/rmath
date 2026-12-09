@@ -1,17 +1,17 @@
 import { defineConfig } from 'vitepress'
 
+const base = process.env.VERCEL ? '/' : '/rmath/'
+
 export default defineConfig({
   title: 'RMath',
   description: 'Drop-in numerical accelerator for Python, powered by Rust.',
 
-  // Served from https://ay-developerweb.github.io/rmath/ (a project page), so every
-  // asset and link must be prefixed with /rmath/.  Without this the site loads
-  // unstyled because /assets/... resolves to the account root and 404s.
-  base: '/rmath/',
+  // GitHub Pages serves this as a project page; Vercel serves from the domain root.
+  base,
 
   head: [
-    // head hrefs are not rewritten by `base`, so the prefix is spelled out here.
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/rmath/logo.svg' }],
+    // Head hrefs are not rewritten by VitePress, so apply the deployment base explicitly.
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }],
   ],
 
   themeConfig: {
