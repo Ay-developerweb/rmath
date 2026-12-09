@@ -1,5 +1,5 @@
 """
-comparisons/backend.py
+scaling/backend.py
 ======================
 Abstract base + concrete backends for rmath, NumPy, Python list.
 Each backend wraps a 1-D numeric dataset and exposes a uniform operation interface.

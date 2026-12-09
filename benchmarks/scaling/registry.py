@@ -1,5 +1,5 @@
 """
-comparisons/registry.py
+scaling/registry.py
 ========================
 Auto-discovery: which operations can each backend perform?
 Matching:       pair up equivalent operations across backends for fair comparison.

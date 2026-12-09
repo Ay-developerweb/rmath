@@ -1,5 +1,5 @@
 """
-comparisons/html_report.py
+scaling/html_report.py
 ============================
 Generate a self-contained HTML comparison report with multi-size scaling tables.
 """
@@ -207,7 +207,7 @@ table.scaling td {{ font-variant-numeric: tabular-nums; }}
 {correctness_rows}
 </table>
 
-<p class="note" style="margin-top:24px">Framework: comparisons/ &mdash; Backend ABC + OpSpec registry + multi-size fault-tolerant runner.</p>
+<p class="note" style="margin-top:24px">Framework: scaling/ &mdash; Backend ABC + OpSpec registry + multi-size fault-tolerant runner.</p>
 </body>
 </html>'''
 

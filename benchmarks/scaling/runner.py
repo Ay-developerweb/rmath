@@ -1,5 +1,5 @@
 """
-comparisons/runner.py
+scaling/runner.py
 ======================
 Multi-size fault-tolerant benchmark engine.
 Tests each operation at multiple element counts to show scaling behaviour.
