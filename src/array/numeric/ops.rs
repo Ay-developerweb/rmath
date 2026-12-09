@@ -2048,7 +2048,7 @@ impl Array {
         let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
-                let result = reduce_nd_axis(self, axis_index, keepdims, 1)?;
+                let result = Self::reduce_nd_axis(self, axis_index, keepdims, 1)?;
                 return Ok(result.into_pyobject(py)?.into_any().into());
             }
         }
@@ -2086,7 +2086,7 @@ impl Array {
         let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
-                let result = reduce_nd_axis(self, axis_index, keepdims, 3)?;
+                let result = Self::reduce_nd_axis(self, axis_index, keepdims, 3)?;
                 return Ok(result.into_pyobject(py)?.into_any().into());
             }
         }
@@ -2124,7 +2124,7 @@ impl Array {
         let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
-                let result = reduce_nd_axis(self, axis_index, keepdims, 2)?;
+                let result = Self::reduce_nd_axis(self, axis_index, keepdims, 2)?;
                 return Ok(result.into_pyobject(py)?.into_any().into());
             }
         }
@@ -2167,7 +2167,7 @@ impl Array {
         let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
-                let result = reduce_nd_axis(self, axis_index, keepdims, 4)?;
+                let result = Self::reduce_nd_axis(self, axis_index, keepdims, 4)?;
                 return Ok(result.into_pyobject(py)?.into_any().into());
             }
         }
@@ -2205,7 +2205,7 @@ impl Array {
         let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
-                let result = reduce_nd_axis(self, axis_index, keepdims, 5)?;
+                let result = Self::reduce_nd_axis(self, axis_index, keepdims, 5)?;
                 return Ok(result.into_pyobject(py)?.into_any().into());
             }
         }
@@ -2246,7 +2246,7 @@ impl Array {
         let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
-                let result = reduce_nd_axis(self, axis_index, keepdims, 6)?;
+                let result = Self::reduce_nd_axis(self, axis_index, keepdims, 6)?;
                 return Ok(result.into_pyobject(py)?.into_any().into());
             }
         }
@@ -2289,7 +2289,7 @@ impl Array {
         let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
-                let result = reduce_nd_axis(self, axis_index, keepdims, 7)?;
+                let result = Self::reduce_nd_axis(self, axis_index, keepdims, 7)?;
                 return Ok(result.into_pyobject(py)?.into_any().into());
             }
         }
