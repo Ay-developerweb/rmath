@@ -1,0 +1,1245 @@
+{
+ "machine": {
+  "cpus": 8,
+  "rmath_threads": 8,
+  "seconds": 946.2,
+  "note": "Windows laptop; rebuilt from the console log of run_all.py (times are the printed 3-significant-digit values)"
+ },
+ "ops": {
+  "matmul": {
+   "label": "matmul",
+   "category": "matrix"
+  },
+  "transpose": {
+   "label": "transpose",
+   "category": "shape"
+  },
+  "reshape": {
+   "label": "reshape",
+   "category": "shape"
+  },
+  "flatten": {
+   "label": "flatten",
+   "category": "shape"
+  },
+  "sin": {
+   "label": "sin()",
+   "category": "elementwise"
+  },
+  "cos": {
+   "label": "cos()",
+   "category": "elementwise"
+  },
+  "exp": {
+   "label": "exp()",
+   "category": "elementwise"
+  },
+  "log": {
+   "label": "log()",
+   "category": "elementwise"
+  },
+  "tanh": {
+   "label": "tanh()",
+   "category": "elementwise"
+  },
+  "sqrt": {
+   "label": "sqrt()",
+   "category": "elementwise"
+  },
+  "abs": {
+   "label": "abs()",
+   "category": "elementwise"
+  },
+  "add": {
+   "label": "add",
+   "category": "arithmetic"
+  },
+  "mul": {
+   "label": "mul",
+   "category": "arithmetic"
+  },
+  "sum": {
+   "label": "sum()",
+   "category": "reduction"
+  },
+  "mean": {
+   "label": "mean()",
+   "category": "reduction"
+  },
+  "max": {
+   "label": "max()",
+   "category": "reduction"
+  },
+  "min": {
+   "label": "min()",
+   "category": "reduction"
+  },
+  "std": {
+   "label": "std()",
+   "category": "reduction"
+  },
+  "var": {
+   "label": "var()",
+   "category": "reduction"
+  },
+  "sum_axis0": {
+   "label": "sum(axis=0)",
+   "category": "reduction_axis"
+  },
+  "sum_axis1": {
+   "label": "sum(axis=1)",
+   "category": "reduction_axis"
+  },
+  "mean_axis0": {
+   "label": "mean(axis=0)",
+   "category": "reduction_axis"
+  },
+  "mean_axis1": {
+   "label": "mean(axis=1)",
+   "category": "reduction_axis"
+  },
+  "max_axis0": {
+   "label": "max(axis=0)",
+   "category": "reduction_axis"
+  },
+  "max_axis1": {
+   "label": "max(axis=1)",
+   "category": "reduction_axis"
+  },
+  "min_axis0": {
+   "label": "min(axis=0)",
+   "category": "reduction_axis"
+  },
+  "min_axis1": {
+   "label": "min(axis=1)",
+   "category": "reduction_axis"
+  },
+  "argmax_axis0": {
+   "label": "argmax(axis=0)",
+   "category": "reduction_axis"
+  },
+  "argmax_axis1": {
+   "label": "argmax(axis=1)",
+   "category": "reduction_axis"
+  },
+  "argmin_axis0": {
+   "label": "argmin(axis=0)",
+   "category": "reduction_axis"
+  },
+  "argmin_axis1": {
+   "label": "argmin(axis=1)",
+   "category": "reduction_axis"
+  },
+  "trace": {
+   "label": "trace()",
+   "category": "linalg"
+  },
+  "norm_frobenius": {
+   "label": "frobenius_norm",
+   "category": "linalg"
+  },
+  "inv": {
+   "label": "inv()",
+   "category": "linalg"
+  },
+  "det": {
+   "label": "det()",
+   "category": "linalg"
+  },
+  "slogdet": {
+   "label": "slogdet()",
+   "category": "linalg"
+  },
+  "svd": {
+   "label": "svd()",
+   "category": "linalg"
+  },
+  "eigh": {
+   "label": "eigh()",
+   "category": "linalg"
+  },
+  "qr": {
+   "label": "qr()",
+   "category": "linalg"
+  },
+  "solve": {
+   "label": "solve()",
+   "category": "linalg"
+  },
+  "cholesky": {
+   "label": "cholesky()",
+   "category": "linalg"
+  }
+ },
+ "times_s": {
+  "matmul": {
+   "100x100": {
+    "NumPy": 0.0001148,
+    "PyTorch": 8.39e-05,
+    "rmath.Array": 0.000107,
+    "rmath.Tensor": 0.0001635
+   },
+   "500x500": {
+    "NumPy": 0.0055,
+    "PyTorch": 0.0048,
+    "rmath.Array": 0.006200000000000001,
+    "rmath.Tensor": 0.0066
+   },
+   "1000x1000": {
+    "NumPy": 0.035500000000000004,
+    "PyTorch": 0.035,
+    "rmath.Array": 0.040600000000000004,
+    "rmath.Tensor": 0.039
+   },
+   "2000x2000": {
+    "NumPy": 0.2161,
+    "PyTorch": 0.201,
+    "rmath.Array": 0.2325,
+    "rmath.Tensor": 0.24330000000000002
+   }
+  },
+  "transpose": {
+   "100x100": {
+    "NumPy": 7e-07,
+    "PyTorch": 9.800000000000001e-06,
+    "rmath.Array": 2.8e-06,
+    "rmath.Tensor": 3.6e-06
+   },
+   "500x500": {
+    "NumPy": 7e-07,
+    "PyTorch": 1.07e-05,
+    "rmath.Array": 2.1e-06,
+    "rmath.Tensor": 1.8999999999999998e-06
+   },
+   "1000x1000": {
+    "NumPy": 1e-06,
+    "PyTorch": 8e-06,
+    "rmath.Array": 2.1e-06,
+    "rmath.Tensor": 2.8e-06
+   },
+   "2000x2000": {
+    "NumPy": 9e-07,
+    "PyTorch": 1.33e-05,
+    "rmath.Array": 1.8e-06,
+    "rmath.Tensor": 2.4e-06
+   }
+  },
+  "reshape": {
+   "100x100": {
+    "NumPy": 2e-06,
+    "PyTorch": 8e-06,
+    "rmath.Array": 4.5e-06,
+    "rmath.Tensor": 6.2e-06
+   },
+   "500x500": {
+    "NumPy": 1.2e-06,
+    "PyTorch": 8e-06,
+    "rmath.Array": 4.599999999999999e-06,
+    "rmath.Tensor": 3.6e-06
+   },
+   "1000x1000": {
+    "NumPy": 1.2e-06,
+    "PyTorch": 1.2499999999999999e-05,
+    "rmath.Array": 4.5e-06,
+    "rmath.Tensor": 5.6e-06
+   },
+   "2000x2000": {
+    "NumPy": 2.2999999999999996e-06,
+    "PyTorch": 2.07e-05,
+    "rmath.Array": 3e-06,
+    "rmath.Tensor": 3.3999999999999996e-06
+   }
+  },
+  "flatten": {
+   "100x100": {
+    "NumPy": 8e-07,
+    "PyTorch": 1.03e-05,
+    "rmath.Array": 2.7e-06,
+    "rmath.Tensor": 4.9999999999999996e-06
+   },
+   "500x500": {
+    "NumPy": 5e-07,
+    "PyTorch": 6.2e-06,
+    "rmath.Array": 2.4999999999999998e-06,
+    "rmath.Tensor": 4.8e-06
+   },
+   "1000x1000": {
+    "NumPy": 9e-07,
+    "PyTorch": 7.2e-06,
+    "rmath.Array": 3.2e-06,
+    "rmath.Tensor": 5.7999999999999995e-06
+   },
+   "2000x2000": {
+    "NumPy": 1.8e-06,
+    "PyTorch": 9.199999999999998e-06,
+    "rmath.Array": 2.8e-06,
+    "rmath.Tensor": 5.7e-06
+   }
+  },
+  "sin": {
+   "100x100": {
+    "NumPy": 0.0003211,
+    "PyTorch": 6.2e-05,
+    "rmath.Array": 8.62e-05,
+    "rmath.Tensor": 7.56e-05
+   },
+   "500x500": {
+    "NumPy": 0.008,
+    "PyTorch": 0.0005282999999999999,
+    "rmath.Array": 0.0013000000000000002,
+    "rmath.Tensor": 0.0014
+   },
+   "1000x1000": {
+    "NumPy": 0.028300000000000002,
+    "PyTorch": 0.0024,
+    "rmath.Array": 0.0033,
+    "rmath.Tensor": 0.0029
+   },
+   "2000x2000": {
+    "NumPy": 0.105,
+    "PyTorch": 0.0081,
+    "rmath.Array": 0.011300000000000001,
+    "rmath.Tensor": 0.0101
+   }
+  },
+  "cos": {
+   "100x100": {
+    "NumPy": 0.0002138,
+    "PyTorch": 4.59e-05,
+    "rmath.Array": 7.59e-05,
+    "rmath.Tensor": 6.51e-05
+   },
+   "500x500": {
+    "NumPy": 0.0087,
+    "PyTorch": 0.0005474,
+    "rmath.Array": 0.0016,
+    "rmath.Tensor": 0.0013000000000000002
+   },
+   "1000x1000": {
+    "NumPy": 0.0267,
+    "PyTorch": 0.0013000000000000002,
+    "rmath.Array": 0.0035,
+    "rmath.Tensor": 0.0035
+   },
+   "2000x2000": {
+    "NumPy": 0.1164,
+    "PyTorch": 0.0089,
+    "rmath.Array": 0.0112,
+    "rmath.Tensor": 0.010400000000000001
+   }
+  },
+  "exp": {
+   "100x100": {
+    "NumPy": 9.97e-05,
+    "PyTorch": 5.6399999999999995e-05,
+    "rmath.Array": 7.719999999999999e-05,
+    "rmath.Tensor": 6.82e-05
+   },
+   "500x500": {
+    "NumPy": 0.0054,
+    "PyTorch": 0.0002454,
+    "rmath.Array": 0.001,
+    "rmath.Tensor": 0.001
+   },
+   "1000x1000": {
+    "NumPy": 0.0178,
+    "PyTorch": 0.0013000000000000002,
+    "rmath.Array": 0.0031000000000000003,
+    "rmath.Tensor": 0.0031000000000000003
+   },
+   "2000x2000": {
+    "NumPy": 0.082,
+    "PyTorch": 0.0056,
+    "rmath.Array": 0.0143,
+    "rmath.Tensor": 0.013000000000000001
+   }
+  },
+  "log": {
+   "100x100": {
+    "NumPy": 0.0002611,
+    "PyTorch": 6.4e-05,
+    "rmath.Array": 0.0001299,
+    "rmath.Tensor": 0.0001012
+   },
+   "500x500": {
+    "NumPy": 0.0075,
+    "PyTorch": 0.0005645,
+    "rmath.Array": 0.0015,
+    "rmath.Tensor": 0.0015
+   },
+   "1000x1000": {
+    "NumPy": 0.032799999999999996,
+    "PyTorch": 0.0022,
+    "rmath.Array": 0.0045000000000000005,
+    "rmath.Tensor": 0.0039
+   },
+   "2000x2000": {
+    "NumPy": 0.0751,
+    "PyTorch": 0.0045000000000000005,
+    "rmath.Array": 0.016,
+    "rmath.Tensor": 0.0145
+   }
+  },
+  "tanh": {
+   "100x100": {
+    "NumPy": 0.00038619999999999995,
+    "PyTorch": 8.659999999999999e-05,
+    "rmath.Array": 0.00014749999999999998,
+    "rmath.Tensor": 0.00013749999999999998
+   },
+   "500x500": {
+    "NumPy": 0.0085,
+    "PyTorch": 0.0002735,
+    "rmath.Array": 0.0012,
+    "rmath.Tensor": 0.0013000000000000002
+   },
+   "1000x1000": {
+    "NumPy": 0.053200000000000004,
+    "PyTorch": 0.0024,
+    "rmath.Array": 0.0039,
+    "rmath.Tensor": 0.0040999999999999995
+   },
+   "2000x2000": {
+    "NumPy": 0.12919999999999998,
+    "PyTorch": 0.009300000000000001,
+    "rmath.Array": 0.013900000000000001,
+    "rmath.Tensor": 0.0148
+   }
+  },
+  "sqrt": {
+   "100x100": {
+    "NumPy": 2.35e-05,
+    "PyTorch": 5.5299999999999996e-05,
+    "rmath.Array": 2.77e-05,
+    "rmath.Tensor": 2.8399999999999996e-05
+   },
+   "500x500": {
+    "NumPy": 0.0015,
+    "PyTorch": 0.0003595,
+    "rmath.Array": 0.0011,
+    "rmath.Tensor": 0.0011
+   },
+   "1000x1000": {
+    "NumPy": 0.0055,
+    "PyTorch": 0.0018000000000000002,
+    "rmath.Array": 0.0039,
+    "rmath.Tensor": 0.0033
+   },
+   "2000x2000": {
+    "NumPy": 0.0214,
+    "PyTorch": 0.005,
+    "rmath.Array": 0.011800000000000001,
+    "rmath.Tensor": 0.0108
+   }
+  },
+  "abs": {
+   "100x100": {
+    "NumPy": 9e-06,
+    "PyTorch": 1.8999999999999998e-05,
+    "rmath.Array": 1.2e-05,
+    "rmath.Tensor": 1.8699999999999997e-05
+   },
+   "500x500": {
+    "NumPy": 0.0012,
+    "PyTorch": 8.63e-05,
+    "rmath.Array": 0.0014,
+    "rmath.Tensor": 0.0012
+   },
+   "1000x1000": {
+    "NumPy": 0.0055,
+    "PyTorch": 0.001,
+    "rmath.Array": 0.0032,
+    "rmath.Tensor": 0.003
+   },
+   "2000x2000": {
+    "NumPy": 0.0184,
+    "PyTorch": 0.0054,
+    "rmath.Array": 0.0112,
+    "rmath.Tensor": 0.0106
+   }
+  },
+  "add": {
+   "100x100": {
+    "NumPy": 1.01e-05,
+    "PyTorch": 2.2499999999999998e-05,
+    "rmath.Array": 1.8699999999999997e-05,
+    "rmath.Tensor": 1.74e-05
+   },
+   "500x500": {
+    "NumPy": 0.0012,
+    "PyTorch": 0.0004716,
+    "rmath.Array": 0.0018000000000000002,
+    "rmath.Tensor": 0.0016
+   },
+   "1000x1000": {
+    "NumPy": 0.0050999999999999995,
+    "PyTorch": 0.0015,
+    "rmath.Array": 0.0035,
+    "rmath.Tensor": 0.0031000000000000003
+   },
+   "2000x2000": {
+    "NumPy": 0.0257,
+    "PyTorch": 0.0092,
+    "rmath.Array": 0.0116,
+    "rmath.Tensor": 0.0101
+   }
+  },
+  "mul": {
+   "100x100": {
+    "NumPy": 1.1699999999999998e-05,
+    "PyTorch": 2.17e-05,
+    "rmath.Array": 1.8699999999999997e-05,
+    "rmath.Tensor": 1.75e-05
+   },
+   "500x500": {
+    "NumPy": 0.0018000000000000002,
+    "PyTorch": 0.0002517,
+    "rmath.Array": 0.0028,
+    "rmath.Tensor": 0.0022
+   },
+   "1000x1000": {
+    "NumPy": 0.0057,
+    "PyTorch": 0.0029,
+    "rmath.Array": 0.0036000000000000003,
+    "rmath.Tensor": 0.0033
+   },
+   "2000x2000": {
+    "NumPy": 0.0221,
+    "PyTorch": 0.009000000000000001,
+    "rmath.Array": 0.0121,
+    "rmath.Tensor": 0.0121
+   }
+  },
+  "sum": {
+   "100x100": {
+    "NumPy": 2.1199999999999997e-05,
+    "PyTorch": 2.28e-05,
+    "rmath.Array": 7.2999999999999996e-06,
+    "rmath.Tensor": 9.9e-06
+   },
+   "500x500": {
+    "NumPy": 0.0002349,
+    "PyTorch": 0.0001899,
+    "rmath.Array": 0.0001839,
+    "rmath.Tensor": 0.0002026
+   },
+   "1000x1000": {
+    "NumPy": 0.0019,
+    "PyTorch": 0.0003011,
+    "rmath.Array": 0.0004548,
+    "rmath.Tensor": 0.00033989999999999997
+   },
+   "2000x2000": {
+    "NumPy": 0.0115,
+    "PyTorch": 0.0015,
+    "rmath.Array": 0.0021000000000000003,
+    "rmath.Tensor": 0.0019
+   }
+  },
+  "mean": {
+   "100x100": {
+    "NumPy": 3.76e-05,
+    "PyTorch": 4.28e-05,
+    "rmath.Array": 8.9e-06,
+    "rmath.Tensor": 1.2199999999999998e-05
+   },
+   "500x500": {
+    "NumPy": 0.0002912,
+    "PyTorch": 0.00017559999999999999,
+    "rmath.Array": 0.0001503,
+    "rmath.Tensor": 0.0001925
+   },
+   "1000x1000": {
+    "NumPy": 0.002,
+    "PyTorch": 0.0003501,
+    "rmath.Array": 0.00027089999999999997,
+    "rmath.Tensor": 0.00045379999999999997
+   },
+   "2000x2000": {
+    "NumPy": 0.006900000000000001,
+    "PyTorch": 0.0016,
+    "rmath.Array": 0.0015,
+    "rmath.Tensor": 0.0014
+   }
+  },
+  "max": {
+   "100x100": {
+    "NumPy": 1.59e-05,
+    "PyTorch": 2.42e-05,
+    "rmath.Array": 1.4999999999999999e-05,
+    "rmath.Tensor": 1.82e-05
+   },
+   "500x500": {
+    "NumPy": 0.00019619999999999997,
+    "PyTorch": 0.0001426,
+    "rmath.Array": 0.000348,
+    "rmath.Tensor": 0.0003253
+   },
+   "1000x1000": {
+    "NumPy": 0.001,
+    "PyTorch": 0.00041889999999999994,
+    "rmath.Array": 0.0003092,
+    "rmath.Tensor": 0.00034189999999999996
+   },
+   "2000x2000": {
+    "NumPy": 0.0040999999999999995,
+    "PyTorch": 0.0015,
+    "rmath.Array": 0.0016,
+    "rmath.Tensor": 0.0018000000000000002
+   }
+  },
+  "min": {
+   "100x100": {
+    "NumPy": 1.7199999999999998e-05,
+    "PyTorch": 2.41e-05,
+    "rmath.Array": 1.6e-05,
+    "rmath.Tensor": 1.8999999999999998e-05
+   },
+   "500x500": {
+    "NumPy": 0.000175,
+    "PyTorch": 6.409999999999999e-05,
+    "rmath.Array": 0.00034669999999999997,
+    "rmath.Tensor": 0.00034619999999999996
+   },
+   "1000x1000": {
+    "NumPy": 0.000794,
+    "PyTorch": 0.0004655,
+    "rmath.Array": 0.0005155,
+    "rmath.Tensor": 0.0005036999999999999
+   },
+   "2000x2000": {
+    "NumPy": 0.0035,
+    "PyTorch": 0.0015,
+    "rmath.Array": 0.0015,
+    "rmath.Tensor": 0.0017
+   }
+  },
+  "std": {
+   "100x100": {
+    "NumPy": 9.75e-05,
+    "PyTorch": 0.0001042,
+    "rmath.Array": 2.01e-05,
+    "rmath.Tensor": 2.0899999999999996e-05
+   },
+   "500x500": {
+    "NumPy": 0.0027,
+    "PyTorch": 0.0003113,
+    "rmath.Array": 0.0004485,
+    "rmath.Tensor": 0.00037439999999999994
+   },
+   "1000x1000": {
+    "NumPy": 0.011,
+    "PyTorch": 0.0022,
+    "rmath.Array": 0.0012,
+    "rmath.Tensor": 0.0013000000000000002
+   },
+   "2000x2000": {
+    "NumPy": 0.0373,
+    "PyTorch": 0.0055,
+    "rmath.Array": 0.003,
+    "rmath.Tensor": 0.003
+   }
+  },
+  "var": {
+   "100x100": {
+    "NumPy": 0.00010809999999999998,
+    "PyTorch": 0.0001049,
+    "rmath.Array": 1.98e-05,
+    "rmath.Tensor": 2.1e-05
+   },
+   "500x500": {
+    "NumPy": 0.0023,
+    "PyTorch": 0.00024609999999999996,
+    "rmath.Array": 0.0004503,
+    "rmath.Tensor": 0.0004578
+   },
+   "1000x1000": {
+    "NumPy": 0.0089,
+    "PyTorch": 0.0012,
+    "rmath.Array": 0.0011,
+    "rmath.Tensor": 0.000886
+   },
+   "2000x2000": {
+    "NumPy": 0.039299999999999995,
+    "PyTorch": 0.0034,
+    "rmath.Array": 0.003,
+    "rmath.Tensor": 0.003
+   }
+  },
+  "sum_axis0": {
+   "100x100": {
+    "NumPy": 2.73e-05,
+    "PyTorch": 3.36e-05,
+    "rmath.Array": 1.43e-05,
+    "rmath.Tensor": 1.7199999999999998e-05
+   },
+   "500x500": {
+    "NumPy": 0.00018130000000000002,
+    "PyTorch": 0.0001401,
+    "rmath.Array": 0.0001233,
+    "rmath.Tensor": 0.000122
+   },
+   "1000x1000": {
+    "NumPy": 0.0012,
+    "PyTorch": 0.0009742999999999999,
+    "rmath.Array": 0.0005122,
+    "rmath.Tensor": 0.0004505
+   },
+   "2000x2000": {
+    "NumPy": 0.0055,
+    "PyTorch": 0.0034,
+    "rmath.Array": 0.0015,
+    "rmath.Tensor": 0.0016
+   }
+  },
+  "sum_axis1": {
+   "100x100": {
+    "NumPy": 2.8e-05,
+    "PyTorch": 3.41e-05,
+    "rmath.Array": 1.01e-05,
+    "rmath.Tensor": 1.3099999999999998e-05
+   },
+   "500x500": {
+    "NumPy": 0.0003451,
+    "PyTorch": 0.00013099999999999999,
+    "rmath.Array": 9.54e-05,
+    "rmath.Tensor": 8.01e-05
+   },
+   "1000x1000": {
+    "NumPy": 0.0019,
+    "PyTorch": 0.0005834999999999999,
+    "rmath.Array": 0.0004272,
+    "rmath.Tensor": 0.00044639999999999995
+   },
+   "2000x2000": {
+    "NumPy": 0.006900000000000001,
+    "PyTorch": 0.0016,
+    "rmath.Array": 0.0015,
+    "rmath.Tensor": 0.0015
+   }
+  },
+  "mean_axis0": {
+   "100x100": {
+    "NumPy": 4.47e-05,
+    "PyTorch": 6.24e-05,
+    "rmath.Array": 1.43e-05,
+    "rmath.Tensor": 1.68e-05
+   },
+   "500x500": {
+    "NumPy": 0.0002364,
+    "PyTorch": 0.00023559999999999998,
+    "rmath.Array": 0.00017069999999999998,
+    "rmath.Tensor": 0.00013
+   },
+   "1000x1000": {
+    "NumPy": 0.001,
+    "PyTorch": 0.0006799999999999999,
+    "rmath.Array": 0.0003135,
+    "rmath.Tensor": 0.00031539999999999997
+   },
+   "2000x2000": {
+    "NumPy": 0.0038,
+    "PyTorch": 0.0034,
+    "rmath.Array": 0.0016,
+    "rmath.Tensor": 0.0016
+   }
+  },
+  "mean_axis1": {
+   "100x100": {
+    "NumPy": 3.45e-05,
+    "PyTorch": 7e-05,
+    "rmath.Array": 1.09e-05,
+    "rmath.Tensor": 1.33e-05
+   },
+   "500x500": {
+    "NumPy": 0.00036139999999999995,
+    "PyTorch": 0.0001246,
+    "rmath.Array": 0.0001082,
+    "rmath.Tensor": 9.829999999999999e-05
+   },
+   "1000x1000": {
+    "NumPy": 0.0021000000000000003,
+    "PyTorch": 0.0003808,
+    "rmath.Array": 0.00029989999999999997,
+    "rmath.Tensor": 0.0003022
+   },
+   "2000x2000": {
+    "NumPy": 0.006900000000000001,
+    "PyTorch": 0.0016,
+    "rmath.Array": 0.0014,
+    "rmath.Tensor": 0.0015
+   }
+  },
+  "max_axis0": {
+   "100x100": {
+    "NumPy": 3.4899999999999995e-05,
+    "PyTorch": 8.82e-05,
+    "rmath.Array": 1.4199999999999998e-05,
+    "rmath.Tensor": 1.68e-05
+   },
+   "500x500": {
+    "NumPy": 0.0002793,
+    "PyTorch": 0.00036649999999999996,
+    "rmath.Array": 0.00042199999999999996,
+    "rmath.Tensor": 0.000424
+   },
+   "1000x1000": {
+    "NumPy": 0.0013000000000000002,
+    "PyTorch": 0.0032,
+    "rmath.Array": 0.000968,
+    "rmath.Tensor": 0.000734
+   },
+   "2000x2000": {
+    "NumPy": 0.004,
+    "PyTorch": 0.0128,
+    "rmath.Array": 0.0031000000000000003,
+    "rmath.Tensor": 0.0032
+   }
+  },
+  "max_axis1": {
+   "100x100": {
+    "NumPy": 2.28e-05,
+    "PyTorch": 3.62e-05,
+    "rmath.Array": 1.23e-05,
+    "rmath.Tensor": 1.4199999999999998e-05
+   },
+   "500x500": {
+    "NumPy": 0.0001557,
+    "PyTorch": 0.0001843,
+    "rmath.Array": 8.92e-05,
+    "rmath.Tensor": 9.4e-05
+   },
+   "1000x1000": {
+    "NumPy": 0.0007655,
+    "PyTorch": 0.0006594,
+    "rmath.Array": 0.00032189999999999996,
+    "rmath.Tensor": 0.0003396
+   },
+   "2000x2000": {
+    "NumPy": 0.0047,
+    "PyTorch": 0.0023,
+    "rmath.Array": 0.0016,
+    "rmath.Tensor": 0.0017
+   }
+  },
+  "min_axis0": {
+   "100x100": {
+    "NumPy": 3.34e-05,
+    "PyTorch": 4.4999999999999996e-05,
+    "rmath.Array": 1.68e-05,
+    "rmath.Tensor": 1.9999999999999998e-05
+   },
+   "500x500": {
+    "NumPy": 0.0002742,
+    "PyTorch": 0.0002216,
+    "rmath.Array": 0.00043089999999999996,
+    "rmath.Tensor": 0.00028339999999999995
+   },
+   "1000x1000": {
+    "NumPy": 0.0013000000000000002,
+    "PyTorch": 0.0033,
+    "rmath.Array": 0.0007757999999999999,
+    "rmath.Tensor": 0.0007522999999999999
+   },
+   "2000x2000": {
+    "NumPy": 0.004,
+    "PyTorch": 0.016399999999999998,
+    "rmath.Array": 0.0027,
+    "rmath.Tensor": 0.0026000000000000003
+   }
+  },
+  "min_axis1": {
+   "100x100": {
+    "NumPy": 3.6299999999999995e-05,
+    "PyTorch": 2.76e-05,
+    "rmath.Array": 1.2499999999999999e-05,
+    "rmath.Tensor": 2.18e-05
+   },
+   "500x500": {
+    "NumPy": 0.00026399999999999997,
+    "PyTorch": 0.00020219999999999998,
+    "rmath.Array": 0.000111,
+    "rmath.Tensor": 0.0001357
+   },
+   "1000x1000": {
+    "NumPy": 0.0011,
+    "PyTorch": 0.0006184,
+    "rmath.Array": 0.0004517,
+    "rmath.Tensor": 0.0003283
+   },
+   "2000x2000": {
+    "NumPy": 0.004200000000000001,
+    "PyTorch": 0.0026000000000000003,
+    "rmath.Array": 0.0016,
+    "rmath.Tensor": 0.0016
+   }
+  },
+  "argmax_axis0": {
+   "100x100": {
+    "NumPy": 6.33e-05,
+    "PyTorch": 0.000308,
+    "rmath.Array": 5.1e-05,
+    "rmath.Tensor": 5.55e-05
+   },
+   "500x500": {
+    "NumPy": 0.0024,
+    "PyTorch": 0.0008684999999999999,
+    "rmath.Array": 0.0003316,
+    "rmath.Tensor": 0.00022719999999999997
+   },
+   "1000x1000": {
+    "NumPy": 0.0106,
+    "PyTorch": 0.006,
+    "rmath.Array": 0.0034,
+    "rmath.Tensor": 0.0033
+   },
+   "2000x2000": {
+    "NumPy": 0.085,
+    "PyTorch": 0.019600000000000003,
+    "rmath.Array": 0.016399999999999998,
+    "rmath.Tensor": 0.0149
+   }
+  },
+  "argmax_axis1": {
+   "100x100": {
+    "NumPy": 1.4099999999999999e-05,
+    "PyTorch": 0.00010929999999999999,
+    "rmath.Array": 2.81e-05,
+    "rmath.Tensor": 2.3399999999999996e-05
+   },
+   "500x500": {
+    "NumPy": 0.0002582,
+    "PyTorch": 0.0005189999999999999,
+    "rmath.Array": 0.0002099,
+    "rmath.Tensor": 0.000207
+   },
+   "1000x1000": {
+    "NumPy": 0.0015,
+    "PyTorch": 0.0018000000000000002,
+    "rmath.Array": 0.0006677,
+    "rmath.Tensor": 0.0008232999999999999
+   },
+   "2000x2000": {
+    "NumPy": 0.0045000000000000005,
+    "PyTorch": 0.0076,
+    "rmath.Array": 0.0023,
+    "rmath.Tensor": 0.0023
+   }
+  },
+  "argmin_axis0": {
+   "100x100": {
+    "NumPy": 3.75e-05,
+    "PyTorch": 0.00030819999999999996,
+    "rmath.Array": 4.02e-05,
+    "rmath.Tensor": 2.91e-05
+   },
+   "500x500": {
+    "NumPy": 0.0024,
+    "PyTorch": 0.0007264,
+    "rmath.Array": 0.0003628,
+    "rmath.Tensor": 0.0003428
+   },
+   "1000x1000": {
+    "NumPy": 0.011,
+    "PyTorch": 0.0040999999999999995,
+    "rmath.Array": 0.0033,
+    "rmath.Tensor": 0.0032
+   },
+   "2000x2000": {
+    "NumPy": 0.0823,
+    "PyTorch": 0.019600000000000003,
+    "rmath.Array": 0.015,
+    "rmath.Tensor": 0.0165
+   }
+  },
+  "argmin_axis1": {
+   "100x100": {
+    "NumPy": 2.93e-05,
+    "PyTorch": 0.00010790000000000001,
+    "rmath.Array": 2.63e-05,
+    "rmath.Tensor": 3.36e-05
+   },
+   "500x500": {
+    "NumPy": 0.0003567,
+    "PyTorch": 0.0008049999999999999,
+    "rmath.Array": 0.0002748,
+    "rmath.Tensor": 0.000267
+   },
+   "1000x1000": {
+    "NumPy": 0.0012,
+    "PyTorch": 0.0022,
+    "rmath.Array": 0.0005241,
+    "rmath.Tensor": 0.0005561
+   },
+   "2000x2000": {
+    "NumPy": 0.0054,
+    "PyTorch": 0.0073,
+    "rmath.Array": 0.0023,
+    "rmath.Tensor": 0.0027
+   }
+  },
+  "trace": {
+   "100x100": {
+    "NumPy": 9.9e-06,
+    "PyTorch": 9.6e-06,
+    "rmath.Array": 1.8999999999999998e-06,
+    "rmath.Tensor": 1.6999999999999998e-06
+   },
+   "500x500": {
+    "NumPy": 8.9e-06,
+    "PyTorch": 1.29e-05,
+    "rmath.Array": 2.2999999999999996e-06,
+    "rmath.Tensor": 3.3999999999999996e-06
+   },
+   "1000x1000": {
+    "NumPy": 1.67e-05,
+    "PyTorch": 2.4999999999999998e-05,
+    "rmath.Array": 7e-06,
+    "rmath.Tensor": 6e-06
+   },
+   "2000x2000": {
+    "NumPy": 4.36e-05,
+    "PyTorch": 6.51e-05,
+    "rmath.Array": 3.71e-05,
+    "rmath.Tensor": 3.95e-05
+   }
+  },
+  "norm_frobenius": {
+   "100x100": {
+    "NumPy": 1.88e-05,
+    "PyTorch": 3.4899999999999995e-05,
+    "rmath.Array": 1.59e-05,
+    "rmath.Tensor": 1.63e-05
+   },
+   "500x500": {
+    "NumPy": 0.0002009,
+    "PyTorch": 0.0002566,
+    "rmath.Array": 0.0001361,
+    "rmath.Tensor": 8.599999999999999e-05
+   },
+   "1000x1000": {
+    "NumPy": 0.0007714,
+    "PyTorch": 0.001,
+    "rmath.Array": 0.0005132,
+    "rmath.Tensor": 0.0007827
+   },
+   "2000x2000": {
+    "NumPy": 0.0017,
+    "PyTorch": 0.004900000000000001,
+    "rmath.Array": 0.0016,
+    "rmath.Tensor": 0.0022
+   }
+  },
+  "inv": {
+   "100x100": {
+    "NumPy": 0.0053,
+    "PyTorch": 0.0005172999999999999,
+    "rmath.Array": 0.0009563999999999999,
+    "rmath.Tensor": 0.0009883
+   },
+   "500x500": {
+    "NumPy": 0.035500000000000004,
+    "PyTorch": 0.0068,
+    "rmath.Array": 0.0219,
+    "rmath.Tensor": 0.03270000000000001
+   },
+   "1000x1000": {
+    "NumPy": 0.1033,
+    "PyTorch": 0.0451,
+    "rmath.Array": 0.1052,
+    "rmath.Tensor": 0.1555
+   },
+   "2000x2000": {
+    "NumPy": 0.6507999999999999,
+    "PyTorch": 0.3197,
+    "rmath.Array": 0.6243,
+    "rmath.Tensor": 0.5587000000000001
+   }
+  },
+  "det": {
+   "100x100": {
+    "NumPy": 0.0001626,
+    "PyTorch": 0.0003121,
+    "rmath.Array": 0.0003071,
+    "rmath.Tensor": 0.0003143
+   },
+   "500x500": {
+    "NumPy": 0.0127,
+    "PyTorch": 0.0017,
+    "rmath.Array": 0.008,
+    "rmath.Tensor": 0.0060999999999999995
+   },
+   "1000x1000": {
+    "NumPy": 0.0362,
+    "PyTorch": 0.010199999999999999,
+    "rmath.Array": 0.0436,
+    "rmath.Tensor": 0.048299999999999996
+   },
+   "2000x2000": {
+    "NumPy": 0.317,
+    "PyTorch": 0.1041,
+    "rmath.Array": 0.2089,
+    "rmath.Tensor": 0.19219999999999998
+   }
+  },
+  "slogdet": {
+   "100x100": {
+    "NumPy": 0.0001464,
+    "PyTorch": 0.0004201,
+    "rmath.Array": 0.000294,
+    "rmath.Tensor": 0.0003011
+   },
+   "500x500": {
+    "NumPy": 0.0429,
+    "PyTorch": 0.0038,
+    "rmath.Array": 0.0099,
+    "rmath.Tensor": 0.0107
+   },
+   "1000x1000": {
+    "NumPy": 0.0831,
+    "PyTorch": 0.0141,
+    "rmath.Array": 0.0432,
+    "rmath.Tensor": 0.0433
+   },
+   "2000x2000": {
+    "NumPy": 0.1551,
+    "PyTorch": 0.09,
+    "rmath.Array": 0.2467,
+    "rmath.Tensor": 0.224
+   }
+  },
+  "svd": {
+   "100x100": {
+    "NumPy": 0.0134,
+    "PyTorch": 0.0067,
+    "rmath.Array": 0.0081,
+    "rmath.Tensor": 0.0074
+   },
+   "500x500": {
+    "NumPy": 0.27330000000000004,
+    "PyTorch": 0.0613,
+    "rmath.Array": 0.12190000000000001,
+    "rmath.Tensor": 0.1391
+   },
+   "1000x1000": {
+    "NumPy": 1.21,
+    "PyTorch": 0.6704,
+    "rmath.Array": 0.9137000000000001,
+    "rmath.Tensor": 0.6477999999999999
+   },
+   "2000x2000": {
+    "NumPy": 7.25,
+    "PyTorch": 4.47,
+    "rmath.Array": 5.93,
+    "rmath.Tensor": 5.74
+   }
+  },
+  "eigh": {
+   "100x100": {
+    "NumPy": 0.0054,
+    "PyTorch": 0.0025,
+    "rmath.Array": 0.0075,
+    "rmath.Tensor": 0.0075
+   },
+   "500x500": {
+    "NumPy": 0.18969999999999998,
+    "PyTorch": 0.0668,
+    "rmath.Array": 0.1085,
+    "rmath.Tensor": 0.10840000000000001
+   },
+   "1000x1000": {
+    "NumPy": 0.5822,
+    "PyTorch": 0.27180000000000004,
+    "rmath.Array": 0.47150000000000003,
+    "rmath.Tensor": 0.46380000000000005
+   },
+   "2000x2000": {
+    "NumPy": 2.3,
+    "PyTorch": 1.93,
+    "rmath.Array": 2.71,
+    "rmath.Tensor": 3.25
+   }
+  },
+  "qr": {
+   "100x100": {
+    "NumPy": 0.0022,
+    "PyTorch": 0.0009885,
+    "rmath.Array": 0.0017,
+    "rmath.Tensor": 0.0017
+   },
+   "500x500": {
+    "NumPy": 0.0606,
+    "PyTorch": 0.0103,
+    "rmath.Array": 0.0286,
+    "rmath.Tensor": 0.024300000000000002
+   },
+   "1000x1000": {
+    "NumPy": 0.2104,
+    "PyTorch": 0.0916,
+    "rmath.Array": 0.1791,
+    "rmath.Tensor": 0.18980000000000002
+   },
+   "2000x2000": {
+    "NumPy": 1.67,
+    "PyTorch": 0.7084,
+    "rmath.Array": 0.9359,
+    "rmath.Tensor": 0.9419
+   }
+  },
+  "solve": {
+   "100x100": {
+    "NumPy": 0.0034,
+    "PyTorch": 0.000435,
+    "rmath.Array": 0.0007329999999999999,
+    "rmath.Tensor": 0.0007247999999999999
+   },
+   "500x500": {
+    "NumPy": 0.023,
+    "PyTorch": 0.0068,
+    "rmath.Array": 0.0197,
+    "rmath.Tensor": 0.0176
+   },
+   "1000x1000": {
+    "NumPy": 0.09509999999999999,
+    "PyTorch": 0.0748,
+    "rmath.Array": 0.1231,
+    "rmath.Tensor": 0.0945
+   },
+   "2000x2000": {
+    "NumPy": 0.7672000000000001,
+    "PyTorch": 0.4657,
+    "rmath.Array": 0.6376000000000001,
+    "rmath.Tensor": 0.7212999999999999
+   }
+  },
+  "cholesky": {
+   "100x100": {
+    "NumPy": 0.00011779999999999999,
+    "PyTorch": 0.000226,
+    "rmath.Array": 0.00018419999999999998,
+    "rmath.Tensor": 0.0001799
+   },
+   "500x500": {
+    "NumPy": 0.0077,
+    "PyTorch": 0.0014,
+    "rmath.Array": 0.006500000000000001,
+    "rmath.Tensor": 0.005900000000000001
+   },
+   "1000x1000": {
+    "NumPy": 0.0315,
+    "PyTorch": 0.006900000000000001,
+    "rmath.Array": 0.0252,
+    "rmath.Tensor": 0.020100000000000003
+   },
+   "2000x2000": {
+    "NumPy": 0.1641,
+    "PyTorch": 0.06559999999999999,
+    "rmath.Array": 0.107,
+    "rmath.Tensor": 0.14250000000000002
+   }
+  }
+ },
+ "correctness": {
+  "summary": "164 PASS, 0 FAIL (vs NumPy, allclose, 100x100)"
+ }
+}
