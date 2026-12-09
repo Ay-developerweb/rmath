@@ -4,18 +4,16 @@
 
 | Suite | Location | Tests | Speed |
 |-------|----------|-------|-------|
-| Primary | `py_test/` | 388 | Fast (except stats) |
-| Legacy | `test/` | 16 | Fast |
-| **Total** | | **404** | |
+| Primary | `py_test/` | 1,000+ | Fast (except stats) |
 
 ## Running Tests
 
 ```bash
 # All tests
-pytest py_test test -x -q
+pytest py_test -x -q
 
 # Skip slow stats tests
-pytest py_test test --ignore=py_test/test_rmath_stats.py -x -q
+pytest py_test --ignore=py_test/test_rmath_stats.py -x -q
 
 # Single file
 pytest py_test/test_rmath_array.py -x -q
@@ -42,17 +40,6 @@ pytest py_test/test_rmath_array.py::TestArrayCreation -x -q
 | `test_buffer_protocol.py` | Buffer protocol interop |
 | `test_simd_kernels.py` | SIMD kernel correctness |
 | `test_sorting_topk.py` | Sorting and topk |
-
-### test/ (legacy)
-
-| File | Coverage |
-|------|----------|
-| `test_scalar.py` | Scalar functions |
-| `test_stats.py` | Statistics |
-| `test_vector.py` | Vector operations |
-| `demonstrate_vector.py` | Vector demo |
-| `final_benchmark.py` | Benchmark script |
-| `test1.py` | Misc tests |
 
 ## Writing Tests
 

@@ -23,7 +23,7 @@ Thanks for your interest in contributing!
 
 ### Python
 - Follow existing stub style in `rmath/**/*.pyi`
-- Test with `pytest py_test test`
+- Test with `pytest py_test`
 
 ## Testing
 
@@ -32,7 +32,7 @@ Thanks for your interest in contributing!
 cargo test
 
 # Python tests (requires maturin develop --release first)
-pytest py_test test -x -q
+pytest py_test -x -q
 ```
 
 Numerical tests should use tolerance comparisons, not exact equality:
