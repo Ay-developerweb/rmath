@@ -43,8 +43,7 @@ rmath/                      # Python package
   nn/optim/                 # Optimizer stubs
   (+ scalar, stats, calculus, geometry, signal, special, constants stubs)
 
-py_test/                    # Primary test suite (388 tests)
-test/                       # Legacy tests (16 tests)
+py_test/                    # Test suite
 benchmarks/                 # Performance benchmarks (14 scripts)
 docs/                       # Documentation (VitePress)
 ```
