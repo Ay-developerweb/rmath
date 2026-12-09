@@ -129,3 +129,13 @@ def test_nd_axis_nan_and_tie_semantics(dtype):
     tied_array = Array(tied)
     np.testing.assert_array_equal(tied_array.argmax(axis=0).to_numpy(), np.argmax(tied, axis=0))
     np.testing.assert_array_equal(tied_array.argmin(axis=0).to_numpy(), np.argmin(tied, axis=0))
+
+
+def test_zero_sized_output_from_nonempty_reduction_axis():
+    source = np.empty((0, 3, 4), dtype=np.float64)
+    array = Array(source)
+    for name in ("sum", "mean", "std", "var", "max", "min", "argmax", "argmin"):
+        actual = _array_result(getattr(array, name)(axis=1))
+        expected = getattr(np, name)(source, axis=1, ddof=1) if name in ("std", "var") else getattr(np, name)(source, axis=1)
+        assert actual.shape == expected.shape == (0, 4)
+        np.testing.assert_array_equal(actual, expected)
