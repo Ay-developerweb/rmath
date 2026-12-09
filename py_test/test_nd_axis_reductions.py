@@ -42,6 +42,8 @@ def test_all_axis_reductions_match_numpy(ndim, shape, dtype):
                 if name in ("argmax", "argmin"):
                     np.testing.assert_array_equal(actual, expected)
                 else:
+                    if dtype is np.float32 and ndim != 2:
+                        assert actual.dtype == np.dtype(np.float32)
                     rtol = 1e-5 if dtype is np.float32 else 1e-12
                     scale = max(1.0, float(np.nanmax(np.abs(expected))) if expected.size else 1.0)
                     # The existing 2-D std fast paths add 1e-8; this test
