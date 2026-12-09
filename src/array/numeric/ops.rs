@@ -2240,10 +2240,10 @@ impl Array {
 
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn argmax<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
-        if self.len() == 0 {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        if self.len() == 0 && (self.ndim() == 2 || resolved.is_none()) {
             return Err(pyo3::exceptions::PyValueError::new_err("argmax: cannot operate on empty array"));
         }
-        let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = Self::reduce_nd_axis(self, axis_index, keepdims, 6)?;
@@ -2283,10 +2283,10 @@ impl Array {
 
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn argmin<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
-        if self.len() == 0 {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        if self.len() == 0 && (self.ndim() == 2 || resolved.is_none()) {
             return Err(pyo3::exceptions::PyValueError::new_err("argmin: cannot operate on empty array"));
         }
-        let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = Self::reduce_nd_axis(self, axis_index, keepdims, 7)?;
