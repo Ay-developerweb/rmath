@@ -14,7 +14,7 @@
 | skipped | 63 |
 | runtime | 5m02s |
 
-Raw data: `baseline.json` (pytest-json-report) · xfail list: `xfails.txt` (1265 entries, verified: rerunning
+Raw data: `baseline.json` (pytest-json-report, 3 MB, **not committed**: regenerate it with the command below; it is gitignored) · xfail list: `xfails.txt` (1265 entries, verified: rerunning
 `test_constants.py + test_creation_functions.py` with `--xfails-file` → **21 xfailed, 0 failed**) ·
 analysis: `analyze_baseline.py`, `drilldown.py`.
 
