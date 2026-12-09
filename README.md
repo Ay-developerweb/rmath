@@ -14,9 +14,10 @@
 </p>
 
 <p align="center">
-  <a href="https://ay-developerweb.github.io/rmath/">Documentation</a> ·
-  <a href="https://ay-developerweb.github.io/rmath/benchmarks">Benchmarks</a> ·
-  <a href="https://ay-developerweb.github.io/rmath/benchmarks-matrix">Matrix benchmarks</a> ·
+  <a href="https://rmath-nine.vercel.app/">Documentation</a> ·
+  <a href="https://rmath-nine.vercel.app/benchmarks.html">Benchmarks</a> ·
+  <a href="https://rmath-nine.vercel.app/benchmarks-matrix.html">Matrix benchmarks</a> ·
+  <a href="https://rmath-nine.vercel.app/benchmarks-scaling.html">Element-wise benchmarks</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
@@ -40,7 +41,7 @@ print(returns.tanh().sum())                  # element-wise math, then reduce
 
 ## Why you might want it
 
-Measured on a 2-core cloud VM with the exact wheel configuration that ships, checked against NumPy and SciPy for correctness on every case ([full results](https://ay-developerweb.github.io/rmath/benchmarks)):
+Measured on a 2-core cloud VM with the exact wheel configuration that ships, checked against NumPy and SciPy for correctness on every case ([full results](https://rmath-nine.vercel.app/benchmarks.html)):
 
 | Workload | Size | RMath vs |  |
 |---|---|---|---:|
@@ -57,9 +58,11 @@ Measured on a 2-core cloud VM with the exact wheel configuration that ships, che
 | `sum`, `mean` | 10M floats | NumPy | **≈1.9×** |
 | `solve`, `QR`, `Cholesky`, `inv` | 1000² | NumPy + LAPACK | **parity to 1.5×** |
 
-On matrices the picture is more mixed ([Matrix, N-D and Tensor benchmarks](https://ay-developerweb.github.io/rmath/benchmarks-matrix)): across 40 finance, engineering, data and ML cases rmath leads on axis reductions, column statistics, `inv`, large GELU, portfolio-variance and softmax-loss work, ties on `solve`/`eigh`/Cholesky, and trails NumPy on FFT, transposes, the correlation matrix and normal-equation products; Tensor autodiff is several times slower than JAX's compiled gradients.
+On matrices the picture is more mixed ([Matrix, N-D and Tensor benchmarks](https://rmath-nine.vercel.app/benchmarks-matrix.html)): across 40 finance, engineering, data and ML cases rmath leads on axis reductions, column statistics, `inv`, large GELU, portfolio-variance and softmax-loss work, ties on `solve`/`eigh`/Cholesky, and trailed NumPy on FFT, transposes, the correlation matrix and normal-equation products; Tensor autodiff is several times slower than JAX's compiled gradients. Those tables were measured on the 2-core VM before the 0.2.0 performance work, which targeted exactly the trailing cases (strided copies and transposes, percentile and median, FFT convolution, the correlation matrix, small-inner-dimension and transposed `matmul`, tall-skinny QR); the [changelog](CHANGELOG.md) lists before-and-after times.
 
-Over the 64-case Vector/Array suite RMath is faster on 34 cases, ties on 6 and **slower on 24**, for a geometric-mean speed-up of 1.25× over NumPy/SciPy. The slower ones are listed in the open: simple memory-bound element-wise ops (`exp`, `sqrt`, `a * 2 + 1`), `sort`, row-wise `softmax`, `nonzero`, `SVD` / `eigh` and the lazy fused chains are currently behind NumPy. RMath's plain `sum` was also slightly less accurate than NumPy's pairwise sum in our accuracy tests (relative error around 1e-14). Use RMath where it wins and keep NumPy where it does; the two exchange data directly (`to_numpy()` makes a writable copy by default; `to_numpy(copy=False)` shares memory read-only).
+On element-wise and reduction operations, measured on an 8-thread laptop ([Element-wise benchmarks](https://rmath-nine.vercel.app/benchmarks-scaling.html)), `Array` is faster than NumPy on 44 of 45 operations at 10 million elements (geometric mean 4.2×) and on 42 of 45 at 1 million, but only on about half at 10 thousand, where the fixed cost of a Python call into Rust dominates. NumPy's element-wise functions use one thread and rmath uses all of them, so the lead shrinks on machines with fewer cores.
+
+Over the 64-case Vector/Array suite on the 2-core VM (measured before the 0.2.0 performance work) RMath is faster on 34 cases, ties on 6 and **slower on 24**, for a geometric-mean speed-up of 1.25× over NumPy/SciPy. The slower ones are listed in the open: on that machine, simple memory-bound element-wise ops (`exp`, `sqrt`, `a * 2 + 1`), `sort`, row-wise `softmax`, `nonzero`, `SVD` / `eigh` and the lazy fused chains were behind NumPy. RMath's plain `sum` was also slightly less accurate than NumPy's pairwise sum in our accuracy tests (relative error around 1e-14). Use RMath where it wins and keep NumPy where it does; the two exchange data directly (`to_numpy()` makes a writable copy by default; `to_numpy(copy=False)` shares memory read-only).
 
 ## What is inside
 
@@ -151,7 +154,7 @@ a = ra.randn(2000, 2000)
 out = a.lazy().mul(2.0).sin().exp().execute()    # one pass over memory
 ```
 
-More in the [documentation](https://ay-developerweb.github.io/rmath/) (quickstart, full API reference, architecture notes).
+More in the [documentation](https://rmath-nine.vercel.app/) (quickstart, full API reference, architecture notes).
 
 ## How it works
 
@@ -179,7 +182,7 @@ maturin develop --release
 pytest py_test
 ```
 
-CI builds and tests on Linux, Windows and macOS for every pull request. To reproduce the benchmark page on your own hardware, run `python benchmarks/heavy/run_heavy.py` (see [Benchmarks](https://ay-developerweb.github.io/rmath/benchmarks)). Rust sources are in `src/`, Python stubs in `rmath/*.pyi`.
+CI builds and tests on Linux, Windows and macOS for every pull request. To reproduce the benchmark page on your own hardware, run `python benchmarks/heavy/run_heavy.py` (see [Benchmarks](https://rmath-nine.vercel.app/benchmarks.html)). Rust sources are in `src/`, Python stubs in `rmath/*.pyi`.
 
 ## Author
 
