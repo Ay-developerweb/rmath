@@ -26,7 +26,7 @@
 pip install rmath-py
 ```
 
-RMath runs the heavy numerical work in Rust, on a [Rayon](https://github.com/rayon-rs/rayon) thread pool, **outside the GIL**, and hands the result back to Python. It installs from a prebuilt wheel (Windows, macOS and Linux; x86-64 and ARM64; Python 3.8 and newer; no Rust toolchain needed) and talks to NumPy, pandas and scikit-learn without copying your data.
+RMath runs the heavy numerical work in Rust, on a [Rayon](https://github.com/rayon-rs/rayon) thread pool, **outside the GIL**, and hands the result back to Python. It installs from a prebuilt wheel (Windows, macOS and Linux; x86-64 and ARM64; Python 3.8 and newer; no Rust toolchain needed) and talks to NumPy, pandas and scikit-learn directly (`Array.to_numpy(copy=False)` gives a read-only NumPy view with no copy).
 
 ```python
 import rmath as rm
@@ -59,7 +59,7 @@ Measured on a 2-core cloud VM with the exact wheel configuration that ships, che
 
 On matrices the picture is more mixed ([Matrix, N-D and Tensor benchmarks](https://ay-developerweb.github.io/rmath/benchmarks-matrix)): across 40 finance, engineering, data and ML cases rmath leads on axis reductions, column statistics, `inv`, large GELU, portfolio-variance and softmax-loss work, ties on `solve`/`eigh`/Cholesky, and trails NumPy on FFT, transposes, the correlation matrix and normal-equation products; Tensor autodiff is several times slower than JAX's compiled gradients.
 
-Over the 64-case Vector/Array suite RMath is faster on 34 cases, ties on 6 and **slower on 24**, for a geometric-mean speed-up of 1.25× over NumPy/SciPy. The slower ones are listed in the open: simple memory-bound element-wise ops (`exp`, `sqrt`, `a * 2 + 1`), `sort`, row-wise `softmax`, `nonzero`, `SVD` / `eigh` and the lazy fused chains are currently behind NumPy. RMath's plain `sum` was also slightly less accurate than NumPy's pairwise sum in our accuracy tests (relative error around 1e-14). Use RMath where it wins and keep NumPy where it does; the two exchange data without copying.
+Over the 64-case Vector/Array suite RMath is faster on 34 cases, ties on 6 and **slower on 24**, for a geometric-mean speed-up of 1.25× over NumPy/SciPy. The slower ones are listed in the open: simple memory-bound element-wise ops (`exp`, `sqrt`, `a * 2 + 1`), `sort`, row-wise `softmax`, `nonzero`, `SVD` / `eigh` and the lazy fused chains are currently behind NumPy. RMath's plain `sum` was also slightly less accurate than NumPy's pairwise sum in our accuracy tests (relative error around 1e-14). Use RMath where it wins and keep NumPy where it does; the two exchange data directly (`to_numpy()` makes a writable copy by default; `to_numpy(copy=False)` shares memory read-only).
 
 ## What is inside
 
@@ -126,7 +126,7 @@ b = ra.Generator(seed=7)
 print(a.randn(3).to_list() == b.randn(3).to_list())   # True
 ```
 
-**Zero-copy interop**
+**NumPy interop**
 
 ```python
 import numpy as np
@@ -136,7 +136,10 @@ X = rm.Array.randn(100, 1)
 Y = rm.Array.randn(100, 1)
 LinearRegression().fit(X, Y)                  # RMath arrays implement __array__
 
-back = rm.Array.from_numpy(np.arange(6.0).reshape(2, 3)).to_numpy()
+a = rm.Array.from_numpy(np.arange(6.0).reshape(2, 3))
+back = a.to_numpy()                    # writable copy
+view = a.to_numpy(copy=False)          # read-only view, no copy
+moved = a.to_numpy_zc()                # moves the buffer into NumPy; `a` is empty afterwards
 ```
 
 **Fused element-wise chains**
