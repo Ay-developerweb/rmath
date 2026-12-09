@@ -1378,7 +1378,7 @@ fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyRes
         let resolved = resolve_axis(axis, self.ndim())?;
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
-                let result = reduce_nd_axis(self, axis_index, keepdims, 0)?;
+                let result = Self::reduce_nd_axis(self, axis_index, keepdims, 0)?;
                 return Ok(result.into_pyobject(py)?.into_any().into());
             }
         }
