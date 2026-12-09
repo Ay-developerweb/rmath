@@ -54,7 +54,7 @@ Measured on a 2-core cloud VM with the exact wheel configuration that ships, che
 | Welch t-test, kurtosis | 5M floats | SciPy | **≈6×** |
 | Pearson correlation | 5M floats | NumPy | **≈3.4×** |
 | `sin`, `gelu`, `randn` | 10M floats | NumPy | **≈2.8×, 5×, 2.1×** |
-| Matrix multiply | 1024², 2048² | NumPy + OpenBLAS | **≈1.7×** |
+| Matrix multiply | 1024², 2048² | NumPy + OpenBLAS | **≈1.7× on the 2-core VM, parity (0.9–1.0×) on a 4-core laptop** |
 | `sum`, `mean` | 10M floats | NumPy | **≈1.9×** |
 | `solve`, `QR`, `Cholesky`, `inv` | 1000² | NumPy + LAPACK | **parity to 1.5×** |
 
