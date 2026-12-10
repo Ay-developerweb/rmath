@@ -271,6 +271,162 @@ fn matmul_2d_view_bounds(array: &Array) -> Option<(usize, isize, isize)> {
     }
 }
 
+/// Generic reduction for non-2-D arrays. Data is materialized only when the
+/// input view is non-contiguous; each output element scans its axis stride.
+fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyResult<Array> {
+    let axis_len = array.shape[axis];
+    if matches!(kind, 2 | 3) && axis_len < 2 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            format!("Need at least 2 elements along axis {}", axis),
+        ));
+    }
+    if matches!(kind, 4 | 5 | 6 | 7) && axis_len == 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "argmax/argmin: cannot operate on empty reduction axis",
+        ));
+    }
+
+    let outer: usize = array.shape[..axis].iter().product();
+    let inner: usize = array.shape[axis + 1..].iter().product();
+    let output_len = outer * inner;
+    let mut output_shape = array.shape.clone();
+    if keepdims {
+        output_shape[axis] = 1;
+    } else {
+        output_shape.remove(axis);
+    }
+
+    let contiguous = if array.is_contiguous() { None } else { Some(array.to_contiguous()) };
+    let source = contiguous.as_ref().unwrap_or(array);
+    let parallel = output_len >= PAR_THRESHOLD;
+
+    let reduce_f64 = |out_index: usize, data: &[f64]| -> f64 {
+        let base = (out_index / inner) * axis_len * inner + (out_index % inner);
+        match kind {
+            0 => {
+                let mut total = 0.0;
+                for k in 0..axis_len { total += data[base + k * inner]; }
+                total
+            }
+            1 => {
+                let mut total = 0.0;
+                for k in 0..axis_len { total += data[base + k * inner]; }
+                total / axis_len as f64
+            }
+            2 | 3 => {
+                let mut mean = 0.0;
+                let mut m2 = 0.0;
+                for k in 0..axis_len {
+                    let x = data[base + k * inner];
+                    let delta = x - mean;
+                    mean += delta / (k + 1) as f64;
+                    m2 += delta * (x - mean);
+                }
+                let variance = (m2 / (axis_len - 1) as f64).max(0.0);
+                if kind == 2 { variance.sqrt() } else { variance }
+            }
+            4 | 5 => {
+                let mut best = data[base];
+                let mut has_nan = best.is_nan();
+                for k in 1..axis_len {
+                    let x = data[base + k * inner];
+                    if x.is_nan() { has_nan = true; }
+                    else if !best.is_nan() && ((kind == 4 && x > best) || (kind == 5 && x < best)) { best = x; }
+                }
+                if has_nan { f64::NAN } else { best }
+            }
+            6 | 7 => {
+                let mut best = data[base];
+                let mut best_index = 0usize;
+                if best.is_nan() { return 0.0; }
+                for k in 1..axis_len {
+                    let x = data[base + k * inner];
+                    if x.is_nan() { return k as f64; }
+                    if (kind == 6 && x > best) || (kind == 7 && x < best) {
+                        best = x;
+                        best_index = k;
+                    }
+                }
+                best_index as f64
+            }
+            _ => unreachable!(),
+        }
+    };
+
+    let values: Vec<f64> = if source.is_f32() {
+        let data = source.data_f32();
+        let reduce = |i: usize| {
+            let base = (i / inner) * axis_len * inner + (i % inner);
+            match kind {
+                0 => (0..axis_len).map(|k| data[base + k * inner] as f64).sum(),
+                1 => (0..axis_len).map(|k| data[base + k * inner] as f64).sum::<f64>() / axis_len as f64,
+                2 | 3 => {
+                    let mut mean = 0.0f64;
+                    let mut m2 = 0.0f64;
+                    for k in 0..axis_len {
+                        let x = data[base + k * inner] as f64;
+                        let delta = x - mean;
+                        mean += delta / (k + 1) as f64;
+                        m2 += delta * (x - mean);
+                    }
+                    let variance = (m2 / (axis_len - 1) as f64).max(0.0);
+                    if kind == 2 { variance.sqrt() } else { variance }
+                }
+                4 | 5 => {
+                    let mut best = data[base] as f64;
+                    let mut has_nan = best.is_nan();
+                    for k in 1..axis_len {
+                        let x = data[base + k * inner] as f64;
+                        if x.is_nan() { has_nan = true; }
+                        else if !best.is_nan() && ((kind == 4 && x > best) || (kind == 5 && x < best)) { best = x; }
+                    }
+                    if has_nan { f64::NAN } else { best }
+                }
+                6 | 7 => {
+                    let mut best = data[base] as f64;
+                    let mut best_index = 0usize;
+                    if best.is_nan() { return 0.0; }
+                    for k in 1..axis_len {
+                        let x = data[base + k * inner] as f64;
+                        if x.is_nan() { return k as f64; }
+                        if (kind == 6 && x > best) || (kind == 7 && x < best) {
+                            best = x;
+                            best_index = k;
+                        }
+                    }
+                    best_index as f64
+                }
+                _ => unreachable!(),
+            }
+        };
+        if parallel { (0..output_len).into_par_iter().map(reduce).collect() }
+        else { (0..output_len).map(reduce).collect() }
+    } else {
+        let data = source.data();
+        if parallel { (0..output_len).into_par_iter().map(|i| reduce_f64(i, data)).collect() }
+        else { (0..output_len).map(|i| reduce_f64(i, data)).collect() }
+    };
+
+    if kind >= 6 {
+        Ok(Array::from_flat(values, output_shape))
+    } else if source.is_f32() {
+        Ok(Array::from_flat_f32(values.into_iter().map(|x| x as f32).collect(), output_shape))
+    } else {
+        Ok(Array::from_flat(values, output_shape))
+    }
+}
+
+
+/// 1-D input reduced over its only axis yields a scalar (NumPy semantics), not a 0-d Array.
+fn nd_axis_result<'py>(py: Python<'py>, result: Array) -> PyResult<Bound<'py, PyAny>> {
+    if result.shape.is_empty() {
+        let v = result.to_vec_f64()[0];
+        Ok(v.into_pyobject(py)?.into_any())
+    } else {
+        Ok(result.into_pyobject(py)?.into_any())
+    }
+}
+
 #[pymethods]
 impl Array {
     /// Start a lazy operation pipeline for loop fusion
@@ -1230,6 +1386,12 @@ impl Array {
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn sum<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
+        if let Some(axis_index) = resolved {
+            if self.ndim() != 2 {
+                let result = reduce_nd_axis(self, axis_index, keepdims, 0)?;
+                return nd_axis_result(py, result);
+            }
+        }
         match resolved {
             None => {
                 let v = self.sum_all();
@@ -1895,6 +2057,12 @@ impl Array {
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn mean<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
+        if let Some(axis_index) = resolved {
+            if self.ndim() != 2 {
+                let result = reduce_nd_axis(self, axis_index, keepdims, 1)?;
+                return nd_axis_result(py, result);
+            }
+        }
         match resolved {
             None => {
                 let v = self.mean_no_axis();
@@ -1927,6 +2095,12 @@ impl Array {
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn variance<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
+        if let Some(axis_index) = resolved {
+            if self.ndim() != 2 {
+                let result = reduce_nd_axis(self, axis_index, keepdims, 3)?;
+                return nd_axis_result(py, result);
+            }
+        }
         match resolved {
             None => {
                 let v = self.var_no_axis();
@@ -1959,6 +2133,12 @@ impl Array {
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn std_dev<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
+        if let Some(axis_index) = resolved {
+            if self.ndim() != 2 {
+                let result = reduce_nd_axis(self, axis_index, keepdims, 2)?;
+                return nd_axis_result(py, result);
+            }
+        }
         match resolved {
             None => {
                 let v = self.std_no_axis();
@@ -1996,6 +2176,12 @@ impl Array {
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn max<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
+        if let Some(axis_index) = resolved {
+            if self.ndim() != 2 {
+                let result = reduce_nd_axis(self, axis_index, keepdims, 4)?;
+                return nd_axis_result(py, result);
+            }
+        }
         match resolved {
             None => {
                 let v = self.max_no_axis();
@@ -2028,6 +2214,12 @@ impl Array {
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn min<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
+        if let Some(axis_index) = resolved {
+            if self.ndim() != 2 {
+                let result = reduce_nd_axis(self, axis_index, keepdims, 5)?;
+                return nd_axis_result(py, result);
+            }
+        }
         match resolved {
             None => {
                 let v = self.min_no_axis();
@@ -2059,10 +2251,16 @@ impl Array {
 
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn argmax<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
-        if self.len() == 0 {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        if self.len() == 0 && (self.ndim() == 2 || resolved.is_none()) {
             return Err(pyo3::exceptions::PyValueError::new_err("argmax: cannot operate on empty array"));
         }
-        let resolved = resolve_axis(axis, self.ndim())?;
+        if let Some(axis_index) = resolved {
+            if self.ndim() != 2 {
+                let result = reduce_nd_axis(self, axis_index, keepdims, 6)?;
+                return nd_axis_result(py, result);
+            }
+        }
         match resolved {
             None => {
                 let v = self.argmax_no_axis() as f64;
@@ -2096,10 +2294,16 @@ impl Array {
 
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn argmin<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
-        if self.len() == 0 {
+        let resolved = resolve_axis(axis, self.ndim())?;
+        if self.len() == 0 && (self.ndim() == 2 || resolved.is_none()) {
             return Err(pyo3::exceptions::PyValueError::new_err("argmin: cannot operate on empty array"));
         }
-        let resolved = resolve_axis(axis, self.ndim())?;
+        if let Some(axis_index) = resolved {
+            if self.ndim() != 2 {
+                let result = reduce_nd_axis(self, axis_index, keepdims, 7)?;
+                return nd_axis_result(py, result);
+            }
+        }
         match resolved {
             None => {
                 let v = self.argmin_no_axis() as f64;
