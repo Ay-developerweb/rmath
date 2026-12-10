@@ -107,6 +107,30 @@ if (-not $NoInstall) {
   $ver = & $py -I -c "import rmath; print(rmath.__file__)" 2>&1
   Log "imported from: $ver"
 
+  # A running Python process (REPL, IDE, another terminal) can keep the old .pyd locked so that pip
+  # leaves it in place without failing. Compare the installed binary with the one inside the wheel.
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($whl.FullName)
+  try {
+    $entry = $zip.Entries | Where-Object { $_.FullName -like '*.pyd' } | Select-Object -First 1
+    $pydName = $null; $want = $null
+    if ($entry) {
+      $pydName = [System.IO.Path]::GetFileName($entry.FullName)
+      $stream = $entry.Open()
+      $sha = [System.Security.Cryptography.SHA256]::Create()
+      $want = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
+      $stream.Dispose()
+    }
+  } finally { $zip.Dispose() }
+  if ($want -and "$ver" -like '*__init__.py') {
+    $installed = Get-ChildItem (Split-Path "$ver") -Filter $pydName -Recurse | Select-Object -First 1
+    $have = if ($installed) { (Get-FileHash $installed.FullName -Algorithm SHA256).Hash } else { '' }
+    if ($have -ne $want) {
+      Fail "The installed $pydName is NOT the one from this wheel (a Python process probably has it locked). Close every Python REPL / IDE / terminal that imported rmath, then run ci.ps1 again."
+    }
+    Log "installed binary matches the wheel"
+  }
+
   # ---- pytest, from OUTSIDE the repo root so Python imports the installed wheel ------------------
   if (-not $NoTests) {
     Step "pytest"
