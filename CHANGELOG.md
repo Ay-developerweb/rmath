@@ -62,12 +62,17 @@ runs; treat results within about 30 % as ties.
 - `matmul` no longer copies transposed or sliced 2-D views, so `X.T.matmul(y)` on a
   200k x 200 design drops from 341 ms to the cost of the product itself
 - `linalg.qr` on tall-skinny matrices uses blocked QR (100k x 100: about 2.1 s -> 0.93 s)
+- Axis reductions on 3-D arrays stream across rows instead of gathering strided slices: `sum(axis=1)` on a 64 x 1024 x 1024 array 508 -> 23 ms (NumPy 51 ms), `max(axis=1)` 441 -> 21 ms
+- Batched `matmul` (3-D and broadcast operands) writes straight into the output and runs small batches in parallel across the batch: 8 x 100 x 100 1.0 -> 0.22 ms, 16 x 256 x 256 21 -> 8 ms
 
 ### Fixed
 - `Vector32` repr reported the wrong class name
 - Mixed f32/f64 `broadcast_op` crash; `median` panic on NaN; `iqr` ordering
 - `map_elements` overhead (now calls `apply_kernel` directly)
 - `matmul_array` dimension mismatch raised a panic instead of `ValueError`
+- Reductions (`sum`, `mean`, `std`, `var`, `max`, `min`, `argmax`, `argmin`) over an axis of an array with three or more dimensions (or one) returned wrong-sized results or raised; they now work along any axis of an N-D array
+- 2-D `std(axis=...)` added a stray `1e-8` to every result and turned NaN into 0; it now returns the exact sample standard deviation and propagates NaN, like `var`
+- Batched `matmul` with mismatched inner dimensions read past the operand instead of raising `ValueError`
 - Type stubs: staticmethods were declared as instance methods without
   `@staticmethod` (so `Array.load_npy` / `MmapArray.open` were unreachable to
   type checkers); `zeros` / `ones` had lost their `dtype` parameter;
