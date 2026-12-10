@@ -461,3 +461,30 @@ pub(crate) unsafe fn gemm_f32(
         gemm_f32_faer(m, k, n, a, rsa, csa, b, rsb, csb, out, rsc, csc, 1.0f32, false);
     }
 }
+
+/// Single-threaded `gemm_f64` for callers that already run many independent products in parallel
+/// (batched matmul). Row-major output with leading dim `rsc`.
+///
+/// # Safety
+/// Same requirements as [`gemm_f64`] with `csc == 1`.
+pub(crate) unsafe fn gemm_f64_st(
+    m: usize, k: usize, n: usize,
+    a: *const f64, rsa: isize, csa: isize,
+    b: *const f64, rsb: isize, csb: isize,
+    out: *mut f64, rsc: isize,
+) {
+    dgemm(None, 1, m, n, k, a, rsa, csa, b, rsb, csb, out, rsc as usize, 1.0f64, false);
+}
+
+/// Single-threaded `gemm_f32`, see [`gemm_f64_st`].
+///
+/// # Safety
+/// Same requirements as [`gemm_f32`] with `csc == 1`.
+pub(crate) unsafe fn gemm_f32_st(
+    m: usize, k: usize, n: usize,
+    a: *const f32, rsa: isize, csa: isize,
+    b: *const f32, rsb: isize, csb: isize,
+    out: *mut f32, rsc: isize,
+) {
+    sgemm(None, 1, m, n, k, a, rsa, csa, b, rsb, csb, out, rsc as usize, 1.0f32, false);
+}

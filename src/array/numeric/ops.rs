@@ -529,6 +529,105 @@ fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyRes
 }
 
 
+/// Element offsets of batch `i` into the two (contiguous) operands, honouring broadcasting.
+fn batch_offsets(
+    i: usize,
+    res_batch: &[usize],
+    res_batch_strides: &[isize],
+    batch_shape1: &[usize],
+    batch_shape2: &[usize],
+    b_st1: &[isize],
+    b_st2: &[isize],
+) -> (isize, isize) {
+    let mut offset1 = 0isize;
+    let mut offset2 = 0isize;
+    let mut rem = i;
+    for d in 0..res_batch.len() {
+        let stride = res_batch_strides[d] as usize;
+        let coord = rem / stride;
+        rem %= stride;
+        if d >= res_batch.len() - batch_shape1.len() {
+            let sd = d - (res_batch.len() - batch_shape1.len());
+            if batch_shape1[sd] > 1 {
+                offset1 += coord as isize * b_st1[sd];
+            }
+        }
+        if d >= res_batch.len() - batch_shape2.len() {
+            let sd = d - (res_batch.len() - batch_shape2.len());
+            if batch_shape2[sd] > 1 {
+                offset2 += coord as isize * b_st2[sd];
+            }
+        }
+    }
+    (offset1, offset2)
+}
+
+/// Products smaller than this many flops are run one thread per matrix, in parallel across the
+/// batch, instead of one multi-threaded GEMM after another (which pays a barrier per product).
+const BATCH_PAR_FLOPS: usize = 64_000_000;
+
+type GemmMt<T> = unsafe fn(usize, usize, usize, *const T, isize, isize, *const T, isize, isize, *mut T, isize, isize);
+type GemmSt<T> = unsafe fn(usize, usize, usize, *const T, isize, isize, *const T, isize, isize, *mut T, isize);
+
+/// C[i] = A[off1(i)] x B[off2(i)] for every batch element. `a`/`b` are contiguous operands; the
+/// output is allocated uninitialised and fully overwritten by GEMM (it never reads C).
+fn batched_gemm<T: Copy + Send + Sync>(
+    a: &[T],
+    b: &[T],
+    batch_count: usize,
+    (m, k, n): (usize, usize, usize),
+    (rsa, csa, rsb, csb): (isize, isize, isize, isize),
+    offsets: impl Fn(usize) -> (isize, isize) + Sync,
+    gemm_mt: GemmMt<T>,
+    gemm_st: GemmSt<T>,
+) -> Vec<T> {
+    let slice = m * n;
+    let total = batch_count * slice;
+    let mut out: Vec<T> = Vec::with_capacity(total);
+    if total == 0 {
+        return out;
+    }
+    let flops = 2 * m * n * k;
+    let threads = crate::array::gemm::default_threads();
+    let inner_threads = threads.min((flops / 1_000_000).max(1));
+    let batch_parallel = flops <= BATCH_PAR_FLOPS && batch_count.min(threads) >= inner_threads && batch_count >= 2;
+    let (a_addr, b_addr) = (a.as_ptr() as usize, b.as_ptr() as usize);
+    {
+        let spare = &mut out.spare_capacity_mut()[..total];
+        if batch_parallel {
+            spare.par_chunks_mut(slice).enumerate().for_each(|(i, chunk)| {
+                let (o1, o2) = offsets(i);
+                // SAFETY: offsets stay inside the operands (they come from the operands' strides),
+                // `chunk` is this batch element's own m*n output slot, and GEMM overwrites all of it.
+                unsafe {
+                    gemm_st(
+                        m, k, n,
+                        (a_addr as *const T).offset(o1), rsa, csa,
+                        (b_addr as *const T).offset(o2), rsb, csb,
+                        chunk.as_mut_ptr() as *mut T, n as isize,
+                    );
+                }
+            });
+        } else {
+            for (i, chunk) in spare.chunks_mut(slice).enumerate() {
+                let (o1, o2) = offsets(i);
+                // SAFETY: as above.
+                unsafe {
+                    gemm_mt(
+                        m, k, n,
+                        a.as_ptr().offset(o1), rsa, csa,
+                        b.as_ptr().offset(o2), rsb, csb,
+                        chunk.as_mut_ptr() as *mut T, n as isize, 1,
+                    );
+                }
+            }
+        }
+    }
+    // SAFETY: GEMM wrote every one of the `total` elements above (k == 0 zero-fills C).
+    unsafe { out.set_len(total) };
+    out
+}
+
 /// 1-D input reduced over its only axis yields a scalar (NumPy semantics), not a 0-d Array.
 fn nd_axis_result<'py>(py: Python<'py>, result: Array) -> PyResult<Bound<'py, PyAny>> {
     if result.shape.is_empty() {
@@ -4355,18 +4454,21 @@ impl Array {
                 &[]
             };
 
-            let res_batch = Array::broadcast_shapes(batch_shape1, batch_shape2).unwrap();
+            let res_batch = Array::broadcast_shapes(batch_shape1, batch_shape2)?;
             let m = self.shape[nd1 - 2];
             let k = self.shape[nd1 - 1];
             let n = other.shape[nd2 - 1];
+            if k != other.shape[nd2 - 2] {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "matmul dim mismatch: inner dimensions {} and {} differ", k, other.shape[nd2 - 2]
+                )));
+            }
 
             let mut res_shape = res_batch.clone();
             res_shape.push(m);
             res_shape.push(n);
 
             let batch_count: usize = res_batch.iter().product();
-            let slice_size = m * n;
-            let mut out_data = vec![0.0_f32; batch_count * slice_size];
 
             let s_contig = self.to_contiguous();
             let o_contig = other.to_contiguous();
@@ -4374,8 +4476,6 @@ impl Array {
             let csa = s_contig.strides[nd1 - 1];
             let rsb = o_contig.strides[nd2 - 2];
             let csb = o_contig.strides[nd2 - 1];
-            let s_slice = s_contig.to_vec_f32();
-            let o_slice = o_contig.to_vec_f32();
 
             let res_batch_strides = Array::compute_strides(&res_batch);
             let b_st1 = if nd1 > 2 {
@@ -4389,47 +4489,16 @@ impl Array {
                 &[]
             };
 
-            for i in 0..batch_count {
-                let mut offset1 = 0isize;
-                let mut offset2 = 0isize;
-                let mut rem = i;
-
-                for d in 0..res_batch.len() {
-                    let stride = res_batch_strides[d] as usize;
-                    let coord = rem / stride;
-                    rem %= stride;
-
-                    if d >= res_batch.len() - batch_shape1.len() {
-                        let sd = d - (res_batch.len() - batch_shape1.len());
-                        if batch_shape1[sd] > 1 {
-                            offset1 += coord as isize * b_st1[sd];
-                        }
-                    }
-                    if d >= res_batch.len() - batch_shape2.len() {
-                        let sd = d - (res_batch.len() - batch_shape2.len());
-                        if batch_shape2[sd] > 1 {
-                            offset2 += coord as isize * b_st2[sd];
-                        }
-                    }
-                }
-
-                unsafe {
-                    crate::array::gemm::gemm_f32(
-                        m,
-                        k,
-                        n,
-                        s_slice.as_ptr().offset(offset1),
-                        rsa,
-                        csa,
-                        o_slice.as_ptr().offset(offset2),
-                        rsb,
-                        csb,
-                        out_data.as_mut_ptr().add(i * slice_size),
-                        n as isize,
-                        1,
-                    );
-                }
-            }
+            let out_data = batched_gemm(
+                s_contig.data_f32(),
+                o_contig.data_f32(),
+                batch_count,
+                (m, k, n),
+                (rsa, csa, rsb, csb),
+                |i| batch_offsets(i, &res_batch, &res_batch_strides, batch_shape1, batch_shape2, b_st1, b_st2),
+                crate::array::gemm::gemm_f32,
+                crate::array::gemm::gemm_f32_st,
+            );
 
             return Ok(Self::from_flat_f32(out_data, res_shape));
         }
@@ -4524,18 +4593,21 @@ impl Array {
             &[]
         };
 
-        let res_batch = Array::broadcast_shapes(batch_shape1, batch_shape2).unwrap();
+        let res_batch = Array::broadcast_shapes(batch_shape1, batch_shape2)?;
         let m = self.shape[nd1 - 2];
         let k = self.shape[nd1 - 1];
         let n = other.shape[nd2 - 1];
+        if k != other.shape[nd2 - 2] {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "matmul dim mismatch: inner dimensions {} and {} differ", k, other.shape[nd2 - 2]
+            )));
+        }
 
         let mut res_shape = res_batch.clone();
         res_shape.push(m);
         res_shape.push(n);
 
         let batch_count: usize = res_batch.iter().product();
-        let slice_size = m * n;
-        let mut out_data = vec![0.0; batch_count * slice_size];
 
         let s_contig = self.to_contiguous();
         let o_contig = other.to_contiguous();
@@ -4543,8 +4615,11 @@ impl Array {
         let csa = s_contig.strides[nd1 - 1];
         let rsb = o_contig.strides[nd2 - 2];
         let csb = o_contig.strides[nd2 - 1];
-        let s_slice = s_contig.to_vec_f64();
-        let o_slice = o_contig.to_vec_f64();
+        // A float32 operand mixed with a float64 one is widened once; float64 operands are borrowed.
+        let s_wide: Option<Vec<f64>> = if s_contig.is_f32() { Some(s_contig.to_vec_f64()) } else { None };
+        let o_wide: Option<Vec<f64>> = if o_contig.is_f32() { Some(o_contig.to_vec_f64()) } else { None };
+        let s_slice: &[f64] = match &s_wide { Some(v) => v, None => s_contig.data() };
+        let o_slice: &[f64] = match &o_wide { Some(v) => v, None => o_contig.data() };
 
         let res_batch_strides = Array::compute_strides(&res_batch);
         let b_st1 = if nd1 > 2 {
@@ -4558,47 +4633,16 @@ impl Array {
             &[]
         };
 
-        for i in 0..batch_count {
-            let mut offset1 = 0isize;
-            let mut offset2 = 0isize;
-            let mut rem = i;
-
-            for d in 0..res_batch.len() {
-                let stride = res_batch_strides[d] as usize;
-                let coord = rem / stride;
-                rem %= stride;
-
-                if d >= res_batch.len() - batch_shape1.len() {
-                    let sd = d - (res_batch.len() - batch_shape1.len());
-                    if batch_shape1[sd] > 1 {
-                        offset1 += coord as isize * b_st1[sd];
-                    }
-                }
-                if d >= res_batch.len() - batch_shape2.len() {
-                    let sd = d - (res_batch.len() - batch_shape2.len());
-                    if batch_shape2[sd] > 1 {
-                        offset2 += coord as isize * b_st2[sd];
-                    }
-                }
-            }
-
-            unsafe {
-                crate::array::gemm::gemm_f64(
-                    m,
-                    k,
-                    n,
-                    s_slice.as_ptr().offset(offset1),
-                    rsa,
-                    csa,
-                    o_slice.as_ptr().offset(offset2),
-                    rsb,
-                    csb,
-                    out_data.as_mut_ptr().add(i * slice_size),
-                    n as isize,
-                    1,
-                );
-            }
-        }
+        let out_data = batched_gemm(
+            s_slice,
+            o_slice,
+            batch_count,
+            (m, k, n),
+            (rsa, csa, rsb, csb),
+            |i| batch_offsets(i, &res_batch, &res_batch_strides, batch_shape1, batch_shape2, b_st1, b_st2),
+            crate::array::gemm::gemm_f64,
+            crate::array::gemm::gemm_f64_st,
+        );
 
         Ok(Self::from_flat(out_data, res_shape))
     }
