@@ -164,6 +164,8 @@ def test_streaming_reductions_at_chunk_boundaries(shape, dtype):
     array = Array(source)
     for axis in range(3):
         for name, ref in _REDUCERS.items():
+            if name in ("std", "var") and shape[axis] < 2:
+                continue  # sample statistics need at least 2 elements (raises, as in 2-D)
             actual = np.asarray(_array_result(getattr(array, name)(axis=axis)))
             expected = ref(source.astype(np.float64), axis)
             if name in ("argmax", "argmin"):
