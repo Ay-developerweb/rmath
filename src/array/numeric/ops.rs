@@ -241,6 +241,13 @@ fn selection_values_f64(array: &Array) -> Vec<f64> {
 ///
 /// Only non-empty, non-negative-stride views are eligible for direct GEMM.
 /// The final addressed element is checked against the backing storage length.
+/// Standard deviation from a (sample) variance: clamps tiny negative rounding error to zero but
+/// lets NaN through, so a NaN in the data gives a NaN std instead of 0.
+#[inline]
+fn std_from_var(v: f64) -> f64 {
+    if v.is_nan() { v } else { v.max(0.0).sqrt() }
+}
+
 fn matmul_2d_view_bounds(array: &Array) -> Option<(usize, isize, isize)> {
     if array.ndim() != 2 || array.strides.len() != 2 {
         return None;
@@ -1704,7 +1711,7 @@ impl Array {
                             m2s[k] += delta * (x - means[k]);
                         }
                     }
-                    m2s.iter().map(|&m2| (m2 / (r - 1) as f64).max(0.0).sqrt() + 1e-8).collect()
+                    m2s.iter().map(|&m2| std_from_var(m2 / (r - 1) as f64)).collect()
                 })
                 .collect();
             let mut out = Vec::with_capacity(c);
@@ -1730,7 +1737,7 @@ impl Array {
                             m2s[k] += delta * (x - means[k]);
                         }
                     }
-                    m2s.iter().map(|&m2| (m2 / (r - 1) as f64).max(0.0).sqrt() + 1e-8).collect()
+                    m2s.iter().map(|&m2| std_from_var(m2 / (r - 1) as f64)).collect()
                 })
                 .collect();
             let mut out = Vec::with_capacity(c);
@@ -1830,7 +1837,7 @@ impl Array {
                         mean += delta / (i + 1) as f64;
                         m2 += delta * (xf - mean);
                     }
-                    (m2 / (c - 1) as f64).max(0.0).sqrt() + 1e-8
+                    std_from_var(m2 / (c - 1) as f64)
                 })
                 .collect()
         } else {
@@ -1845,7 +1852,7 @@ impl Array {
                         mean += delta / (i + 1) as f64;
                         m2 += delta * (x - mean);
                     }
-                    (m2 / (c - 1) as f64).max(0.0).sqrt() + 1e-8
+                    std_from_var(m2 / (c - 1) as f64)
                 })
                 .collect()
         };

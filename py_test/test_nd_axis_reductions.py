@@ -47,10 +47,7 @@ def test_all_axis_reductions_match_numpy(ndim, shape, dtype):
                         assert actual.dtype == np.dtype(np.float32)
                     rtol = 1e-5 if dtype is np.float32 else 1e-12
                     scale = max(1.0, float(np.nanmax(np.abs(expected))) if expected.size else 1.0)
-                    # The existing 2-D std fast paths add 1e-8; this test
-                    # allows that legacy epsilon only for ndim == 2.
-                    atol = 2e-8 if ndim == 2 and name == "std" else rtol * scale
-                    np.testing.assert_allclose(actual, expected, rtol=rtol, atol=atol)
+                    np.testing.assert_allclose(actual, expected, rtol=rtol, atol=rtol * scale)
 
 
 @pytest.mark.parametrize("dtype", [np.float64, np.float32])
@@ -187,3 +184,24 @@ def test_nd_std_var_propagate_nan(axis):
         np.testing.assert_array_equal(np.isnan(actual), np.isnan(expected))
         finite = ~np.isnan(expected)
         np.testing.assert_allclose(actual[finite], expected[finite], rtol=1e-9)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_2d_std_var_propagate_nan(axis):
+    source = np.random.default_rng(4).normal(size=(6, 7))
+    source[2, 3] = np.nan
+    array = Array(source)
+    for name in ("std", "var"):
+        actual = np.asarray(_array_result(getattr(array, name)(axis=axis)))
+        expected = _REDUCERS[name](source, axis)
+        np.testing.assert_array_equal(np.isnan(actual), np.isnan(expected))
+        finite = ~np.isnan(expected)
+        np.testing.assert_allclose(actual[finite], expected[finite], rtol=1e-9)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_2d_std_has_no_epsilon_offset(axis):
+    # A constant slice has exactly zero standard deviation (an old +1e-8 offset made it 1e-8).
+    source = np.ones((5, 6))
+    actual = np.asarray(_array_result(Array(source).std(axis=axis)))
+    assert np.all(actual == 0.0)
