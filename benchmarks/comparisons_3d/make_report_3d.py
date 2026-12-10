@@ -3,6 +3,9 @@
 
     python benchmarks/comparisons_3d/make_report_3d.py --in results_3d.json --out docs/benchmarks-3d.md
 
+Several --in files are merged; for an operation present in more than one file, the later file wins
+(use it to re-run a few operations with --only and patch them into a full run).
+
 Cases whose rmath result did not match NumPy in the correctness check are never counted as
 speed-ups: they are listed separately and shown as "wrong" in the tables.
 """
@@ -41,10 +44,21 @@ def geomean(v):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--in", dest="inp", required=True)
+    ap.add_argument("--in", dest="inp", nargs="+", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--merged-json", default=None, help="also write the merged results to this file")
     a = ap.parse_args()
-    d = json.load(open(a.inp, encoding="utf-8"))
+    d = None
+    for path in a.inp:
+        part = json.load(open(path, encoding="utf-8"))
+        if d is None:
+            d = part
+            continue
+        for key in ("ops", "times_s", "correctness"):
+            d[key].update(part[key])
+        d["machine"]["seconds"] = round(d["machine"].get("seconds", 0) + part["machine"].get("seconds", 0), 1)
+    if a.merged_json:
+        json.dump(d, open(a.merged_json, "w", encoding="utf-8"), indent=1)
     m, ops, T, C = d["machine"], d["ops"], d["times_s"], d["correctness"]
     tags = list(ops)
     sizes = list(next(iter(T.values())))
@@ -78,7 +92,7 @@ def main():
       "PyTorch (CPU). Produced by "
       "[`benchmarks/comparisons_3d/run_all.py`](https://github.com/Ay-developerweb/rmath/blob/main/benchmarks/comparisons_3d/run_all.py).\n")
     w(f"**Machine:** {m['cpus']}-thread Windows laptop, rmath used **{m['rmath_threads']} threads**, other libraries at their default "
-      "thread counts. One run, and laptop timings move by tens of percent between runs, so anything within ±10 % counts as a tie.\n")
+      "thread counts. One full run (the `axis=2` reductions were re-run on their own after a harness fix and merged in), and laptop timings move by tens of percent between runs, so anything within ±10 % counts as a tie.\n")
     w("**Correctness first.** Before timing, every backend's output is compared with NumPy on small non-cubic arrays "
       "(`std` and `var` as sample statistics, `ddof=1`, which is what rmath and PyTorch compute). "
       "A result that does not match is never counted as a speed-up.\n")
@@ -90,6 +104,15 @@ def main():
             win, tie, loss, g, n = stats(s, ref)
             w(f"| {s} | {win} | {tie} | {loss} | {g:.2f}× |")
         w("")
+    w("## Notes\n")
+    w("- **`rmath.Tensor`** matches `Array` on matmul, element-wise ops, whole-array reductions and `std`/`var`, with gradients. "
+      "Its `axis=` reductions only support 2-D inputs, so they are not benchmarked here.")
+    w("- **Axis reductions on `Array`** work along any axis of an N-D array. Reductions over a non-last axis stream across "
+      "rows and are the biggest wins; `max`, `min` and `argmax` over the last axis are slower than NumPy and PyTorch.")
+    w("- **Memory-bound element-wise math** (`exp`, `add`, `mul`, `abs`) is limited by memory bandwidth at these sizes, "
+      "where PyTorch is ahead.")
+    w("- **Batched matmul** is ahead of NumPy at the smallest sizes and behind it (about 0.7-0.9×) at the two largest; against PyTorch "
+      "it is mixed. The 64 × 1024² case is long enough for the laptop to throttle, so treat that row as indicative.\n")
     if wrong:
         w("## Results excluded as wrong\n")
         w("These operations returned a result that does not match NumPy, so their timings are not reported as speed-ups. "
