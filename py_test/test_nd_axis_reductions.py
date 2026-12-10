@@ -42,7 +42,8 @@ def test_all_axis_reductions_match_numpy(ndim, shape, dtype):
                 if name in ("argmax", "argmin"):
                     np.testing.assert_array_equal(actual, expected)
                 else:
-                    if dtype is np.float32 and ndim != 2:
+                    # A 1-D reduction over its only axis is a Python scalar (no dtype).
+                    if dtype is np.float32 and ndim != 2 and np.ndim(expected) > 0:
                         assert actual.dtype == np.dtype(np.float32)
                     rtol = 1e-5 if dtype is np.float32 else 1e-12
                     scale = max(1.0, float(np.nanmax(np.abs(expected))) if expected.size else 1.0)
