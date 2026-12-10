@@ -1069,16 +1069,16 @@ impl Array {
 
     // In-place operators
 
-    pub fn __iadd__<'py>(&mut self, rhs: &Bound<'py, PyAny>) -> PyResult<()> {
-        self.inplace_scalar_op(rhs, |a, b| a + b)
+    pub fn __iadd__<'py>(slf: &Bound<'py, Self>, rhs: &Bound<'py, PyAny>) -> PyResult<()> {
+        Self::inplace_dispatch(slf, rhs, |a, b| a + b, "+")
     }
-    pub fn __isub__<'py>(&mut self, rhs: &Bound<'py, PyAny>) -> PyResult<()> {
-        self.inplace_scalar_op(rhs, |a, b| a - b)
+    pub fn __isub__<'py>(slf: &Bound<'py, Self>, rhs: &Bound<'py, PyAny>) -> PyResult<()> {
+        Self::inplace_dispatch(slf, rhs, |a, b| a - b, "-")
     }
-    pub fn __imul__<'py>(&mut self, rhs: &Bound<'py, PyAny>) -> PyResult<()> {
-        self.inplace_scalar_op(rhs, |a, b| a * b)
+    pub fn __imul__<'py>(slf: &Bound<'py, Self>, rhs: &Bound<'py, PyAny>) -> PyResult<()> {
+        Self::inplace_dispatch(slf, rhs, |a, b| a * b, "*")
     }
-    pub fn __itruediv__<'py>(&mut self, rhs: &Bound<'py, PyAny>) -> PyResult<()> {
+    pub fn __itruediv__<'py>(slf: &Bound<'py, Self>, rhs: &Bound<'py, PyAny>) -> PyResult<()> {
         if let Ok(s) = rhs.extract::<f64>() {
             if s == 0.0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err(
@@ -1086,7 +1086,7 @@ impl Array {
                 ));
             }
         }
-        self.inplace_scalar_op(rhs, |a, b| a / b)
+        Self::inplace_dispatch(slf, rhs, |a, b| a / b, "/")
     }
 
     // â”€â”€ Matrix multiply â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -4100,6 +4100,39 @@ impl Array {
             }
         });
         Ok(Self::from_flat(data, vec![r, c]))
+    }
+
+    /// Shared body of `+=`, `-=`, `*=` and `/=`. An Array right-hand side (including the array
+    /// itself, as in `a += a`) is read before `self` is borrowed mutably; scalars, Vectors and
+    /// Vector32 go through `inplace_scalar_op`.
+    fn inplace_dispatch<'py>(
+        slf: &Bound<'py, Self>,
+        rhs: &Bound<'py, PyAny>,
+        f: impl Fn(f64, f64) -> f64 + Sync + Send + Copy,
+        op: &str,
+    ) -> PyResult<()> {
+        if let Ok(other) = rhs.extract::<PyRef<Array>>() {
+            let other_arr = other.clone();
+            drop(other);
+            let py = rhs.py();
+            let mut me = slf.try_borrow_mut()?;
+            let res_shape = Array::broadcast_shapes(&me.shape, &other_arr.shape)?;
+            if res_shape != me.shape {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "non-broadcastable output operand with shape {:?} doesn't match the broadcast shape {:?}",
+                    me.shape, res_shape
+                )));
+            }
+            let this = me.clone();
+            let mut res = py.allow_threads(move || this.broadcast_op(&other_arr, f, op))?;
+            // In-place keeps the left operand's dtype (float32 += float64 stays float32).
+            if me.is_f32() && !res.is_f32() {
+                res = res.to_f32()?;
+            }
+            *me = res;
+            return Ok(());
+        }
+        slf.try_borrow_mut()?.inplace_scalar_op(rhs, f)
     }
 
     fn inplace_scalar_op<'py>(
