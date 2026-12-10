@@ -56,6 +56,12 @@ Examples:
     m.add_class::<crate::rng::Generator>()?;
     m.add_class::<optimizers::SGD>()?;
     m.add_class::<optimizers::Adam>()?;
+    m.add_class::<optimizers::AdamW>()?;
+    m.add_class::<optimizers::StepLR>()?;
+    m.add_class::<optimizers::ExponentialLR>()?;
+    m.add_class::<optimizers::CosineAnnealingLR>()?;
+    m.add_function(wrap_pyfunction!(optimizers::clip_grad_norm_, m)?)?;
+    m.add_function(wrap_pyfunction!(optimizers::clip_grad_value_, m)?)?;
     m.add_function(wrap_pyfunction!(autograd::is_grad_enabled, m)?)?;
     m.add_function(wrap_pyfunction!(autograd::set_grad_enabled, m)?)?;
     m.add_function(wrap_pyfunction!(crate::rng::manual_seed, m)?)?;

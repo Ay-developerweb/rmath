@@ -27,8 +27,25 @@ Access via `rmath.nn.optim` (PyTorch-style), `rmath.Adam` (shortcut), or `rmath.
 
 | Class | Signature | Description |
 |-------|-----------|-------------|
-| `SGD` | `(params, lr, momentum=0.0)` | Stochastic Gradient Descent with optional momentum |
-| `Adam` | `(params, lr=0.001, beta1=0.9, beta2=0.999, eps=1e-8)` | Adam optimizer |
+| `SGD` | `(params, lr, momentum=0.0, weight_decay=0.0, nesterov=False)` | Stochastic Gradient Descent with optional momentum, Nesterov momentum and L2 weight decay |
+| `Adam` | `(params, lr=0.001, beta1=0.9, beta2=0.999, eps=1e-8, weight_decay=0.0, betas=None)` | Adam optimizer (`betas=(b1, b2)` is accepted as in PyTorch) |
+| `AdamW` | `(params, lr=0.001, beta1=0.9, beta2=0.999, eps=1e-8, weight_decay=0.01, betas=None)` | Adam with decoupled weight decay |
+
+Every optimizer exposes `lr` for reading and assignment, so it can be changed during training.
+
+### Learning-rate schedulers
+
+| Class | Signature | Schedule |
+|-------|-----------|----------|
+| `StepLR` | `(optimizer, step_size, gamma=0.1)` | multiply `lr` by `gamma` every `step_size` epochs |
+| `ExponentialLR` | `(optimizer, gamma)` | multiply `lr` by `gamma` every epoch |
+| `CosineAnnealingLR` | `(optimizer, t_max, eta_min=0.0)` | cosine decay from the starting `lr` to `eta_min` over `t_max` epochs |
+
+Call `scheduler.step()` once per epoch, after `optimizer.step()`. `get_last_lr()` returns the current rate as a one-element list.
+
+### Gradient clipping
+
+`clip_grad_norm_(params, max_norm, norm_type=2.0)` rescales the gradients in place so their combined norm is at most `max_norm` and returns the norm before clipping; `clip_grad_value_(params, clip_value)` clamps every gradient element to `[-clip_value, clip_value]`. Both live in `rmath.nn.optim`. Call them after `loss.backward()` and before `optimizer.step()`.
 
 ```python
 import rmath as rm
