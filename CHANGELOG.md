@@ -12,6 +12,7 @@ Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet
 
 ### Added
 - `Array.swapaxes(axis1, axis2)` and the `Array.mT` property (swap the last two axes)
+- In-place `+=`, `-=`, `*=` and `/=` accept an `Array` on the right-hand side, with NumPy broadcasting (the left operand cannot be broadcast up) and its own dtype kept; `a += a` works
 - `Array.to_numpy(copy=False)`: read-only NumPy view that shares the Array's memory without copying
 - `Generator` objects with independent, reproducible streams
   (`rmath.array.Generator`), plus module-level `permutation`, `integers`
