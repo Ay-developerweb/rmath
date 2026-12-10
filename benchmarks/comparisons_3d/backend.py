@@ -238,7 +238,7 @@ class RmathArrayBackend3D(Backend3D):
     def ones(self, b, r, c): return self.rmath.Array.ones(b, r, c)
     def rand(self, b, r, c): return self.rmath.Array.rand(b, r, c)
     def matmul(self, a, b): return a.matmul(b)
-    def transpose(self, a): return a.t()
+    def transpose(self, a): return a.swapaxes(-1, -2)   # batch transpose; Array.t() reverses all axes (NumPy .T rule)
     def reshape(self, a, dims): return a.reshape(dims)
     def flatten(self, a): return a.flatten()
     def sin(self, a): return a.sin()
