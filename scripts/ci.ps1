@@ -107,28 +107,43 @@ if (-not $NoInstall) {
   $ver = & $py -I -c "import rmath; print(rmath.__file__)" 2>&1
   Log "imported from: $ver"
 
-  # A running Python process (REPL, IDE, another terminal) can keep the old .pyd locked so that pip
-  # leaves it in place without failing. Compare the installed binary with the one inside the wheel.
+  # A running Python process (REPL, IDE, another terminal) can keep the old .pyd locked, so pip may
+  # leave it in place without failing. Extract the binary from the wheel, compare it with the
+  # installed one and, if they differ, move the locked file aside (Windows allows renaming a loaded
+  # .pyd) and put the new one in its place. The same binary is also copied into the repo's own
+  # rmath\ folder, so running Python from the repo root uses it too.
   Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $newPyd = $null; $entryPath = $null
   $zip = [System.IO.Compression.ZipFile]::OpenRead($whl.FullName)
   try {
     $entry = $zip.Entries | Where-Object { $_.FullName -like '*.pyd' } | Select-Object -First 1
-    $pydName = $null; $want = $null
     if ($entry) {
-      $pydName = [System.IO.Path]::GetFileName($entry.FullName)
-      $stream = $entry.Open()
-      $sha = [System.Security.Cryptography.SHA256]::Create()
-      $want = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '')
-      $stream.Dispose()
+      $entryPath = ($entry.FullName -replace '/', '\')
+      $newPyd = Join-Path $outDir ([System.IO.Path]::GetFileName($entryPath))
+      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $newPyd, $true)
     }
   } finally { $zip.Dispose() }
-  if ($want -and "$ver" -like '*__init__.py') {
-    $installed = Get-ChildItem (Split-Path "$ver") -Filter $pydName -Recurse | Select-Object -First 1
-    $have = if ($installed) { (Get-FileHash $installed.FullName -Algorithm SHA256).Hash } else { '' }
+  if ($newPyd -and "$ver" -like '*__init__.py') {
+    $want = (Get-FileHash $newPyd -Algorithm SHA256).Hash
+    $siteDir = Split-Path (Split-Path "$ver")
+    $target = Join-Path $siteDir $entryPath
+    $have = if (Test-Path $target) { (Get-FileHash $target -Algorithm SHA256).Hash } else { '' }
     if ($have -ne $want) {
-      Fail "The installed $pydName is NOT the one from this wheel (a Python process probably has it locked). Close every Python REPL / IDE / terminal that imported rmath, then run ci.ps1 again."
+      Log "installed binary differs from the wheel (probably locked by a running Python); replacing it"
+      try {
+        Get-ChildItem (Split-Path $target) -Filter ((Split-Path $target -Leaf) + '.old-*') -ErrorAction SilentlyContinue |
+          Remove-Item -ErrorAction SilentlyContinue
+        if (Test-Path $target) { Move-Item $target ($target + '.old-' + (Get-Date -Format yyyyMMddHHmmss)) -Force }
+        Copy-Item $newPyd $target -Force
+      } catch { Fail "Could not replace $target : $_ . Close every Python REPL / IDE / terminal that imported rmath and run ci.ps1 again." }
+      if ((Get-FileHash $target -Algorithm SHA256).Hash -ne $want) { Fail "$target still differs from the wheel after replacing it." }
     }
-    Log "installed binary matches the wheel"
+    Log "installed binary matches the wheel: $target"
+    $local = Join-Path $repo $entryPath
+    if (Test-Path (Split-Path $local)) {
+      try { Copy-Item $newPyd $local -Force; Log "also copied to $local" }
+      catch { Log "WARNING: could not copy to $local : $_" }
+    }
   }
 
   # ---- pytest, from OUTSIDE the repo root so Python imports the installed wheel ------------------
