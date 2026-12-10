@@ -3434,8 +3434,12 @@ class Tensor:
         ...
 
 class SGD:
-    """Stochastic Gradient Descent optimizer."""
-    def __init__(self, params: List[Tensor], lr: float, momentum: float = 0.0) -> None:
+    """Stochastic Gradient Descent optimizer (momentum, Nesterov, L2 weight decay)."""
+    lr: float
+    momentum: float
+    weight_decay: float
+    nesterov: bool
+    def __init__(self, params: List[Tensor], lr: float, momentum: float = 0.0, weight_decay: float = 0.0, nesterov: bool = False) -> None:
         """Create an SGD optimizer for the given parameters."""
         ...
     def step(self) -> None:
@@ -3446,8 +3450,10 @@ class SGD:
         ...
 
 class Adam:
-    """Adam optimizer."""
-    def __init__(self, params: List[Tensor], lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8) -> None:
+    """Adam optimizer (optional L2 weight decay)."""
+    lr: float
+    weight_decay: float
+    def __init__(self, params: List[Tensor], lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8, weight_decay: float = 0.0, betas: Optional[Tuple[float, float]] = None) -> None:
         """Create an Adam optimizer for the given parameters."""
         ...
     def step(self) -> None:
@@ -3456,6 +3462,43 @@ class Adam:
     def zero_grad(self) -> None:
         """Reset all parameter gradients to None."""
         ...
+
+class AdamW:
+    """Adam with decoupled weight decay."""
+    lr: float
+    weight_decay: float
+    def __init__(self, params: List[Tensor], lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, eps: float = 1e-8, weight_decay: float = 0.01, betas: Optional[Tuple[float, float]] = None) -> None: ...
+    def step(self) -> None: ...
+    def zero_grad(self) -> None: ...
+
+class StepLR:
+    """Multiply the learning rate by gamma every step_size epochs."""
+    last_epoch: int
+    def __init__(self, optimizer: Any, step_size: int, gamma: float = 0.1) -> None: ...
+    def step(self) -> None: ...
+    def get_last_lr(self) -> List[float]: ...
+
+class ExponentialLR:
+    """Multiply the learning rate by gamma every epoch."""
+    last_epoch: int
+    def __init__(self, optimizer: Any, gamma: float) -> None: ...
+    def step(self) -> None: ...
+    def get_last_lr(self) -> List[float]: ...
+
+class CosineAnnealingLR:
+    """Cosine annealing from the starting learning rate to eta_min over t_max epochs."""
+    last_epoch: int
+    def __init__(self, optimizer: Any, t_max: int, eta_min: float = 0.0) -> None: ...
+    def step(self) -> None: ...
+    def get_last_lr(self) -> List[float]: ...
+
+def clip_grad_norm_(params: List[Tensor], max_norm: float, norm_type: float = 2.0) -> float:
+    """Scale gradients in place so their combined norm is at most max_norm; returns the norm before clipping."""
+    ...
+
+def clip_grad_value_(params: List[Tensor], clip_value: float) -> None:
+    """Clamp every gradient element to [-clip_value, clip_value] in place."""
+    ...
 
 class LazyArray:
     """Deferred execution pipeline for fused array operations."""
