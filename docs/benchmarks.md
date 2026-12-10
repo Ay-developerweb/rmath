@@ -200,6 +200,7 @@ Heavy-workload measurements of rmath `Array` and `Vector` against NumPy, SciPy a
 
 - *matmul 1024*: NumPy calls multi-threaded OpenBLAS
 - *matmul 2048*: NumPy calls multi-threaded OpenBLAS
+- These ratios are specific to this 2-core VM. On a 4-core laptop (i5-8365U) the same product is at parity with NumPy: at 2000 x 2000 f64, 361 vs 367 ms on one thread and 186 vs 183 ms on four. See [2D vs NumPy and PyTorch](/benchmarks-2d).
 
 ### Linear algebra
 
