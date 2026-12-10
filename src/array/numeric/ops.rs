@@ -271,6 +271,220 @@ fn matmul_2d_view_bounds(array: &Array) -> Option<(usize, isize, isize)> {
     }
 }
 
+/// Columns handled per streaming task. The accumulator rows (8-16 KB each) stay in L1/L2 while
+/// the loop walks the reduction axis one contiguous row at a time.
+const ND_CHUNK: usize = 2048;
+
+/// Reduce one contiguous slice (the reduced axis is the last one). `kind` codes:
+/// 0 sum, 1 mean, 2 std, 3 var (sample, ddof=1), 4 max, 5 min, 6 argmax, 7 argmin.
+fn nd_slice_reduce<T: Copy + Into<f64>>(s: &[T], kind: u8) -> f64 {
+    let n = s.len();
+    match kind {
+        0 | 1 => {
+            let mut total = 0.0f64;
+            for &x in s {
+                let x: f64 = x.into();
+                total += x;
+            }
+            if kind == 1 { total / n as f64 } else { total }
+        }
+        2 | 3 => {
+            let mut mean = 0.0f64;
+            let mut m2 = 0.0f64;
+            for (k, &x) in s.iter().enumerate() {
+                let x: f64 = x.into();
+                let delta = x - mean;
+                mean += delta / (k + 1) as f64;
+                m2 += delta * (x - mean);
+            }
+            let v = m2 / (n - 1) as f64;
+            let variance = if v.is_nan() { v } else { v.max(0.0) };
+            if kind == 2 { variance.sqrt() } else { variance }
+        }
+        4 | 5 => {
+            let is_max = kind == 4;
+            let mut best: f64 = s[0].into();
+            for &x in &s[1..] {
+                let x: f64 = x.into();
+                if (if is_max { x > best } else { x < best }) || x.is_nan() {
+                    best = x;
+                }
+            }
+            best
+        }
+        _ => {
+            let is_max = kind == 6;
+            let mut best: f64 = s[0].into();
+            if best.is_nan() {
+                return 0.0;
+            }
+            let mut best_index = 0usize;
+            for (k, &x) in s.iter().enumerate().skip(1) {
+                let x: f64 = x.into();
+                if x.is_nan() {
+                    return k as f64;
+                }
+                if if is_max { x > best } else { x < best } {
+                    best = x;
+                    best_index = k;
+                }
+            }
+            best_index as f64
+        }
+    }
+}
+
+/// Reduce columns `j0..j0 + out.len()` of outer block `o` of a (outer, axis_len, inner) array by
+/// streaming over the axis: every step reads one contiguous row segment, never a strided column.
+fn nd_stream_chunk<T: Copy + Into<f64>>(
+    data: &[T],
+    o: usize,
+    axis_len: usize,
+    inner: usize,
+    j0: usize,
+    out: &mut [f64],
+    kind: u8,
+) {
+    let w = out.len();
+    let base = o * axis_len * inner + j0;
+    match kind {
+        0 | 1 => {
+            for v in out.iter_mut() {
+                *v = 0.0;
+            }
+            for k in 0..axis_len {
+                let r = &data[base + k * inner..base + k * inner + w];
+                for (acc, &x) in out.iter_mut().zip(r) {
+                    let x: f64 = x.into();
+                    *acc += x;
+                }
+            }
+            if kind == 1 {
+                let d = axis_len as f64;
+                for v in out.iter_mut() {
+                    *v /= d;
+                }
+            }
+        }
+        2 | 3 => {
+            let mut mean = vec![0.0f64; w];
+            for v in out.iter_mut() {
+                *v = 0.0; // m2
+            }
+            for k in 0..axis_len {
+                let r = &data[base + k * inner..base + k * inner + w];
+                let count = (k + 1) as f64;
+                for j in 0..w {
+                    let x: f64 = r[j].into();
+                    let delta = x - mean[j];
+                    mean[j] += delta / count;
+                    out[j] += delta * (x - mean[j]);
+                }
+            }
+            let d = (axis_len - 1) as f64;
+            for v in out.iter_mut() {
+                let q = *v / d;
+                let variance = if q.is_nan() { q } else { q.max(0.0) };
+                *v = if kind == 2 { variance.sqrt() } else { variance };
+            }
+        }
+        4 | 5 => {
+            let is_max = kind == 4;
+            let r0 = &data[base..base + w];
+            for (acc, &x) in out.iter_mut().zip(r0) {
+                *acc = x.into();
+            }
+            for k in 1..axis_len {
+                let r = &data[base + k * inner..base + k * inner + w];
+                for (acc, &x) in out.iter_mut().zip(r) {
+                    let x: f64 = x.into();
+                    let v = *acc;
+                    if (if is_max { x > v } else { x < v }) || x.is_nan() {
+                        *acc = x;
+                    }
+                }
+            }
+        }
+        _ => {
+            let is_max = kind == 6;
+            let r0 = &data[base..base + w];
+            let mut best: Vec<f64> = r0.iter().map(|&x| -> f64 { x.into() }).collect();
+            for v in out.iter_mut() {
+                *v = 0.0;
+            }
+            for k in 1..axis_len {
+                let r = &data[base + k * inner..base + k * inner + w];
+                let kf = k as f64;
+                for j in 0..w {
+                    let x: f64 = r[j].into();
+                    let b = best[j];
+                    if !b.is_nan() && (x.is_nan() || (if is_max { x > b } else { x < b })) {
+                        best[j] = x;
+                        out[j] = kf;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Reduce a contiguous (outer, axis_len, inner) array over the middle axis. Output index is
+/// `o * inner + j`. Parallel over outer blocks and, for wide rows, over column chunks.
+fn nd_reduce_values<T: Copy + Send + Sync + Into<f64>>(
+    data: &[T],
+    outer: usize,
+    axis_len: usize,
+    inner: usize,
+    kind: u8,
+    parallel: bool,
+) -> Vec<f64> {
+    let mut out = vec![0.0f64; outer * inner];
+    if out.is_empty() {
+        return out;
+    }
+    let per_row = (axis_len * inner).max(1);
+    let min_rows = (8_192 / per_row).max(1);
+    if inner == 1 {
+        let reduce = |o: usize, slot: &mut f64| {
+            *slot = nd_slice_reduce(&data[o * axis_len..(o + 1) * axis_len], kind);
+        };
+        if parallel {
+            out.par_iter_mut()
+                .enumerate()
+                .with_min_len(min_rows)
+                .for_each(|(o, slot)| reduce(o, slot));
+        } else {
+            for (o, slot) in out.iter_mut().enumerate() {
+                reduce(o, slot);
+            }
+        }
+    } else if inner <= ND_CHUNK {
+        if parallel {
+            out.par_chunks_mut(inner)
+                .enumerate()
+                .with_min_len(min_rows)
+                .for_each(|(o, row)| nd_stream_chunk(data, o, axis_len, inner, 0, row, kind));
+        } else {
+            for (o, row) in out.chunks_mut(inner).enumerate() {
+                nd_stream_chunk(data, o, axis_len, inner, 0, row, kind);
+            }
+        }
+    } else if parallel {
+        out.par_chunks_mut(inner).enumerate().for_each(|(o, row)| {
+            row.par_chunks_mut(ND_CHUNK).enumerate().for_each(|(c, chunk)| {
+                nd_stream_chunk(data, o, axis_len, inner, c * ND_CHUNK, chunk, kind)
+            });
+        });
+    } else {
+        for (o, row) in out.chunks_mut(inner).enumerate() {
+            for (c, chunk) in row.chunks_mut(ND_CHUNK).enumerate() {
+                nd_stream_chunk(data, o, axis_len, inner, c * ND_CHUNK, chunk, kind);
+            }
+        }
+    }
+    out
+}
+
 /// Generic reduction for non-2-D arrays. Data is materialized only when the
 /// input view is non-contiguous; each output element scans its axis stride.
 fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyResult<Array> {
@@ -288,7 +502,6 @@ fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyRes
 
     let outer: usize = array.shape[..axis].iter().product();
     let inner: usize = array.shape[axis + 1..].iter().product();
-    let output_len = outer * inner;
     let mut output_shape = array.shape.clone();
     if keepdims {
         output_shape[axis] = 1;
@@ -298,113 +511,12 @@ fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyRes
 
     let contiguous = if array.is_contiguous() { None } else { Some(array.to_contiguous()) };
     let source = contiguous.as_ref().unwrap_or(array);
-    let parallel = output_len >= PAR_THRESHOLD;
-
-    let reduce_f64 = |out_index: usize, data: &[f64]| -> f64 {
-        let base = (out_index / inner) * axis_len * inner + (out_index % inner);
-        match kind {
-            0 => {
-                let mut total = 0.0;
-                for k in 0..axis_len { total += data[base + k * inner]; }
-                total
-            }
-            1 => {
-                let mut total = 0.0;
-                for k in 0..axis_len { total += data[base + k * inner]; }
-                total / axis_len as f64
-            }
-            2 | 3 => {
-                let mut mean = 0.0;
-                let mut m2 = 0.0;
-                for k in 0..axis_len {
-                    let x = data[base + k * inner];
-                    let delta = x - mean;
-                    mean += delta / (k + 1) as f64;
-                    m2 += delta * (x - mean);
-                }
-                let variance = (m2 / (axis_len - 1) as f64).max(0.0);
-                if kind == 2 { variance.sqrt() } else { variance }
-            }
-            4 | 5 => {
-                let mut best = data[base];
-                let mut has_nan = best.is_nan();
-                for k in 1..axis_len {
-                    let x = data[base + k * inner];
-                    if x.is_nan() { has_nan = true; }
-                    else if !best.is_nan() && ((kind == 4 && x > best) || (kind == 5 && x < best)) { best = x; }
-                }
-                if has_nan { f64::NAN } else { best }
-            }
-            6 | 7 => {
-                let mut best = data[base];
-                let mut best_index = 0usize;
-                if best.is_nan() { return 0.0; }
-                for k in 1..axis_len {
-                    let x = data[base + k * inner];
-                    if x.is_nan() { return k as f64; }
-                    if (kind == 6 && x > best) || (kind == 7 && x < best) {
-                        best = x;
-                        best_index = k;
-                    }
-                }
-                best_index as f64
-            }
-            _ => unreachable!(),
-        }
-    };
-
+    let total = outer * axis_len * inner;
+    let parallel = total >= PAR_THRESHOLD;
     let values: Vec<f64> = if source.is_f32() {
-        let data = source.data_f32();
-        let reduce = |i: usize| {
-            let base = (i / inner) * axis_len * inner + (i % inner);
-            match kind {
-                0 => (0..axis_len).map(|k| data[base + k * inner] as f64).sum(),
-                1 => (0..axis_len).map(|k| data[base + k * inner] as f64).sum::<f64>() / axis_len as f64,
-                2 | 3 => {
-                    let mut mean = 0.0f64;
-                    let mut m2 = 0.0f64;
-                    for k in 0..axis_len {
-                        let x = data[base + k * inner] as f64;
-                        let delta = x - mean;
-                        mean += delta / (k + 1) as f64;
-                        m2 += delta * (x - mean);
-                    }
-                    let variance = (m2 / (axis_len - 1) as f64).max(0.0);
-                    if kind == 2 { variance.sqrt() } else { variance }
-                }
-                4 | 5 => {
-                    let mut best = data[base] as f64;
-                    let mut has_nan = best.is_nan();
-                    for k in 1..axis_len {
-                        let x = data[base + k * inner] as f64;
-                        if x.is_nan() { has_nan = true; }
-                        else if !best.is_nan() && ((kind == 4 && x > best) || (kind == 5 && x < best)) { best = x; }
-                    }
-                    if has_nan { f64::NAN } else { best }
-                }
-                6 | 7 => {
-                    let mut best = data[base] as f64;
-                    let mut best_index = 0usize;
-                    if best.is_nan() { return 0.0; }
-                    for k in 1..axis_len {
-                        let x = data[base + k * inner] as f64;
-                        if x.is_nan() { return k as f64; }
-                        if (kind == 6 && x > best) || (kind == 7 && x < best) {
-                            best = x;
-                            best_index = k;
-                        }
-                    }
-                    best_index as f64
-                }
-                _ => unreachable!(),
-            }
-        };
-        if parallel { (0..output_len).into_par_iter().map(reduce).collect() }
-        else { (0..output_len).map(reduce).collect() }
+        nd_reduce_values(source.data_f32(), outer, axis_len, inner, kind, parallel)
     } else {
-        let data = source.data();
-        if parallel { (0..output_len).into_par_iter().map(|i| reduce_f64(i, data)).collect() }
-        else { (0..output_len).map(|i| reduce_f64(i, data)).collect() }
+        nd_reduce_values(source.data(), outer, axis_len, inner, kind, parallel)
     };
 
     if kind >= 6 {
