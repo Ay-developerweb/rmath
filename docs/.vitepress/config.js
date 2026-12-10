@@ -29,6 +29,7 @@ export default defineConfig({
           { text: 'Element-wise and reductions', link: '/benchmarks-scaling' },
           { text: 'Matrix, N-D and Tensor', link: '/benchmarks-matrix' },
           { text: '2D vs NumPy and PyTorch', link: '/benchmarks-2d' },
+          { text: '3D vs NumPy and PyTorch', link: '/benchmarks-3d' },
         ],
       },
       {
@@ -83,6 +84,7 @@ export default defineConfig({
           { text: 'Element-wise and reductions', link: '/benchmarks-scaling' },
           { text: 'Matrix, N-D and Tensor', link: '/benchmarks-matrix' },
           { text: '2D vs NumPy and PyTorch', link: '/benchmarks-2d' },
+          { text: '3D vs NumPy and PyTorch', link: '/benchmarks-3d' },
         ],
       },
       {

@@ -1,0 +1,1350 @@
+{
+ "machine": {
+  "python": "3.13.5",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpus": 8,
+  "numpy": "2.5.2",
+  "seconds": 540.1,
+  "rmath_threads": 8,
+  "torch": "2.13.0+cpu",
+  "rmath": "?"
+ },
+ "ops": {
+  "matmul": {
+   "label": "matmul",
+   "category": "matrix"
+  },
+  "transpose": {
+   "label": "transpose",
+   "category": "shape"
+  },
+  "reshape": {
+   "label": "reshape",
+   "category": "shape"
+  },
+  "flatten": {
+   "label": "flatten",
+   "category": "shape"
+  },
+  "sin": {
+   "label": "sin()",
+   "category": "elementwise"
+  },
+  "cos": {
+   "label": "cos()",
+   "category": "elementwise"
+  },
+  "exp": {
+   "label": "exp()",
+   "category": "elementwise"
+  },
+  "log": {
+   "label": "log()",
+   "category": "elementwise"
+  },
+  "tanh": {
+   "label": "tanh()",
+   "category": "elementwise"
+  },
+  "sqrt": {
+   "label": "sqrt()",
+   "category": "elementwise"
+  },
+  "abs": {
+   "label": "abs()",
+   "category": "elementwise"
+  },
+  "add": {
+   "label": "add",
+   "category": "arithmetic"
+  },
+  "mul": {
+   "label": "mul",
+   "category": "arithmetic"
+  },
+  "sum": {
+   "label": "sum()",
+   "category": "reduction"
+  },
+  "mean": {
+   "label": "mean()",
+   "category": "reduction"
+  },
+  "max": {
+   "label": "max()",
+   "category": "reduction"
+  },
+  "min": {
+   "label": "min()",
+   "category": "reduction"
+  },
+  "std": {
+   "label": "std()",
+   "category": "reduction"
+  },
+  "var": {
+   "label": "var()",
+   "category": "reduction"
+  },
+  "sum_axis0": {
+   "label": "sum(axis=0)",
+   "category": "reduction_axis"
+  },
+  "sum_axis1": {
+   "label": "sum(axis=1)",
+   "category": "reduction_axis"
+  },
+  "sum_axis2": {
+   "label": "sum(axis=2)",
+   "category": "reduction_axis"
+  },
+  "mean_axis0": {
+   "label": "mean(axis=0)",
+   "category": "reduction_axis"
+  },
+  "mean_axis1": {
+   "label": "mean(axis=1)",
+   "category": "reduction_axis"
+  },
+  "mean_axis2": {
+   "label": "mean(axis=2)",
+   "category": "reduction_axis"
+  },
+  "max_axis0": {
+   "label": "max(axis=0)",
+   "category": "reduction_axis"
+  },
+  "max_axis1": {
+   "label": "max(axis=1)",
+   "category": "reduction_axis"
+  },
+  "max_axis2": {
+   "label": "max(axis=2)",
+   "category": "reduction_axis"
+  },
+  "min_axis0": {
+   "label": "min(axis=0)",
+   "category": "reduction_axis"
+  },
+  "min_axis1": {
+   "label": "min(axis=1)",
+   "category": "reduction_axis"
+  },
+  "min_axis2": {
+   "label": "min(axis=2)",
+   "category": "reduction_axis"
+  },
+  "argmax_axis0": {
+   "label": "argmax(axis=0)",
+   "category": "reduction_axis"
+  },
+  "argmax_axis1": {
+   "label": "argmax(axis=1)",
+   "category": "reduction_axis"
+  },
+  "argmax_axis2": {
+   "label": "argmax(axis=2)",
+   "category": "reduction_axis"
+  },
+  "argmin_axis0": {
+   "label": "argmin(axis=0)",
+   "category": "reduction_axis"
+  },
+  "argmin_axis1": {
+   "label": "argmin(axis=1)",
+   "category": "reduction_axis"
+  },
+  "argmin_axis2": {
+   "label": "argmin(axis=2)",
+   "category": "reduction_axis"
+  }
+ },
+ "times_s": {
+  "matmul": {
+   "8x100x100": {
+    "NumPy": 0.0007344000041484833,
+    "PyTorch": 0.00033209999673999846,
+    "rmath.Array": 0.00030109999352134764,
+    "rmath.Tensor": 0.00020450001466087997
+   },
+   "16x256x256": {
+    "NumPy": 0.012411800009431317,
+    "PyTorch": 0.006702499988023192,
+    "rmath.Array": 0.008902400004444644,
+    "rmath.Tensor": 0.00905839999904856
+   },
+   "32x512x512": {
+    "NumPy": 0.11437240001396276,
+    "PyTorch": 0.10560589999658987,
+    "rmath.Array": 0.13352949998807162,
+    "rmath.Tensor": 0.15154369999072514
+   },
+   "64x1024x1024": {
+    "NumPy": 1.8452516999968793,
+    "PyTorch": 2.854915500007337,
+    "rmath.Array": 2.6588620000111405,
+    "rmath.Tensor": 2.8350603000144474
+   }
+  },
+  "transpose": {
+   "8x100x100": {
+    "NumPy": 2.00001522898674e-06,
+    "PyTorch": 1.1000025551766157e-05,
+    "rmath.Array": 2.4999899324029684e-06,
+    "rmath.Tensor": 3.7999998312443495e-06
+   },
+   "16x256x256": {
+    "NumPy": 1.7999846022576094e-06,
+    "PyTorch": 5.999987479299307e-06,
+    "rmath.Array": 2.5999906938523054e-06,
+    "rmath.Tensor": 1.5999830793589354e-06
+   },
+   "32x512x512": {
+    "NumPy": 1.3999815564602613e-06,
+    "PyTorch": 4.4000043999403715e-06,
+    "rmath.Array": 1.100008375942707e-06,
+    "rmath.Tensor": 1.1999800335615873e-06
+   },
+   "64x1024x1024": {
+    "NumPy": 1.100008375942707e-06,
+    "PyTorch": 3.7999998312443495e-06,
+    "rmath.Array": 1.200009137392044e-06,
+    "rmath.Tensor": 1.6999838408082724e-06
+   }
+  },
+  "reshape": {
+   "8x100x100": {
+    "NumPy": 1.00000761449337e-06,
+    "PyTorch": 6.599992047995329e-06,
+    "rmath.Array": 3.0999945010989904e-06,
+    "rmath.Tensor": 3.7999998312443495e-06
+   },
+   "16x256x256": {
+    "NumPy": 9.00006853044033e-07,
+    "PyTorch": 6.799993570894003e-06,
+    "rmath.Array": 1.7999846022576094e-06,
+    "rmath.Tensor": 2.00001522898674e-06
+   },
+   "32x512x512": {
+    "NumPy": 8.00006091594696e-07,
+    "PyTorch": 4.999979864805937e-06,
+    "rmath.Array": 2.400018274784088e-06,
+    "rmath.Tensor": 1.800013706088066e-06
+   },
+   "64x1024x1024": {
+    "NumPy": 5.00003807246685e-07,
+    "PyTorch": 4.6000059228390455e-06,
+    "rmath.Array": 1.400010660290718e-06,
+    "rmath.Tensor": 2.0999868866056204e-06
+   }
+  },
+  "flatten": {
+   "8x100x100": {
+    "NumPy": 4.320000880397856e-05,
+    "PyTorch": 4.8999791033566e-06,
+    "rmath.Array": 1.600012183189392e-06,
+    "rmath.Tensor": 3.500026650726795e-06
+   },
+   "16x256x256": {
+    "NumPy": 0.0029344999929890037,
+    "PyTorch": 4.8000074457377195e-06,
+    "rmath.Array": 1.100008375942707e-06,
+    "rmath.Tensor": 1.9000144675374031e-06
+   },
+   "32x512x512": {
+    "NumPy": 0.018255600007250905,
+    "PyTorch": 3.5999983083456755e-06,
+    "rmath.Array": 2.3999891709536314e-06,
+    "rmath.Tensor": 1.5999830793589354e-06
+   },
+   "64x1024x1024": {
+    "NumPy": 0.13776129999314435,
+    "PyTorch": 3.3999967854470015e-06,
+    "rmath.Array": 1.00000761449337e-06,
+    "rmath.Tensor": 1.7999846022576094e-06
+   }
+  },
+  "sin": {
+   "8x100x100": {
+    "NumPy": 0.0012489999935496598,
+    "PyTorch": 0.00012519999290816486,
+    "rmath.Array": 0.00012790001346729696,
+    "rmath.Tensor": 0.0001804000057745725
+   },
+   "16x256x256": {
+    "NumPy": 0.017482299997936934,
+    "PyTorch": 0.00178390002110973,
+    "rmath.Array": 0.0023508000012952834,
+    "rmath.Tensor": 0.0024526000197511166
+   },
+   "32x512x512": {
+    "NumPy": 0.10360280002350919,
+    "PyTorch": 0.01191070000641048,
+    "rmath.Array": 0.014201799989677966,
+    "rmath.Tensor": 0.012931300007039681
+   },
+   "64x1024x1024": {
+    "NumPy": 0.8000992999877781,
+    "PyTorch": 0.1666548000066541,
+    "rmath.Array": 0.16543010002351366,
+    "rmath.Tensor": 0.1330459000018891
+   }
+  },
+  "cos": {
+   "8x100x100": {
+    "NumPy": 0.0016345000185538083,
+    "PyTorch": 0.00011519997497089207,
+    "rmath.Array": 0.00013050000416114926,
+    "rmath.Tensor": 0.00013879998004995286
+   },
+   "16x256x256": {
+    "NumPy": 0.021713399997679517,
+    "PyTorch": 0.001192099996842444,
+    "rmath.Array": 0.002607500005979091,
+    "rmath.Tensor": 0.0026159000117331743
+   },
+   "32x512x512": {
+    "NumPy": 0.12023450000560842,
+    "PyTorch": 0.012762899976223707,
+    "rmath.Array": 0.01625469999271445,
+    "rmath.Tensor": 0.016657000000122935
+   },
+   "64x1024x1024": {
+    "NumPy": 0.9151254000025801,
+    "PyTorch": 0.11796810000669211,
+    "rmath.Array": 0.13088020001305267,
+    "rmath.Tensor": 0.152128099987749
+   }
+  },
+  "exp": {
+   "8x100x100": {
+    "NumPy": 0.0008590999932494015,
+    "PyTorch": 8.329999400302768e-05,
+    "rmath.Array": 0.00014960000407882035,
+    "rmath.Tensor": 0.00015669999993406236
+   },
+   "16x256x256": {
+    "NumPy": 0.02583759999834001,
+    "PyTorch": 0.0011014000046998262,
+    "rmath.Array": 0.00318550001247786,
+    "rmath.Tensor": 0.003218500001821667
+   },
+   "32x512x512": {
+    "NumPy": 0.0790872999932617,
+    "PyTorch": 0.008765299979131669,
+    "rmath.Array": 0.018012499989708886,
+    "rmath.Tensor": 0.017518999986350536
+   },
+   "64x1024x1024": {
+    "NumPy": 0.5790878999978304,
+    "PyTorch": 0.07405320001998916,
+    "rmath.Array": 0.1315984999819193,
+    "rmath.Tensor": 0.14876059998641722
+   }
+  },
+  "log": {
+   "8x100x100": {
+    "NumPy": 0.0027091999945696443,
+    "PyTorch": 0.001201000006403774,
+    "rmath.Array": 0.0001708999916445464,
+    "rmath.Tensor": 0.00016220001270994544
+   },
+   "16x256x256": {
+    "NumPy": 0.033548600011272356,
+    "PyTorch": 0.012569700018502772,
+    "rmath.Array": 0.003171000018483028,
+    "rmath.Tensor": 0.0030559999868273735
+   },
+   "32x512x512": {
+    "NumPy": 0.22991260001435876,
+    "PyTorch": 0.11195819999556988,
+    "rmath.Array": 0.02289529997506179,
+    "rmath.Tensor": 0.02168179998989217
+   },
+   "64x1024x1024": {
+    "NumPy": 1.8480391000048257,
+    "PyTorch": 1.0897005000151694,
+    "rmath.Array": 0.19432290000258945,
+    "rmath.Tensor": 0.19904370000585914
+   }
+  },
+  "tanh": {
+   "8x100x100": {
+    "NumPy": 0.0018285000114701688,
+    "PyTorch": 0.0002182000025641173,
+    "rmath.Array": 0.00020249999943189323,
+    "rmath.Tensor": 0.00021349999587982893
+   },
+   "16x256x256": {
+    "NumPy": 0.024679800000740215,
+    "PyTorch": 0.002490699989721179,
+    "rmath.Array": 0.0035308000224176794,
+    "rmath.Tensor": 0.003667199984192848
+   },
+   "32x512x512": {
+    "NumPy": 0.15059350000228733,
+    "PyTorch": 0.014698600018164143,
+    "rmath.Array": 0.023580599983688444,
+    "rmath.Tensor": 0.022952600003918633
+   },
+   "64x1024x1024": {
+    "NumPy": 1.040807000012137,
+    "PyTorch": 0.23141099998611026,
+    "rmath.Array": 0.19006100000115111,
+    "rmath.Tensor": 0.18217710001044907
+   }
+  },
+  "sqrt": {
+   "8x100x100": {
+    "NumPy": 0.00014319998444989324,
+    "PyTorch": 0.0013928000116720796,
+    "rmath.Array": 0.0001281999866478145,
+    "rmath.Tensor": 0.00013810000382363796
+   },
+   "16x256x256": {
+    "NumPy": 0.0050617000088095665,
+    "PyTorch": 0.01747539997450076,
+    "rmath.Array": 0.0032866999972611666,
+    "rmath.Tensor": 0.00303140000323765
+   },
+   "32x512x512": {
+    "NumPy": 0.02986030001193285,
+    "PyTorch": 0.1281654000049457,
+    "rmath.Array": 0.01581750001059845,
+    "rmath.Tensor": 0.01444120000815019
+   },
+   "64x1024x1024": {
+    "NumPy": 0.19670050000422634,
+    "PyTorch": 0.8656844999932218,
+    "rmath.Array": 0.12213470001006499,
+    "rmath.Tensor": 0.09923439999693073
+   }
+  },
+  "abs": {
+   "8x100x100": {
+    "NumPy": 4.67000063508749e-05,
+    "PyTorch": 2.8300011763349175e-05,
+    "rmath.Array": 5.0700007705017924e-05,
+    "rmath.Tensor": 4.700000863522291e-05
+   },
+   "16x256x256": {
+    "NumPy": 0.0034927000233437866,
+    "PyTorch": 0.0007992000028025359,
+    "rmath.Array": 0.001836099982028827,
+    "rmath.Tensor": 0.002025499998126179
+   },
+   "32x512x512": {
+    "NumPy": 0.01981959998374805,
+    "PyTorch": 0.008126100001391023,
+    "rmath.Array": 0.013068400003248826,
+    "rmath.Tensor": 0.012875699991127476
+   },
+   "64x1024x1024": {
+    "NumPy": 0.1501455999969039,
+    "PyTorch": 0.07628320000367239,
+    "rmath.Array": 0.10155260001192801,
+    "rmath.Tensor": 0.1302140000043437
+   }
+  },
+  "add": {
+   "8x100x100": {
+    "NumPy": 6.78999931551516e-05,
+    "PyTorch": 4.120002267882228e-05,
+    "rmath.Array": 7.85999873187393e-05,
+    "rmath.Tensor": 6.560000474564731e-05
+   },
+   "16x256x256": {
+    "NumPy": 0.004729399981442839,
+    "PyTorch": 0.0012786999868694693,
+    "rmath.Array": 0.002436100010527298,
+    "rmath.Tensor": 0.0023145000159274787
+   },
+   "32x512x512": {
+    "NumPy": 0.023688699991907924,
+    "PyTorch": 0.012215299997478724,
+    "rmath.Array": 0.015966700011631474,
+    "rmath.Tensor": 0.016954399994574487
+   },
+   "64x1024x1024": {
+    "NumPy": 0.19210929999826476,
+    "PyTorch": 0.1026887999905739,
+    "rmath.Array": 0.1414791000133846,
+    "rmath.Tensor": 0.14938339998479933
+   }
+  },
+  "mul": {
+   "8x100x100": {
+    "NumPy": 0.0001084999821614474,
+    "PyTorch": 7.300000288523734e-05,
+    "rmath.Array": 0.00010959999053739011,
+    "rmath.Tensor": 0.00010069998097606003
+   },
+   "16x256x256": {
+    "NumPy": 0.004128400003537536,
+    "PyTorch": 0.0014525000005960464,
+    "rmath.Array": 0.002754200017079711,
+    "rmath.Tensor": 0.0024803999986033887
+   },
+   "32x512x512": {
+    "NumPy": 0.02433840002049692,
+    "PyTorch": 0.013780900015262887,
+    "rmath.Array": 0.016806600004201755,
+    "rmath.Tensor": 0.01820280001265928
+   },
+   "64x1024x1024": {
+    "NumPy": 0.19740239999373443,
+    "PyTorch": 0.09836550001637079,
+    "rmath.Array": 0.1316373999870848,
+    "rmath.Tensor": 0.13659770000958815
+   }
+  },
+  "sum": {
+   "8x100x100": {
+    "NumPy": 9.899999713525176e-05,
+    "PyTorch": 4.430001717992127e-05,
+    "rmath.Array": 3.130000550299883e-05,
+    "rmath.Tensor": 3.329999162815511e-05
+   },
+   "16x256x256": {
+    "NumPy": 0.0017228999931830913,
+    "PyTorch": 0.00041989999590441585,
+    "rmath.Array": 0.0003400999994482845,
+    "rmath.Tensor": 0.00033629999961704016
+   },
+   "32x512x512": {
+    "NumPy": 0.014410600007977337,
+    "PyTorch": 0.002868499985197559,
+    "rmath.Array": 0.002259999979287386,
+    "rmath.Tensor": 0.002262699999846518
+   },
+   "64x1024x1024": {
+    "NumPy": 0.11999439998180605,
+    "PyTorch": 0.023731499997666106,
+    "rmath.Array": 0.01999440000508912,
+    "rmath.Tensor": 0.0222831999999471
+   }
+  },
+  "mean": {
+   "8x100x100": {
+    "NumPy": 7.999999797903001e-05,
+    "PyTorch": 0.00010659999679774046,
+    "rmath.Array": 3.1100003980100155e-05,
+    "rmath.Tensor": 3.3400021493434906e-05
+   },
+   "16x256x256": {
+    "NumPy": 0.0016135000041685998,
+    "PyTorch": 0.0004155999922659248,
+    "rmath.Array": 0.00035960000241175294,
+    "rmath.Tensor": 0.0003654999891296029
+   },
+   "32x512x512": {
+    "NumPy": 0.014774000010220334,
+    "PyTorch": 0.0026834999735001475,
+    "rmath.Array": 0.002209400001447648,
+    "rmath.Tensor": 0.0022514000011142343
+   },
+   "64x1024x1024": {
+    "NumPy": 0.1193710999796167,
+    "PyTorch": 0.02126090001547709,
+    "rmath.Array": 0.022054600005503744,
+    "rmath.Tensor": 0.0208936000126414
+   }
+  },
+  "max": {
+   "8x100x100": {
+    "NumPy": 3.780002589337528e-05,
+    "PyTorch": 3.480000304989517e-05,
+    "rmath.Array": 8.860000525601208e-05,
+    "rmath.Tensor": 9.169999975711107e-05
+   },
+   "16x256x256": {
+    "NumPy": 0.0008039000094868243,
+    "PyTorch": 0.0003100000030826777,
+    "rmath.Array": 0.0002762000076472759,
+    "rmath.Tensor": 0.0002849999873433262
+   },
+   "32x512x512": {
+    "NumPy": 0.004835499974433333,
+    "PyTorch": 0.002559200016548857,
+    "rmath.Array": 0.002525399992009625,
+    "rmath.Tensor": 0.003237999975681305
+   },
+   "64x1024x1024": {
+    "NumPy": 0.03239089998533018,
+    "PyTorch": 0.021541800000704825,
+    "rmath.Array": 0.02487329998984933,
+    "rmath.Tensor": 0.02407459999085404
+   }
+  },
+  "min": {
+   "8x100x100": {
+    "NumPy": 3.519997699186206e-05,
+    "PyTorch": 3.440000000409782e-05,
+    "rmath.Array": 5.3099996875971556e-05,
+    "rmath.Tensor": 5.77000027988106e-05
+   },
+   "16x256x256": {
+    "NumPy": 0.0006322999834083021,
+    "PyTorch": 0.0003547999949660152,
+    "rmath.Array": 0.00045579997822642326,
+    "rmath.Tensor": 0.0005059000104665756
+   },
+   "32x512x512": {
+    "NumPy": 0.0048356000042986125,
+    "PyTorch": 0.002685799991013482,
+    "rmath.Array": 0.0024449999909847975,
+    "rmath.Tensor": 0.002573300007497892
+   },
+   "64x1024x1024": {
+    "NumPy": 0.033333799976389855,
+    "PyTorch": 0.023910899995826185,
+    "rmath.Array": 0.021521399990888312,
+    "rmath.Tensor": 0.028810300020268187
+   }
+  },
+  "std": {
+   "8x100x100": {
+    "NumPy": 0.0002826999989338219,
+    "PyTorch": 0.0001674999948590994,
+    "rmath.Array": 0.0001294999965466559,
+    "rmath.Tensor": 8.699999307282269e-05
+   },
+   "16x256x256": {
+    "NumPy": 0.009634499991079792,
+    "PyTorch": 0.0009472999954596162,
+    "rmath.Array": 0.0005233999982010573,
+    "rmath.Tensor": 0.0005115999956615269
+   },
+   "32x512x512": {
+    "NumPy": 0.055694100010441616,
+    "PyTorch": 0.006764399993699044,
+    "rmath.Array": 0.004903499997453764,
+    "rmath.Tensor": 0.004814300016732886
+   },
+   "64x1024x1024": {
+    "NumPy": 0.4242679000017233,
+    "PyTorch": 0.061081199994077906,
+    "rmath.Array": 0.04359009998734109,
+    "rmath.Tensor": 0.05199730000458658
+   }
+  },
+  "var": {
+   "8x100x100": {
+    "NumPy": 0.0002747999969869852,
+    "PyTorch": 0.0001880000054370612,
+    "rmath.Array": 0.00012179999612271786,
+    "rmath.Tensor": 8.789999992586672e-05
+   },
+   "16x256x256": {
+    "NumPy": 0.009128999983659014,
+    "PyTorch": 0.0010206000006292015,
+    "rmath.Array": 0.00046999999904073775,
+    "rmath.Tensor": 0.00047420000191777945
+   },
+   "32x512x512": {
+    "NumPy": 0.05910389998462051,
+    "PyTorch": 0.006601399974897504,
+    "rmath.Array": 0.005646900011925027,
+    "rmath.Tensor": 0.004814500018255785
+   },
+   "64x1024x1024": {
+    "NumPy": 0.4339730000065174,
+    "PyTorch": 0.05747619998874143,
+    "rmath.Array": 0.04335950000677258,
+    "rmath.Tensor": 0.050378199986880645
+   }
+  },
+  "sum_axis0": {
+   "8x100x100": {
+    "NumPy": 5.339999916031957e-05,
+    "PyTorch": 5.260002217255533e-05,
+    "rmath.Array": 8.490000618621707e-05,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0011540999985300004,
+    "PyTorch": 0.0005390000005718321,
+    "rmath.Array": 0.00036020000698044896,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.00775620000786148,
+    "PyTorch": 0.007616400020197034,
+    "rmath.Array": 0.003520900005241856,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.06207580000045709,
+    "PyTorch": 0.081156700005522,
+    "rmath.Array": 0.022203999978955835,
+    "rmath.Tensor": null
+   }
+  },
+  "sum_axis1": {
+   "8x100x100": {
+    "NumPy": 4.910002462565899e-05,
+    "PyTorch": 3.199998172931373e-05,
+    "rmath.Array": 5.729999975301325e-05,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.000658600009046495,
+    "PyTorch": 0.0005517000099644065,
+    "rmath.Array": 0.0003479000006336719,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.0056721000000834465,
+    "PyTorch": 0.004334099998231977,
+    "rmath.Array": 0.0023425999970640987,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.03621290001319721,
+    "PyTorch": 0.04489299998385832,
+    "rmath.Array": 0.02132349999737926,
+    "rmath.Tensor": null
+   }
+  },
+  "sum_axis2": {
+   "8x100x100": {
+    "NumPy": 4.25000034738332e-05,
+    "PyTorch": 3.890000516548753e-05,
+    "rmath.Array": 4.9299997044727206e-05,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0008066000009421259,
+    "PyTorch": 0.0003198999911546707,
+    "rmath.Array": 0.0003271999885328114,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.007258899975568056,
+    "PyTorch": 0.0028643000114243478,
+    "rmath.Array": 0.0024815000069793314,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.09705559999565594,
+    "PyTorch": 0.022005200007697567,
+    "rmath.Array": 0.019479300011880696,
+    "rmath.Tensor": null
+   }
+  },
+  "mean_axis0": {
+   "8x100x100": {
+    "NumPy": 5.870001041330397e-05,
+    "PyTorch": 7.120001828297973e-05,
+    "rmath.Array": 5.069997860118747e-05,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0008534000080544502,
+    "PyTorch": 0.0006105999927967787,
+    "rmath.Array": 0.00029739999445155263,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.007422700000461191,
+    "PyTorch": 0.007306699990294874,
+    "rmath.Array": 0.0032993000058922917,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.06513660002383403,
+    "PyTorch": 0.08311439998215064,
+    "rmath.Array": 0.022203700005775318,
+    "rmath.Tensor": null
+   }
+  },
+  "mean_axis1": {
+   "8x100x100": {
+    "NumPy": 9.919999865815043e-05,
+    "PyTorch": 4.6900007873773575e-05,
+    "rmath.Array": 5.780000356025994e-05,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0007325999904423952,
+    "PyTorch": 0.0004589000018313527,
+    "rmath.Array": 0.0003454000107012689,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.006214100023498759,
+    "PyTorch": 0.004258799977833405,
+    "rmath.Array": 0.002552199992351234,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.03706199998850934,
+    "PyTorch": 0.04774889998952858,
+    "rmath.Array": 0.021293700003298,
+    "rmath.Tensor": null
+   }
+  },
+  "mean_axis2": {
+   "8x100x100": {
+    "NumPy": 4.470002022571862e-05,
+    "PyTorch": 3.029999788850546e-05,
+    "rmath.Array": 4.409998655319214e-05,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.001038299989886582,
+    "PyTorch": 0.0003630999999586493,
+    "rmath.Array": 0.000463999982457608,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.007434500003000721,
+    "PyTorch": 0.0026849000132642686,
+    "rmath.Array": 0.0025627999857533723,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.09889429999748245,
+    "PyTorch": 0.021386599983088672,
+    "rmath.Array": 0.03648409998277202,
+    "rmath.Tensor": null
+   }
+  },
+  "max_axis0": {
+   "8x100x100": {
+    "NumPy": 7.089998689480126e-05,
+    "PyTorch": 0.00017790001584216952,
+    "rmath.Array": 0.0001260999997612089,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0010347000206820667,
+    "PyTorch": 0.0022489000111818314,
+    "rmath.Array": 0.0007113000028766692,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.00763470001402311,
+    "PyTorch": 0.02234869997482747,
+    "rmath.Array": 0.004774000000907108,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.06034920000820421,
+    "PyTorch": 0.23901669998303987,
+    "rmath.Array": 0.03429739997955039,
+    "rmath.Tensor": null
+   }
+  },
+  "max_axis1": {
+   "8x100x100": {
+    "NumPy": 8.930001058615744e-05,
+    "PyTorch": 0.00012320000678300858,
+    "rmath.Array": 9.00000159163028e-05,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0013744999887421727,
+    "PyTorch": 0.0021600000036414713,
+    "rmath.Array": 0.0005296999879647046,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.006779399991501123,
+    "PyTorch": 0.009377699985634536,
+    "rmath.Array": 0.0030119000002741814,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.040641300001880154,
+    "PyTorch": 0.24854950001463294,
+    "rmath.Array": 0.02126979999593459,
+    "rmath.Tensor": null
+   }
+  },
+  "max_axis2": {
+   "8x100x100": {
+    "NumPy": 7.760000880807638e-05,
+    "PyTorch": 7.300000288523734e-05,
+    "rmath.Array": 0.00012670000432990491,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0009796000085771084,
+    "PyTorch": 0.0006876999977976084,
+    "rmath.Array": 0.001109300006646663,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.0053174999775364995,
+    "PyTorch": 0.0054521999845746905,
+    "rmath.Array": 0.0070260000065900385,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.04052139999112114,
+    "PyTorch": 0.031378100014990196,
+    "rmath.Array": 0.049333700007991865,
+    "rmath.Tensor": null
+   }
+  },
+  "min_axis0": {
+   "8x100x100": {
+    "NumPy": 6.359998951666057e-05,
+    "PyTorch": 0.00018879998242482543,
+    "rmath.Array": 0.00012079998850822449,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0007751999946776778,
+    "PyTorch": 0.002745600009802729,
+    "rmath.Array": 0.000666300009470433,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.007316799979889765,
+    "PyTorch": 0.01793060000636615,
+    "rmath.Array": 0.0050477999902796,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.0603564000048209,
+    "PyTorch": 0.24626210000133142,
+    "rmath.Array": 0.03248380002332851,
+    "rmath.Tensor": null
+   }
+  },
+  "min_axis1": {
+   "8x100x100": {
+    "NumPy": 9.359998512081802e-05,
+    "PyTorch": 0.00012329997844062746,
+    "rmath.Array": 0.00010870001278817654,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0009467000199947506,
+    "PyTorch": 0.0020133999933023006,
+    "rmath.Array": 0.0004273999948054552,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.00650720001431182,
+    "PyTorch": 0.011234399979002774,
+    "rmath.Array": 0.003153600002406165,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.03911250000237487,
+    "PyTorch": 0.2635952999989968,
+    "rmath.Array": 0.021081099985167384,
+    "rmath.Tensor": null
+   }
+  },
+  "min_axis2": {
+   "8x100x100": {
+    "NumPy": 8.859997615218163e-05,
+    "PyTorch": 5.01000031363219e-05,
+    "rmath.Array": 0.00010129998554475605,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0010953999881166965,
+    "PyTorch": 0.0008267000084742904,
+    "rmath.Array": 0.0009897000272758305,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.005608400009805337,
+    "PyTorch": 0.005417100008344278,
+    "rmath.Array": 0.007151400001021102,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.04002210000180639,
+    "PyTorch": 0.038257300009718165,
+    "rmath.Array": 0.04919489999883808,
+    "rmath.Tensor": null
+   }
+  },
+  "argmax_axis0": {
+   "8x100x100": {
+    "NumPy": 0.0006207000114955008,
+    "PyTorch": 0.0022533999872393906,
+    "rmath.Array": 0.00020849998691119254,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.009419000009074807,
+    "PyTorch": 0.017033199983416125,
+    "rmath.Array": 0.001326500001596287,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.05997400000342168,
+    "PyTorch": 0.0822856999875512,
+    "rmath.Array": 0.012335100007476285,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.8604012999858242,
+    "PyTorch": 0.640102500008652,
+    "rmath.Array": 0.0683398999972269,
+    "rmath.Tensor": null
+   }
+  },
+  "argmax_axis1": {
+   "8x100x100": {
+    "NumPy": 0.00014670001110062003,
+    "PyTorch": 0.00035999997635371983,
+    "rmath.Array": 9.740001405589283e-05,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.007295599993085489,
+    "PyTorch": 0.0041529000154696405,
+    "rmath.Array": 0.001308799983235076,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.058310699998401105,
+    "PyTorch": 0.03852150001330301,
+    "rmath.Array": 0.007521100022131577,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.8888181000074837,
+    "PyTorch": 0.6490662999858614,
+    "rmath.Array": 0.058555399999022484,
+    "rmath.Tensor": null
+   }
+  },
+  "argmax_axis2": {
+   "8x100x100": {
+    "NumPy": 6.529997335746884e-05,
+    "PyTorch": 0.00012360000982880592,
+    "rmath.Array": 0.0001120000088121742,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0008910000033210963,
+    "PyTorch": 0.002274700003908947,
+    "rmath.Array": 0.0010694000229705125,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.0055275000049732625,
+    "PyTorch": 0.015011000010417774,
+    "rmath.Array": 0.0067149000242352486,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.042331499978899956,
+    "PyTorch": 0.10338469999260269,
+    "rmath.Array": 0.05246690000058152,
+    "rmath.Tensor": null
+   }
+  },
+  "argmin_axis0": {
+   "8x100x100": {
+    "NumPy": 0.0007204999856185168,
+    "PyTorch": 0.0020564000005833805,
+    "rmath.Array": 0.00019519997294992208,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0109402000089176,
+    "PyTorch": 0.01424270001007244,
+    "rmath.Array": 0.001213300012750551,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.06317609999678098,
+    "PyTorch": 0.07760270001017489,
+    "rmath.Array": 0.011700500006554648,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.9977953999768943,
+    "PyTorch": 0.46953750000102445,
+    "rmath.Array": 0.09485669998684898,
+    "rmath.Tensor": null
+   }
+  },
+  "argmin_axis1": {
+   "8x100x100": {
+    "NumPy": 0.0002601000014692545,
+    "PyTorch": 0.0005878999945707619,
+    "rmath.Array": 0.00015740000526420772,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.010066899994853884,
+    "PyTorch": 0.006053200020687655,
+    "rmath.Array": 0.0016255999798886478,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.05125739998766221,
+    "PyTorch": 0.03591810000943951,
+    "rmath.Array": 0.009063600009540096,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.7896436000009999,
+    "PyTorch": 0.42307289998279884,
+    "rmath.Array": 0.08124359999783337,
+    "rmath.Tensor": null
+   }
+  },
+  "argmin_axis2": {
+   "8x100x100": {
+    "NumPy": 7.020001066848636e-05,
+    "PyTorch": 0.00013180001405999064,
+    "rmath.Array": 0.00016739999409765005,
+    "rmath.Tensor": null
+   },
+   "16x256x256": {
+    "NumPy": 0.0011546000023372471,
+    "PyTorch": 0.0015329000016208738,
+    "rmath.Array": 0.0010448000102769583,
+    "rmath.Tensor": null
+   },
+   "32x512x512": {
+    "NumPy": 0.005220899998676032,
+    "PyTorch": 0.015390100015792996,
+    "rmath.Array": 0.007882900012191385,
+    "rmath.Tensor": null
+   },
+   "64x1024x1024": {
+    "NumPy": 0.06494040001416579,
+    "PyTorch": 0.12241370000992902,
+    "rmath.Array": 0.06093199999304488,
+    "rmath.Tensor": null
+   }
+  }
+ },
+ "correctness": {
+  "matmul": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "transpose": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "reshape": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "flatten": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "sin": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "cos": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "exp": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "log": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "tanh": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "sqrt": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "abs": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "add": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "mul": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "sum": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "mean": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "max": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "min": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "std": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "var": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "PASS"
+  },
+  "sum_axis0": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "sum_axis1": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "sum_axis2": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "mean_axis0": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "mean_axis1": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "mean_axis2": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "max_axis0": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "max_axis1": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "max_axis2": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "min_axis0": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "min_axis1": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "min_axis2": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "argmax_axis0": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "argmax_axis1": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "argmax_axis2": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "argmin_axis0": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "argmin_axis1": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  },
+  "argmin_axis2": {
+   "NumPy": "PASS",
+   "PyTorch": "PASS",
+   "rmath.Array": "PASS",
+   "rmath.Tensor": "SKIP"
+  }
+ }
+}
