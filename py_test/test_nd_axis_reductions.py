@@ -140,3 +140,50 @@ def test_zero_sized_output_from_nonempty_reduction_axis():
         expected = getattr(np, name)(source, axis=1, ddof=1) if name in ("std", "var") else getattr(np, name)(source, axis=1)
         assert actual.shape == expected.shape == (0, 4)
         np.testing.assert_array_equal(actual, expected)
+
+
+# --- streaming implementation: chunk boundaries, wide rows, NaN statistics -----------------
+
+_REDUCERS = {
+    "sum": lambda x, a: np.sum(x, axis=a),
+    "mean": lambda x, a: np.mean(x, axis=a),
+    "std": lambda x, a: np.std(x, axis=a, ddof=1),
+    "var": lambda x, a: np.var(x, axis=a, ddof=1),
+    "max": lambda x, a: np.max(x, axis=a),
+    "min": lambda x, a: np.min(x, axis=a),
+    "argmax": lambda x, a: np.argmax(x, axis=a),
+    "argmin": lambda x, a: np.argmin(x, axis=a),
+}
+
+
+@pytest.mark.parametrize("shape", [(1, 40000, 3), (3, 5000, 7), (4097, 5, 3), (5, 3, 4097), (2, 4, 2049), (2, 4, 2048)])
+@pytest.mark.parametrize("dtype", [np.float64, np.float32])
+def test_streaming_reductions_at_chunk_boundaries(shape, dtype):
+    rng = np.random.default_rng(sum(shape))
+    source = rng.normal(size=shape).astype(dtype)
+    array = Array(source)
+    for axis in range(3):
+        for name, ref in _REDUCERS.items():
+            if name in ("std", "var") and shape[axis] < 2:
+                continue  # sample statistics need at least 2 elements (raises, as in 2-D)
+            actual = np.asarray(_array_result(getattr(array, name)(axis=axis)))
+            expected = ref(source.astype(np.float64), axis)
+            if name in ("argmax", "argmin"):
+                np.testing.assert_array_equal(actual, expected)
+            else:
+                scale = max(1.0, float(np.max(np.abs(expected))))
+                rtol = 1e-4 if dtype is np.float32 else 1e-9
+                np.testing.assert_allclose(actual, expected, rtol=rtol, atol=rtol * scale)
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_nd_std_var_propagate_nan(axis):
+    source = np.random.default_rng(3).normal(size=(4, 5, 6))
+    source[1, 2, 3] = np.nan
+    array = Array(source)
+    for name in ("std", "var"):
+        actual = np.asarray(_array_result(getattr(array, name)(axis=axis)))
+        expected = _REDUCERS[name](source, axis)
+        np.testing.assert_array_equal(np.isnan(actual), np.isnan(expected))
+        finite = ~np.isnan(expected)
+        np.testing.assert_allclose(actual[finite], expected[finite], rtol=1e-9)
