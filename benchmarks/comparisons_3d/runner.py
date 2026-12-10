@@ -117,10 +117,11 @@ def _to_backend(b, x):
 
 
 def _to_numpy(v):
-    if hasattr(v, "detach"):
-        return v.detach().cpu().numpy()
+    # rmath Array and Tensor both have to_numpy(); Tensor also has detach(), so test for it first.
     if hasattr(v, "to_numpy"):
         return np.asarray(v.to_numpy())
+    if hasattr(v, "detach") and hasattr(v, "cpu"):   # torch.Tensor
+        return v.detach().cpu().numpy()
     return np.asarray(v)
 
 
