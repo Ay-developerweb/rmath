@@ -494,7 +494,7 @@ fn nd_reduce_values<T: Copy + Send + Sync + Into<f64>>(
 
 /// Generic reduction for non-2-D arrays. Data is materialized only when the
 /// input view is non-contiguous; each output element scans its axis stride.
-fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyResult<Array> {
+pub(crate) fn reduce_nd_axis(array: &Array, axis: usize, keepdims: bool, kind: u8) -> PyResult<Array> {
     let axis_len = array.shape[axis];
     if matches!(kind, 2 | 3) && axis_len < 2 {
         return Err(pyo3::exceptions::PyValueError::new_err(
