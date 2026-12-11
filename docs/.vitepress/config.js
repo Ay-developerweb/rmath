@@ -22,6 +22,7 @@ export default defineConfig({
       { text: 'Home', link: '/' },
       { text: 'Install', link: '/install' },
       { text: 'Quickstart', link: '/quickstart' },
+      { text: 'Training examples', link: '/examples' },
       {
         text: 'Benchmarks',
         items: [
@@ -75,6 +76,7 @@ export default defineConfig({
         items: [
           { text: 'Install', link: '/install' },
           { text: 'Quickstart', link: '/quickstart' },
+          { text: 'Training examples', link: '/examples' },
         ],
       },
       {
