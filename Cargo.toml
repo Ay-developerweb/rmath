@@ -28,14 +28,12 @@ faer = { version = "0.21", features = ["rayon"] }
 num-complex = "0.4"
 rand = "0.8"
 rand_distr = "0.4"
-multiversion = "0.7"
 anyhow = "1.0"
 memmap2 = "0.9"
 safetensors = "0.4"
 rustfft = "6.1"
 realfft = "3.5.0"
 once_cell = "1.18"
-sys-info = "0.9"
 
 [profile.release]
 opt-level = 3          # Maximum speed
