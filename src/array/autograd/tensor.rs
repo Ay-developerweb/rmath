@@ -1,6 +1,6 @@
 use pyo3::prelude::*;
 use crate::array::core::Array;
-use crate::array::numeric::ops::resolve_axis;
+use crate::array::numeric::ops::{reduce_nd_axis, resolve_axis};
 use crate::vector::Vector;
 use crate::vector::core::bool_vector::Cmp;
 use rayon::prelude::*;
@@ -77,6 +77,9 @@ pub enum OpType {
     KlDivLoss(f64),
     Transpose,
     Reshape,
+    /// Reduction over one axis (or over everything when `axis` is None).
+    /// kind: 0 sum, 1 mean, 2 std, 3 var, 4 max, 5 min (sample statistics, ddof = 1).
+    Reduce { kind: u8, axis: Option<usize>, keepdims: bool },
     None, // For leaf nodes
 }
 
@@ -310,7 +313,12 @@ impl Tensor {
     ///     >>> loss = (model(x) - y).pow(2).mean()
     ///     >>> loss.backward()
     pub fn backward(&self) -> PyResult<()> {
-        if !self.requires_grad { return Ok(()); }
+        if !self.requires_grad {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                "backward() called on a Tensor that does not require grad; build it from a Tensor created \
+                 with requires_grad=True (results of argmax/argmin and of operations run under \
+                 set_grad_enabled(False) are not differentiable)"));
+        }
         // Torch rule: an implicit root gradient (ones) exists only for
         // scalar outputs. Silently backpropagating ones through a
         // non-scalar result produces wrong gradients.
@@ -762,7 +770,7 @@ impl Tensor {
         let out = if red.is_none() {
             sq
         } else {
-            Array::from_flat(vec![total * red.scale(n)], vec![1])
+            scalar_out(total * red.scale(n), self.is_f32_data())
         };
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
@@ -787,7 +795,7 @@ impl Tensor {
         let out = if red.is_none() {
             abs_diff
         } else {
-            Array::from_flat(vec![total * red.scale(n)], vec![1])
+            scalar_out(total * red.scale(n), self.is_f32_data())
         };
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
@@ -823,7 +831,7 @@ impl Tensor {
         let out = if red.is_none() {
             loss_data
         } else {
-            Array::from_flat(vec![loss_total * red.scale(n)], vec![1])
+            scalar_out(loss_total * red.scale(n), self.is_f32_data())
         };
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
@@ -868,7 +876,7 @@ impl Tensor {
                     }).sum::<f64>()
                 })
             });
-            Array::from_flat(vec![total * red.scale(n)], vec![1])
+            scalar_out(total * red.scale(n), self.is_f32_data())
         };
         drop(p); drop(t);
         let requires_grad = self.requires_grad || target_t.requires_grad;
@@ -907,7 +915,7 @@ impl Tensor {
                     }).sum::<f64>()
                 })
             });
-            Array::from_flat(vec![total * red.scale(n)], vec![1])
+            scalar_out(total * red.scale(n), self.is_f32_data())
         };
         drop(p); drop(t);
         let requires_grad = self.requires_grad || target_t.requires_grad;
@@ -1008,7 +1016,7 @@ impl Tensor {
         let out = if red.is_none() {
             Array::from_flat(row_losses, vec![rows])
         } else {
-            Array::from_flat(vec![total / divisor.max(1e-300)], vec![1])
+            scalar_out(total / divisor.max(1e-300), self.is_f32_data())
         };
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
@@ -1121,7 +1129,7 @@ impl Tensor {
         let out = if red.is_none() {
             Array::from_flat(row_losses, vec![rows])
         } else {
-            Array::from_flat(vec![total / divisor], vec![1])
+            scalar_out(total / divisor, self.is_f32_data())
         };
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
@@ -1177,7 +1185,7 @@ impl Tensor {
                     }).sum::<f64>()
                 })
             });
-            Array::from_flat(vec![total / divisor], vec![1])
+            scalar_out(total / divisor, self.is_f32_data())
         };
         drop(p); drop(t);
         let requires_grad = self.requires_grad;
@@ -1219,23 +1227,12 @@ impl Tensor {
     pub fn sum(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
         let dim = merge_axis_dim(axis, dim)?;
         match dim {
-            Some(axis) => {
-                let d = self.data_ptr.read().unwrap();
-                let resolved = resolve_axis(Some(axis), d.ndim())?;
-                let mut vec_result = match resolved {
-                    Some(0) => d.sum_axis0()?,
-                    Some(1) => d.sum_axis1()?,
-                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
-                };
-                drop(d);
-                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
-                Ok(Tensor::from_array(arr, false))
-            }
+            Some(axis) => self.reduce_axis(axis, keepdims, 0),
             None => {
                 let d = self.data_ptr.read().unwrap();
                 let total: f64 = d.sum_all();
                 drop(d);
-                let res_data = Array::from_flat(vec![total], vec![1]);
+                let res_data = scalar_out(total, self.is_f32_data());
                 let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 let requires_grad = self.requires_grad;
                 let mut res = Tensor::from_array(res_data, requires_grad);
@@ -1253,24 +1250,13 @@ impl Tensor {
     pub fn mean(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
         let dim = merge_axis_dim(axis, dim)?;
         match dim {
-            Some(axis) => {
-                let d = self.data_ptr.read().unwrap();
-                let resolved = resolve_axis(Some(axis), d.ndim())?;
-                let mut vec_result = match resolved {
-                    Some(0) => d.mean_axis0()?,
-                    Some(1) => d.mean_axis1()?,
-                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
-                };
-                drop(d);
-                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
-                Ok(Tensor::from_array(arr, false))
-            }
+            Some(axis) => self.reduce_axis(axis, keepdims, 1),
             None => {
                 let d = self.data_ptr.read().unwrap();
                 let n = d.len() as f64;
                 let total: f64 = d.sum_all();
                 drop(d);
-                let res_data = Array::from_flat(vec![total / n], vec![1]);
+                let res_data = scalar_out(total / n, self.is_f32_data());
                 let res_data = self.apply_keepdims(res_data, None, keepdims)?;
                 let requires_grad = self.requires_grad;
                 let mut res = Tensor::from_array(res_data, requires_grad);
@@ -1288,25 +1274,14 @@ impl Tensor {
     pub fn min(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
         let dim = merge_axis_dim(axis, dim)?;
         match dim {
-            Some(axis) => {
-                let d = self.data_ptr.read().unwrap();
-                let resolved = resolve_axis(Some(axis), d.ndim())?;
-                let mut vec_result = match resolved {
-                    Some(0) => d.min_axis0()?,
-                    Some(1) => d.min_axis1()?,
-                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
-                };
-                drop(d);
-                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
-                Ok(Tensor::from_array(arr, false))
-            }
+            Some(axis) => self.reduce_axis(axis, keepdims, 5),
             None => {
                 let d = self.data_ptr.read().unwrap();
                 let val = d.min_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
                 let res_data = self.apply_keepdims(res_data, None, keepdims)?;
-                Ok(Tensor::from_array(res_data, false))
+                self.finish_reduction(res_data, 5, None, keepdims)
             }
         }
     }
@@ -1317,25 +1292,14 @@ impl Tensor {
     pub fn max(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
         let dim = merge_axis_dim(axis, dim)?;
         match dim {
-            Some(axis) => {
-                let d = self.data_ptr.read().unwrap();
-                let resolved = resolve_axis(Some(axis), d.ndim())?;
-                let mut vec_result = match resolved {
-                    Some(0) => d.max_axis0()?,
-                    Some(1) => d.max_axis1()?,
-                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
-                };
-                drop(d);
-                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
-                Ok(Tensor::from_array(arr, false))
-            }
+            Some(axis) => self.reduce_axis(axis, keepdims, 4),
             None => {
                 let d = self.data_ptr.read().unwrap();
                 let val = d.max_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
                 let res_data = self.apply_keepdims(res_data, None, keepdims)?;
-                Ok(Tensor::from_array(res_data, false))
+                self.finish_reduction(res_data, 4, None, keepdims)
             }
         }
     }
@@ -1347,25 +1311,14 @@ impl Tensor {
     pub fn std_dev(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
         let dim = merge_axis_dim(axis, dim)?;
         match dim {
-            Some(axis) => {
-                let d = self.data_ptr.read().unwrap();
-                let resolved = resolve_axis(Some(axis), d.ndim())?;
-                let mut vec_result = match resolved {
-                    Some(0) => d.std_axis0()?,
-                    Some(1) => d.std_axis1()?,
-                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
-                };
-                drop(d);
-                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
-                Ok(Tensor::from_array(arr, false))
-            }
+            Some(axis) => self.reduce_axis(axis, keepdims, 2),
             None => {
                 let d = self.data_ptr.read().unwrap();
                 let val = d.std_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
                 let res_data = self.apply_keepdims(res_data, None, keepdims)?;
-                Ok(Tensor::from_array(res_data, false))
+                self.finish_reduction(res_data, 2, None, keepdims)
             }
         }
     }
@@ -1376,25 +1329,14 @@ impl Tensor {
     pub fn variance(&self, _py: Python<'_>, axis: Option<isize>, dim: Option<isize>, keepdims: bool) -> PyResult<Self> {
         let dim = merge_axis_dim(axis, dim)?;
         match dim {
-            Some(axis) => {
-                let d = self.data_ptr.read().unwrap();
-                let resolved = resolve_axis(Some(axis), d.ndim())?;
-                let mut vec_result = match resolved {
-                    Some(0) => d.var_axis0()?,
-                    Some(1) => d.var_axis1()?,
-                    _ => return Err(pyo3::exceptions::PyValueError::new_err("axis must be 0 or 1")),
-                };
-                drop(d);
-                let arr = self.apply_keepdims(vec_result.into_array(), resolved, keepdims)?;
-                Ok(Tensor::from_array(arr, false))
-            }
+            Some(axis) => self.reduce_axis(axis, keepdims, 3),
             None => {
                 let d = self.data_ptr.read().unwrap();
                 let val = d.var_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
                 let res_data = self.apply_keepdims(res_data, None, keepdims)?;
-                Ok(Tensor::from_array(res_data, false))
+                self.finish_reduction(res_data, 3, None, keepdims)
             }
         }
     }
@@ -2405,6 +2347,12 @@ impl Tensor {
                     input.accumulate_grad(&ig);
                 }
             }
+            OpType::Reduce { kind, axis, .. } => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let _ = input.reduce_backward(&grad, kind, axis);
+                }
+            }
             OpType::Reshape => {
                 // Shape-only backward: grad reshaped back to input shape.
                 let input = &node.inputs[0];
@@ -2437,6 +2385,19 @@ impl Tensor {
 
 // ── API aliases & quality-of-life helpers ──────────────────────────────
 
+/// A one-element result array in the requested dtype.
+fn scalar_out(v: f64, f32: bool) -> Array {
+    let a = Array::from_flat(vec![v], vec![1]);
+    if f32 {
+        match a.to_f32() {
+            Ok(x) => x,
+            Err(_) => a,
+        }
+    } else {
+        a
+    }
+}
+
 /// Accept both numpy-style `axis=` and torch-style `dim=` for reductions.
 fn merge_axis_dim(axis: Option<isize>, dim: Option<isize>) -> PyResult<Option<isize>> {
     match (axis, dim) {
@@ -2448,6 +2409,95 @@ fn merge_axis_dim(axis: Option<isize>, dim: Option<isize>) -> PyResult<Option<is
 }
 
 impl Tensor {
+    fn is_f32_data(&self) -> bool {
+        self.data_ptr.read().unwrap().is_f32()
+    }
+
+    /// Wrap a reduction result: keep the input dtype and record the operation so that
+    /// `backward()` flows through it. kind: 0 sum, 1 mean, 2 std, 3 var, 4 max, 5 min.
+    fn finish_reduction(&self, res_data: Array, kind: u8, axis: Option<usize>, keepdims: bool) -> PyResult<Self> {
+        let res_data = if self.is_f32_data() && !res_data.is_f32() { res_data.to_f32()? } else { res_data };
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_array(res_data, requires_grad);
+        if is_grad_enabled_internal() && requires_grad {
+            res.node = Some(Arc::new(GraphNode {
+                op: OpType::Reduce { kind, axis, keepdims },
+                inputs: vec![self.clone()],
+            }));
+        }
+        Ok(res)
+    }
+
+    /// Reduction over one axis of an array with any number of dimensions.
+    fn reduce_axis(&self, axis: isize, keepdims: bool, kind: u8) -> PyResult<Self> {
+        let d = self.data_ptr.read().unwrap().clone();
+        let ax = match resolve_axis(Some(axis), d.ndim())? {
+            Some(a) => a,
+            None => return Err(pyo3::exceptions::PyValueError::new_err("axis out of range")),
+        };
+        let out = reduce_nd_axis(&d, ax, keepdims, kind)?;
+        // A 1-D input reduced over its only axis is a one-element Tensor, like the whole-array reductions.
+        let out = if out.shape.is_empty() { out.reshape(vec![1])? } else { out };
+        self.finish_reduction(out, kind, Some(ax), keepdims)
+    }
+
+    /// Backward of `Reduce`: the gradient of the reduced values, spread back over the input.
+    fn reduce_backward(&self, grad: &Array, kind: u8, axis: Option<usize>) -> PyResult<()> {
+        let x = self.data_ptr.read().unwrap().clone();
+        let in_f32 = x.is_f32();
+        let nd = x.shape.len();
+        let keep_shape: Vec<usize> = match axis {
+            Some(a) => x.shape.iter().enumerate().map(|(i, &s)| if i == a { 1 } else { s }).collect(),
+            None => vec![1; nd],
+        };
+        let full = |v: f64| -> Array {
+            if in_f32 { Array::full_internal_f32(&keep_shape, v as f32) } else { Array::full_internal(&keep_shape, v) }
+        };
+        let as_in = |a: Array| -> PyResult<Array> { if in_f32 { a.to_f32() } else { a.to_f64() } };
+        let n = match axis { Some(a) => x.shape[a], None => x.len() } as f64;
+        let g_k = as_in(grad.to_contiguous().reshape(keep_shape.iter().map(|&s| s as isize).collect())?)?;
+        // Value of a statistic with the reduced axis kept as size 1.
+        let stat = |k: u8| -> PyResult<Array> {
+            match axis {
+                Some(a) => reduce_nd_axis(&x, a, true, k),
+                None => Ok(full(match k {
+                    1 => x.sum_all() / n,
+                    2 => x.std_no_axis(),
+                    3 => x.var_no_axis(),
+                    4 => x.max_no_axis(),
+                    _ => x.min_no_axis(),
+                })),
+            }
+        };
+        let ones = if in_f32 { Array::full_internal_f32(&x.shape, 1.0) } else { Array::full_internal(&x.shape, 1.0) };
+        let ig = match kind {
+            0 => ones.mul_array_elementwise(&g_k)?,
+            1 => ones.mul_array_elementwise(&as_in(g_k.map_elements(move |v| v / n))?)?,
+            3 => {
+                let centred = x.sub_array(&as_in(stat(1)?)?)?;
+                as_in(centred.mul_array_elementwise(&g_k)?.map_elements(move |v| v * 2.0 / (n - 1.0)))?
+            }
+            2 => {
+                let centred = x.sub_array(&as_in(stat(1)?)?)?;
+                // A zero standard deviation has a zero (sub)gradient.
+                let denom = as_in(stat(2)?.map_elements(move |s| if s == 0.0 { f64::INFINITY } else { s * (n - 1.0) }))?;
+                centred.mul_array_elementwise(&g_k)?.div_array_elementwise(&denom)?
+            }
+            _ => {
+                // max / min: the gradient is shared equally between tied extreme values.
+                let extreme = as_in(stat(kind)?)?;
+                let mask = as_in(x.sub_array(&extreme)?.map_elements(|v| if v == 0.0 { 1.0 } else { 0.0 }))?;
+                let count = match axis {
+                    Some(a) => reduce_nd_axis(&mask, a, true, 0)?,
+                    None => full(mask.sum_all()),
+                };
+                mask.mul_array_elementwise(&g_k)?.div_array_elementwise(&count)?
+            }
+        };
+        self.accumulate_grad(&as_in(ig)?);
+        Ok(())
+    }
+
     /// Reshape a reduction result so the reduced axis stays as size 1
     /// (numpy/torch `keepdims=True`).
     fn apply_keepdims(&self, arr: Array, axis: Option<usize>, keepdims: bool) -> PyResult<Array> {
