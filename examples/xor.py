@@ -37,4 +37,7 @@ def main(epochs=800, hidden=8, lr=0.05, seed=0, verbose=True):
 
 
 if __name__ == "__main__":
-    main()
+    from _metrics import measure
+
+    with measure("xor"):
+        main()
