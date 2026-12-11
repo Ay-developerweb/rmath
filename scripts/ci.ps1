@@ -133,11 +133,15 @@ Failed. Paste $report to whoever is writing the code." -ForegroundColor Red
 }
 
 # ---- fingerprint of everything that goes into the wheel ------------------------------------------
-$fpParts = @("src", "rmath", "Cargo.toml", "Cargo.lock", "pyproject.toml", "rust-toolchain.toml") |
-  ForEach-Object { (git rev-parse "origin/${Branch}:$_" 2>$null) } | Where-Object { $_ }
-$sha1 = [System.Security.Cryptography.SHA1]::Create()
-$fp = -join ($sha1.ComputeHash([Text.Encoding]::UTF8.GetBytes(($fpParts -join ","))) | ForEach-Object { $_.ToString("x2") })
-$fp = $fp.Substring(0, 16)
+function Get-Fingerprint([string]$ref) {
+  $parts = @("src", "rmath", "Cargo.toml", "Cargo.lock", "pyproject.toml", "rust-toolchain.toml") |
+    ForEach-Object { (git rev-parse "${ref}:$_" 2>$null) } | Where-Object { $_ }
+  if (-not $parts) { return "" }
+  $h = [System.Security.Cryptography.SHA1]::Create()
+  $x = -join ($h.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts -join ","))) | ForEach-Object { $_.ToString("x2") })
+  return $x.Substring(0, 16)
+}
+$fp = Get-Fingerprint "origin/$Branch"
 $cacheDir = Join-Path $repo "dist-ci\cache\$fp"
 Log "wheel fingerprint (src + rmath + Cargo + pyproject): $fp"
 
@@ -154,9 +158,13 @@ if (-not $whl) {
     # a build of this exact commit may already be running or finished (e.g. the script was interrupted)
     $runs = Retry { gh run list --workflow wheel.yml --branch $Branch -L 20 --json databaseId,headSha,status,conclusion } "listing runs"
     if ($runs) {
-      $hit = $runs | ConvertFrom-Json | Where-Object { $_.headSha -eq $remoteSha.Trim() -and ($_.status -ne "completed" -or $_.conclusion -eq "success") } |
-        Select-Object -First 1
-      if ($hit) { $wheelRun = $hit.databaseId; Log "reusing existing wheel build for this commit: run $wheelRun" }
+      # match on what goes into the wheel, not on the commit id: merging a docs/script-only PR makes a
+      # new commit but the same wheel
+      $hit = $runs | ConvertFrom-Json | Where-Object {
+        ($_.status -ne "completed" -or $_.conclusion -eq "success") -and
+        ((Get-Fingerprint $_.headSha) -eq $fp)
+      } | Select-Object -First 1
+      if ($hit) { $wheelRun = $hit.databaseId; Log "reusing existing wheel build with identical contents: run $wheelRun" }
     }
   }
   if (-not $wheelRun) { $wheelRun = Start-Workflow "wheel.yml" }
