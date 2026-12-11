@@ -9,7 +9,12 @@
   .\scripts\ci.ps1 -Bench "Transpose to a new contiguous array,Reshape + transpose of 3-D batch"
   .\scripts\ci.ps1 -Branch main -Bench "Transpose to a new contiguous array"   # baseline numbers
   .\scripts\ci.ps1 -FullCI                          # also start the Linux/3.8/Windows/macOS test workflow
+  .\scripts\ci.ps1 -Run 123456789                 # reuse an existing wheel.yml run (after a network drop)
+  .\scripts\ci.ps1 -Rebuild                       # force a fresh build even if nothing changed
   .\scripts\ci.ps1 -NoInstall                       # only build and report status
+
+  The wheel is cached by a fingerprint of src/, rmath/, Cargo and pyproject: if none changed since the
+  last good build it is reused, and a build already running/finished for the same commit is reused too.
 
   Nothing here publishes to PyPI. It only dispatches wheel.yml / test.yml and downloads the artifact.
 #>
@@ -20,7 +25,9 @@ param(
   [int]$Threads = 2,               # pin benchmark threads (2 matches the 2-core reference machine)
   [switch]$FullCI,                 # also run test.yml (all platforms)
   [switch]$NoInstall,              # skip install / pytest / benchmarks
-  [switch]$NoTests                 # skip pytest
+  [switch]$NoTests,                # skip pytest
+  [switch]$Rebuild,                # ignore the wheel cache and any existing run, build again
+  [string]$Run = ""                # use this wheel.yml run id (e.g. after a network drop)
 )
 
 $ErrorActionPreference = "Stop"
@@ -85,21 +92,97 @@ function Wait-Run([string]$id, [string]$name) {
   return $ok
 }
 
-$wheelRun = Start-Workflow "wheel.yml"
-$testRun  = $null
+# ---- retry helper: a dropped connection must not cost a rebuild ----------------------------------
+function Retry([scriptblock]$what, [string]$label, [int]$tries = 6) {
+  for ($i = 1; $i -le $tries; $i++) {
+    $global:LASTEXITCODE = 0
+    $r = & $what
+    if ($LASTEXITCODE -eq 0) { return $r }
+    $wait = [math]::Min(5 * $i, 30)
+    Write-Host "$label failed (attempt $i/$tries), network? retrying in ${wait}s..." -ForegroundColor Yellow
+    Start-Sleep -Seconds $wait
+  }
+  return $null
+}
+
+# Wait for a run without trusting a single connection: a failed `gh` call is a network blip, not a
+# failed build. Only a conclusion reported by GitHub counts.
+function Wait-RunSafe([string]$id, [string]$name) {
+  Step "Waiting for $name (run $id)"
+  $misses = 0
+  while ($true) {
+    $j = gh run view $id --json status,conclusion 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $j) {
+      $misses++
+      if ($misses -ge 40) { Fail "GitHub unreachable for too long. Run again with -Run $id (the build keeps going on GitHub)." }
+      Write-Host "no answer from GitHub, retrying..." -ForegroundColor Yellow
+      Start-Sleep -Seconds 15; continue
+    }
+    $misses = 0
+    $st = $j | ConvertFrom-Json
+    if ($st.status -eq "completed") {
+      if ($st.conclusion -eq "success") { Log "$name passed (run $id)"; return $true }
+      Log "$name FAILED (run $id, $($st.conclusion)). Last lines of the failing step:"
+      gh run view $id --log-failed 2>&1 | Select-Object -Last 80 | ForEach-Object { Log $_ }
+      Write-Host "`
+Failed. Paste $report to whoever is writing the code." -ForegroundColor Red
+      return $false
+    }
+    Start-Sleep -Seconds 20
+  }
+}
+
+# ---- fingerprint of everything that goes into the wheel ------------------------------------------
+$fpParts = @("src", "rmath", "Cargo.toml", "Cargo.lock", "pyproject.toml", "rust-toolchain.toml") |
+  ForEach-Object { (git rev-parse "origin/${Branch}:$_" 2>$null) } | Where-Object { $_ }
+$sha1 = [System.Security.Cryptography.SHA1]::Create()
+$fp = -join ($sha1.ComputeHash([Text.Encoding]::UTF8.GetBytes(($fpParts -join ","))) | ForEach-Object { $_.ToString("x2") })
+$fp = $fp.Substring(0, 16)
+$cacheDir = Join-Path $repo "dist-ci\cache\$fp"
+Log "wheel fingerprint (src + rmath + Cargo + pyproject): $fp"
+
+$whl = $null
+$wheelRun = $null
+if (-not $Rebuild) {
+  $cached = if (Test-Path $cacheDir) { Get-ChildItem $cacheDir -Filter *.whl | Select-Object -First 1 }
+  if ($cached) { $whl = $cached; Log "no Rust/Python-package change since the last good build: reusing cached wheel $($cached.Name)" }
+}
+
+if (-not $whl) {
+  if ($Run) { $wheelRun = $Run }
+  elseif (-not $Rebuild) {
+    # a build of this exact commit may already be running or finished (e.g. the script was interrupted)
+    $runs = Retry { gh run list --workflow wheel.yml --branch $Branch -L 20 --json databaseId,headSha,status,conclusion } "listing runs"
+    if ($runs) {
+      $hit = $runs | ConvertFrom-Json | Where-Object { $_.headSha -eq $remoteSha.Trim() -and ($_.status -ne "completed" -or $_.conclusion -eq "success") } |
+        Select-Object -First 1
+      if ($hit) { $wheelRun = $hit.databaseId; Log "reusing existing wheel build for this commit: run $wheelRun" }
+    }
+  }
+  if (-not $wheelRun) { $wheelRun = Start-Workflow "wheel.yml" }
+}
+$testRun = $null
 if ($FullCI) { $testRun = Start-Workflow "test.yml" }
 
-if (-not (Wait-Run $wheelRun "Build wheel")) { exit 1 }
+if ($wheelRun -and -not (Wait-RunSafe $wheelRun "Build wheel")) { exit 1 }
 
-# ---- download + install a fresh wheel (never an old one) -----------------------------------------
+# ---- download + install -------------------------------------------------------------------------
 if (-not $NoInstall) {
-  Step "Downloading wheel from run $wheelRun"
-  $dist = Join-Path $repo "dist-ci\$wheelRun"
-  if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
-  gh run download $wheelRun -n rmath-wheel-windows-x64 -D $dist
-  if ($LASTEXITCODE -ne 0) { Fail "Could not download the wheel artifact." }
-  $whl = Get-ChildItem $dist -Recurse -Filter *.whl | Select-Object -First 1
-  if (-not $whl) { Fail "No .whl in the downloaded artifact." }
+  if (-not $whl) {
+    Step "Downloading wheel from run $wheelRun"
+    $dist = Join-Path $repo "dist-ci\$wheelRun"
+    $got = $null
+    for ($i = 1; $i -le 8 -and -not $got; $i++) {
+      if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
+      gh run download $wheelRun -n rmath-wheel-windows-x64 -D $dist 2>&1 | Out-Null
+      $got = if ($LASTEXITCODE -eq 0) { Get-ChildItem $dist -Recurse -Filter *.whl | Select-Object -First 1 }
+      if (-not $got) { Write-Host "download failed (attempt $i/8), retrying in $([math]::Min(5*$i,30))s..." -ForegroundColor Yellow; Start-Sleep -Seconds ([math]::Min(5*$i,30)) }
+    }
+    if (-not $got) { Fail "Could not download the wheel. The build is fine on GitHub; run again with: .\scripts\ci.ps1 -Run $wheelRun" }
+    New-Item -ItemType Directory -Force $cacheDir | Out-Null
+    Copy-Item $got.FullName $cacheDir -Force
+    $whl = Get-Item (Join-Path $cacheDir $got.Name)
+  }
   Log "wheel: $($whl.Name)  ($([math]::Round($whl.Length/1MB,2)) MB)"
 
   Step "Installing"
@@ -171,7 +254,7 @@ if (-not $NoInstall) {
 }
 
 if ($testRun) {
-  [void](Wait-Run $testRun "Full test workflow")
+  [void](Wait-RunSafe $testRun "Full test workflow")
 }
 
 Write-Host "`nDone. Everything is in: $report" -ForegroundColor Green
