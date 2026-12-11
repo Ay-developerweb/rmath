@@ -35,4 +35,7 @@ def main(epochs=200, seed=0, verbose=True):
 
 
 if __name__ == "__main__":
-    main()
+    from _metrics import measure
+
+    with measure("linear_regression"):
+        main()

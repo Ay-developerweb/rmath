@@ -60,4 +60,7 @@ def main(epochs=30, batch_size=32, hidden=16, seed=0, verbose=True):
 
 
 if __name__ == "__main__":
-    main()
+    from _metrics import measure
+
+    with measure("minibatch_training"):
+        main()

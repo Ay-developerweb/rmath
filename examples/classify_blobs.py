@@ -52,4 +52,7 @@ def main(epochs=150, hidden=16, seed=0, verbose=True):
 
 
 if __name__ == "__main__":
-    main()
+    from _metrics import measure
+
+    with measure("classify_blobs"):
+        main()

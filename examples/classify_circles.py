@@ -56,4 +56,7 @@ def main(epochs=400, hidden=16, seed=0, verbose=True):
 
 
 if __name__ == "__main__":
-    main()
+    from _metrics import measure
+
+    with measure("classify_circles"):
+        main()
