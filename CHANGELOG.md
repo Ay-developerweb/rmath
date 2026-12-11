@@ -14,6 +14,7 @@ Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet
 - `Array.swapaxes(axis1, axis2)` and the `Array.mT` property (swap the last two axes)
 - Training utilities: `AdamW`; `weight_decay` for `SGD` and `Adam`; `nesterov` for `SGD`; `betas=(b1, b2)` for `Adam`; a readable and assignable `lr` on every optimizer; learning-rate schedulers `StepLR`, `ExponentialLR` and `CosineAnnealingLR`; gradient clipping with `clip_grad_norm_` and `clip_grad_value_` (all in `rmath.nn.optim`)
 - In-place `+=`, `-=`, `*=` and `/=` accept an `Array` on the right-hand side, with NumPy broadcasting (the left operand cannot be broadcast up) and its own dtype kept; `a += a` works
+- Seven rmath-only training examples in `examples/` (XOR, linear and logistic regression, blob and circle classification, curve fitting, mini-batch training), each printing time and memory; documented on the new Training examples page
 - `Array.to_numpy(copy=False)`: read-only NumPy view that shares the Array's memory without copying
 - `Generator` objects with independent, reproducible streams
   (`rmath.array.Generator`), plus module-level `permutation`, `integers`
@@ -68,6 +69,10 @@ runs; treat results within about 30 % as ties.
 - Batched `matmul` (3-D and broadcast operands) writes straight into the output and runs small batches in parallel across the batch: 8 x 100 x 100 1.0 -> 0.22 ms, 16 x 256 x 256 21 -> 8 ms
 
 ### Fixed
+- `Tensor.sum/mean/min/max/std/var` over an axis, and whole-array `min/max/std/var`, now take part in autograd on arrays of any number of dimensions; before, the result was detached and `.backward()` silently did nothing. Tied `max/min` values share the gradient equally
+- `Tensor ** n`, `Tensor.pow(n)` and `n ** Tensor` now propagate gradients; before, the result was detached
+- `Tensor` reductions and losses keep the input dtype (float32 in, float32 out) instead of always returning float64
+- `Tensor.backward()` on a tensor that does not require grad raises `RuntimeError` instead of silently doing nothing
 - `Vector32` repr reported the wrong class name
 - Mixed f32/f64 `broadcast_op` crash; `median` panic on NaN; `iqr` ordering
 - `map_elements` overhead (now calls `apply_kernel` directly)
