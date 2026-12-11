@@ -1,16 +1,16 @@
 """Linear regression y = 3*x1 - 2*x2 + 0.5 with SGD + momentum and a step LR schedule.
+Uses rmath only.
 
 Run:  python examples/linear_regression.py
 """
-import numpy as np
-
-from rmath.array import SGD, StepLR, Tensor
+import rmath.array as ra
+from rmath.array import SGD, Array, StepLR, Tensor
 
 
 def main(epochs=200, seed=0, verbose=True):
-    rng = np.random.default_rng(seed)
-    x = rng.normal(size=(256, 2))
-    y = x @ np.array([[3.0], [-2.0]]) + 0.5 + 0.01 * rng.normal(size=(256, 1))
+    n = 256
+    x = ra.randn(n, 2, seed=seed)
+    y = x.matmul(Array([[3.0], [-2.0]])) + 0.5 + ra.normal(0.0, 0.01, n, 1, seed=seed + 1)
 
     X, Y = Tensor(x), Tensor(y)
     w = Tensor.zeros(2, 1, requires_grad=True)
@@ -27,10 +27,10 @@ def main(epochs=200, seed=0, verbose=True):
         if verbose and epoch % 40 == 0:
             print(f"epoch {epoch:3d}  loss {loss.item():.6f}  lr {opt.lr:.5f}")
 
-    weights = np.asarray(w.to_numpy()).reshape(-1)
-    bias = float(np.asarray(b.to_numpy()).reshape(-1)[0])
+    weights = w.data.to_flat_list()
+    bias = b.item()
     if verbose:
-        print("weights:", np.round(weights, 3), " bias:", round(bias, 3), " (true: 3, -2, 0.5)")
+        print("weights:", [round(v, 3) for v in weights], " bias:", round(bias, 3), " (true: 3, -2, 0.5)")
     return {"weights": weights, "bias": bias, "loss": loss.item()}
 
 

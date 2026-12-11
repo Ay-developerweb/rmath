@@ -1,28 +1,27 @@
-"""Three-class classification on 2-D blobs with a small MLP.
+"""Three-class classification on 2-D blobs with a small MLP. Uses rmath only.
 
-Uses cross-entropy, AdamW, a cosine learning-rate schedule and gradient clipping.
+Cross-entropy, AdamW, a cosine learning-rate schedule and gradient clipping.
 
 Run:  python examples/classify_blobs.py
 """
-import numpy as np
+import random
 
 import rmath.array as ra
-from rmath.array import AdamW, CosineAnnealingLR, Tensor, clip_grad_norm_
+from rmath.array import AdamW, Array, CosineAnnealingLR, Tensor, clip_grad_norm_
+
+CENTRES = [[0.0, 3.0], [-3.0, -2.0], [3.0, -2.0]]
 
 
-def make_blobs(per_class=60, seed=0):
-    rng = np.random.default_rng(seed)
-    centres = np.array([[0.0, 3.0], [-3.0, -2.0], [3.0, -2.0]])
-    x = np.concatenate([c + rng.normal(scale=0.8, size=(per_class, 2)) for c in centres])
-    y = np.repeat(np.arange(3), per_class)
-    order = rng.permutation(len(y))
-    return x[order], y[order]
+def make_blobs(n=180, seed=0):
+    rng = random.Random(seed)
+    labels = [rng.randrange(3) for _ in range(n)]
+    centres = Array([CENTRES[c] for c in labels])
+    return centres + ra.normal(0.0, 0.8, n, 2, seed=seed), labels
 
 
 def main(epochs=150, hidden=16, seed=0, verbose=True):
-    x, y = make_blobs(seed=seed)
+    x, labels = make_blobs(seed=seed)
     X = Tensor(x)
-    labels = [int(v) for v in y]
 
     W1 = Tensor(ra.randn(2, hidden, seed=seed) * 0.5, requires_grad=True)
     b1 = Tensor.zeros(1, hidden, requires_grad=True)
@@ -45,8 +44,8 @@ def main(epochs=150, hidden=16, seed=0, verbose=True):
         if verbose and epoch % 30 == 0:
             print(f"epoch {epoch:3d}  loss {loss.item():.4f}")
 
-    predicted = np.argmax(np.asarray(logits().to_numpy()), axis=1)
-    accuracy = float((predicted == y).mean())
+    predicted = logits().argmax(axis=1).data.to_flat_list()
+    accuracy = sum(int(p) == c for p, c in zip(predicted, labels)) / len(labels)
     if verbose:
         print(f"final loss {loss.item():.4f}   accuracy {accuracy:.3f}")
     return {"loss": loss.item(), "accuracy": accuracy}
