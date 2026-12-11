@@ -32,7 +32,7 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/Ay-developerweb/rmath"
-Documentation = "https://ay-developerweb.github.io/rmath/"
+Documentation = "https://rmath-nine.vercel.app/"
 Repository = "https://github.com/Ay-developerweb/rmath"
 Issues = "https://github.com/Ay-developerweb/rmath/issues"
 

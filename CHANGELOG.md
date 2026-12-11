@@ -7,8 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Everything below ships with the upcoming 0.2.0 release.  No 0.2.0 tag exists yet;
-0.1.5 is the most recent release.
+## [0.2.0] - 2026-12-11
 
 ### Added
 - `Array.swapaxes(axis1, axis2)` and the `Array.mT` property (swap the last two axes)
