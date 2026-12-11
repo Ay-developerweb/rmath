@@ -96,3 +96,18 @@ def test_ties_share_the_gradient_for_max():
     t = Tensor([1.0, 3.0, 3.0, 2.0], requires_grad=True)
     t.max().backward()
     np.testing.assert_allclose(np.asarray(t.grad.to_numpy()), [0.0, 0.5, 0.5, 0.0])
+
+
+@pytest.mark.parametrize("exponent", [2, 3, 0.5, -1])
+def test_pow_propagates_gradient(exponent):
+    x = np.array([1.0, 2.0, 3.5])
+    t = Tensor(x, requires_grad=True)
+    (t ** exponent).sum().backward()
+    np.testing.assert_allclose(np.asarray(t.grad.to_numpy()), exponent * x ** (exponent - 1), rtol=1e-9)
+
+
+def test_rpow_propagates_gradient():
+    x = np.array([0.5, 1.0, 2.0])
+    t = Tensor(x, requires_grad=True)
+    (2.0 ** t).sum().backward()
+    np.testing.assert_allclose(np.asarray(t.grad.to_numpy()), np.log(2.0) * 2.0 ** x, rtol=1e-9)

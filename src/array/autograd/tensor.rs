@@ -80,6 +80,10 @@ pub enum OpType {
     /// Reduction over one axis (or over everything when `axis` is None).
     /// kind: 0 sum, 1 mean, 2 std, 3 var, 4 max, 5 min (sample statistics, ddof = 1).
     Reduce { kind: u8, axis: Option<usize>, keepdims: bool },
+    /// x ** e for a scalar exponent e.
+    Pow(f64),
+    /// base ** x for a scalar base.
+    RPow(f64),
     None, // For leaf nodes
 }
 
@@ -534,23 +538,44 @@ impl Tensor {
         let arr = self.data_ptr.read().unwrap();
         let result_py = arr.__pow__(other, _modulo)?;
         let result: PyRef<Array> = result_py.extract(other.py())?;
-        let requires_grad = self.requires_grad;
-        Ok(Tensor::from_array(result.clone(), requires_grad))
+        let result = result.clone();
+        drop(arr);
+        // A scalar exponent is differentiable; a per-element exponent array is not.
+        if let Ok(e) = other.extract::<f64>() {
+            let requires_grad = self.requires_grad;
+            let mut res = Tensor::from_array(result, requires_grad);
+            if is_grad_enabled_internal() && requires_grad {
+                res.node = Some(Arc::new(GraphNode { op: OpType::Pow(e), inputs: vec![self.clone()] }));
+            }
+            Ok(res)
+        } else {
+            Ok(Tensor::from_array(result, false))
+        }
     }
 
     pub fn __rpow__<'py>(&self, other: &Bound<'py, PyAny>, _modulo: &Bound<'py, PyAny>) -> PyResult<Self> {
         let py = other.py();
         let self_data = self.data();
+        let base = other.extract::<f64>().ok();
         let other_arr = if let Ok(a) = other.extract::<PyRef<Array>>() {
             a.clone()
-        } else if let Ok(s) = other.extract::<f64>() {
+        } else if let Some(s) = base {
             Array::from_flat(vec![s; self_data.len()], self_data.shape_ref().to_vec())
         } else {
             return Err(pyo3::exceptions::PyTypeError::new_err("Unsupported type for **"));
         };
         let result = py.allow_threads(|| other_arr.broadcast_op(&self_data, |a, b| a.powf(b), "**"))?;
-        let requires_grad = self.requires_grad;
-        Ok(Tensor::from_array(result, requires_grad))
+        match base {
+            Some(b) => {
+                let requires_grad = self.requires_grad;
+                let mut res = Tensor::from_array(result, requires_grad);
+                if is_grad_enabled_internal() && requires_grad {
+                    res.node = Some(Arc::new(GraphNode { op: OpType::RPow(b), inputs: vec![self.clone()] }));
+                }
+                Ok(res)
+            }
+            None => Ok(Tensor::from_array(result, false)),
+        }
     }
 
 
@@ -2347,6 +2372,29 @@ impl Tensor {
                     input.accumulate_grad(&ig);
                 }
             }
+            OpType::Pow(e) => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let x = input.data_ptr.read().unwrap().clone();
+                    let local = x.map_elements(move |v| if e == 0.0 { 0.0 } else { e * v.powf(e - 1.0) });
+                    if let Ok(ig) = grad.mul_array_elementwise(&local) {
+                        let ig = if x.is_f32() { ig.to_f32().unwrap_or(ig) } else { ig };
+                        input.accumulate_grad(&ig);
+                    }
+                }
+            }
+            OpType::RPow(base) => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let x = input.data_ptr.read().unwrap().clone();
+                    let ln = base.ln();
+                    let local = x.map_elements(move |v| ln * base.powf(v));
+                    if let Ok(ig) = grad.mul_array_elementwise(&local) {
+                        let ig = if x.is_f32() { ig.to_f32().unwrap_or(ig) } else { ig };
+                        input.accumulate_grad(&ig);
+                    }
+                }
+            }
             OpType::Reduce { kind, axis, .. } => {
                 let input = &node.inputs[0];
                 if input.requires_grad {
@@ -2442,59 +2490,66 @@ impl Tensor {
     }
 
     /// Backward of `Reduce`: the gradient of the reduced values, spread back over the input.
+    ///
+    /// The input is viewed as `outer x len x inner`, with `len` the reduced axis (or every element
+    /// when `axis` is None); `grad` holds one value per `(outer, inner)` pair.
     fn reduce_backward(&self, grad: &Array, kind: u8, axis: Option<usize>) -> PyResult<()> {
         let x = self.data_ptr.read().unwrap().clone();
         let in_f32 = x.is_f32();
-        let nd = x.shape.len();
-        let keep_shape: Vec<usize> = match axis {
-            Some(a) => x.shape.iter().enumerate().map(|(i, &s)| if i == a { 1 } else { s }).collect(),
-            None => vec![1; nd],
+        let values = x.to_vec_f64();
+        let (outer, len, inner) = match axis {
+            Some(a) => (
+                x.shape[..a].iter().product::<usize>(),
+                x.shape[a],
+                x.shape[a + 1..].iter().product::<usize>(),
+            ),
+            None => (1, values.len(), 1),
         };
-        let full = |v: f64| -> Array {
-            if in_f32 { Array::full_internal_f32(&keep_shape, v as f32) } else { Array::full_internal(&keep_shape, v) }
-        };
-        let as_in = |a: Array| -> PyResult<Array> { if in_f32 { a.to_f32() } else { a.to_f64() } };
-        let n = match axis { Some(a) => x.shape[a], None => x.len() } as f64;
-        let g_k = as_in(grad.to_contiguous().reshape(keep_shape.iter().map(|&s| s as isize).collect())?)?;
-        // Value of a statistic with the reduced axis kept as size 1.
-        let stat = |k: u8| -> PyResult<Array> {
-            match axis {
-                Some(a) => reduce_nd_axis(&x, a, true, k),
-                None => Ok(full(match k {
-                    1 => x.sum_all() / n,
-                    2 => x.std_no_axis(),
-                    3 => x.var_no_axis(),
-                    4 => x.max_no_axis(),
-                    _ => x.min_no_axis(),
-                })),
+        let g = grad.to_vec_f64();
+        if g.len() != outer * inner || values.len() != outer * len * inner {
+            return Err(pyo3::exceptions::PyValueError::new_err("reduction gradient has an unexpected shape"));
+        }
+        let nf = len as f64;
+        let mut out = vec![0.0_f64; values.len()];
+        for o in 0..outer {
+            for i in 0..inner {
+                let gv = g[o * inner + i];
+                let at = |k: usize| o * len * inner + k * inner + i;
+                match kind {
+                    0 => (0..len).for_each(|k| out[at(k)] = gv),
+                    1 => (0..len).for_each(|k| out[at(k)] = gv / nf),
+                    2 | 3 => {
+                        let mean = (0..len).map(|k| values[at(k)]).sum::<f64>() / nf;
+                        let var = (0..len).map(|k| (values[at(k)] - mean).powi(2)).sum::<f64>() / (nf - 1.0);
+                        for k in 0..len {
+                            let centred = values[at(k)] - mean;
+                            out[at(k)] = if kind == 3 {
+                                gv * 2.0 * centred / (nf - 1.0)
+                            } else if var > 0.0 {
+                                gv * centred / ((nf - 1.0) * var.sqrt())
+                            } else {
+                                0.0 // a constant slice has a zero (sub)gradient
+                            };
+                        }
+                    }
+                    _ => {
+                        // max / min: the gradient is shared equally between tied extreme values.
+                        let pick = |a: f64, b: f64| if kind == 4 { a.max(b) } else { a.min(b) };
+                        let init = if kind == 4 { f64::NEG_INFINITY } else { f64::INFINITY };
+                        let extreme = (0..len).map(|k| values[at(k)]).fold(init, pick);
+                        let ties = (0..len).filter(|&k| values[at(k)] == extreme).count().max(1) as f64;
+                        for k in 0..len {
+                            if values[at(k)] == extreme {
+                                out[at(k)] = gv / ties;
+                            }
+                        }
+                    }
+                }
             }
-        };
-        let ones = if in_f32 { Array::full_internal_f32(&x.shape, 1.0) } else { Array::full_internal(&x.shape, 1.0) };
-        let ig = match kind {
-            0 => ones.mul_array_elementwise(&g_k)?,
-            1 => ones.mul_array_elementwise(&as_in(g_k.map_elements(move |v| v / n))?)?,
-            3 => {
-                let centred = x.sub_array(&as_in(stat(1)?)?)?;
-                as_in(centred.mul_array_elementwise(&g_k)?.map_elements(move |v| v * 2.0 / (n - 1.0)))?
-            }
-            2 => {
-                let centred = x.sub_array(&as_in(stat(1)?)?)?;
-                // A zero standard deviation has a zero (sub)gradient.
-                let denom = as_in(stat(2)?.map_elements(move |s| if s == 0.0 { f64::INFINITY } else { s * (n - 1.0) }))?;
-                centred.mul_array_elementwise(&g_k)?.div_array_elementwise(&denom)?
-            }
-            _ => {
-                // max / min: the gradient is shared equally between tied extreme values.
-                let extreme = as_in(stat(kind)?)?;
-                let mask = as_in(x.sub_array(&extreme)?.map_elements(|v| if v == 0.0 { 1.0 } else { 0.0 }))?;
-                let count = match axis {
-                    Some(a) => reduce_nd_axis(&mask, a, true, 0)?,
-                    None => full(mask.sum_all()),
-                };
-                mask.mul_array_elementwise(&g_k)?.div_array_elementwise(&count)?
-            }
-        };
-        self.accumulate_grad(&as_in(ig)?);
+        }
+        let ig = Array::from_flat(out, x.shape.clone());
+        let ig = if in_f32 { ig.to_f32()? } else { ig };
+        self.accumulate_grad(&ig);
         Ok(())
     }
 
