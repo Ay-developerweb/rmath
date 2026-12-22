@@ -9,7 +9,8 @@
   "threads": "default",
   "scale": 1.0,
   "jax": "0.12.2",
-  "runs": 2
+  "runs": 2,
+  "cpu": "Intel Core i5-8365U (4 cores, 8 threads)"
  },
  "results": [
   {

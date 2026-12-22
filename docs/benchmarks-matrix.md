@@ -6,7 +6,7 @@ title: Matrix, N-D and Tensor benchmarks
 
 Heavy `Array` and `Tensor` workloads from finance, engineering, data analysis and machine learning, measured for **speed and peak memory**, against NumPy, SciPy and JAX. The [Vector / element-wise benchmarks](/benchmarks) are on their own page.
 
-**Machine:** 8 logical CPUs, Linux-7.2.15-200.fc44.x86_64-x86_64, Python 3.14.10, NumPy 2.5.5, SciPy 1.18.1, JAX 0.12.2 (CPU), default thread pools, the rmath 0.2.0 release wheel. Every case ran in 2 separate full runs and the table shows the mean of those runs. Results on a machine with a different core count will differ.
+**Machine:** Intel Core i5-8365U (4 cores, 8 threads) laptop, 8 logical CPUs, Linux-7.2.15-200.fc44.x86_64-x86_64, Python 3.14.10, NumPy 2.5.5, SciPy 1.18.1, JAX 0.12.2 (CPU), default thread pools, the rmath 0.2.0 release wheel. Every case ran in 2 separate full runs and the table shows the mean of those runs. Results on a machine with a different core count will differ.
 
 ## Summary
 

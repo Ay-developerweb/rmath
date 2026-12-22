@@ -93,7 +93,7 @@ w("Heavy `Array` and `Tensor` workloads from finance, engineering, data analysis
   "measured for **speed and peak memory**, against NumPy, SciPy and JAX. "
   "The [Vector / element-wise benchmarks](/benchmarks) are on their own page.\n")
 RUNS = M.get("runs", 1)
-w(f"**Machine:** {M['cpus']} logical CPUs, {M['platform'].split('-with')[0]}, Python {M['python']}, NumPy {M['numpy']}, "
+w(f"**Machine:** {M.get('cpu') or str(M['cpus']) + ' logical CPUs'} laptop, {M['cpus']} logical CPUs, {M['platform'].split('-with')[0]}, Python {M['python']}, NumPy {M['numpy']}, "
   f"SciPy {M['scipy']}, JAX {M.get('jax', 'n/a')} (CPU), default thread pools, the rmath 0.2.0 release wheel. "
   + (f"Every case ran in {RUNS} separate full runs and the table shows the mean of those runs. " if RUNS > 1 else "")
   + "Results on a machine with a different core count will differ.\n")
