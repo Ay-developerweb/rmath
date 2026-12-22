@@ -12,7 +12,12 @@ def _array(values, dtype):
 
 
 def _assert_matches_numpy_and_contiguous(a, b, lhs, rhs, dtype, rtol):
-    expected = lhs.astype(dtype) @ rhs.astype(dtype)
+    # float32 accumulation error grows with the inner dimension, and NumPy's own float32 result
+    # carries it too, so compare against a float64 reference and let the float32 tolerance grow
+    # with the inner dimension (it stays at `rtol` for short ones).
+    expected = lhs.astype("float64") @ rhs.astype("float64")
+    if dtype == "float32":
+        rtol = rtol * max(1.0, lhs.shape[1] / 50)
     got = a.matmul(b).to_numpy()
 
     contiguous_a = _array(a.to_numpy().copy(), dtype)
