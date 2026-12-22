@@ -92,9 +92,11 @@ w("# Matrix, N-D and Tensor benchmarks\n")
 w("Heavy `Array` and `Tensor` workloads from finance, engineering, data analysis and machine learning, "
   "measured for **speed and peak memory**, against NumPy, SciPy and JAX. "
   "The [Vector / element-wise benchmarks](/benchmarks) are on their own page.\n")
-w(f"**Machine:** {M['cpus']} vCPU cloud VM, {M['platform'].split('-with')[0]}, Python {M['python']}, NumPy {M['numpy']}, "
-  f"SciPy {M['scipy']}, JAX {M.get('jax', 'n/a')} (CPU), default thread pools, release wheel of rmath 0.2.0. "
-  "These are small-VM numbers: on a machine with more cores the picture shifts (see the second-machine table below).\n")
+RUNS = M.get("runs", 1)
+w(f"**Machine:** {M['cpus']} logical CPUs, {M['platform'].split('-with')[0]}, Python {M['python']}, NumPy {M['numpy']}, "
+  f"SciPy {M['scipy']}, JAX {M.get('jax', 'n/a')} (CPU), default thread pools, the rmath 0.2.0 release wheel. "
+  + (f"Every case ran in {RUNS} separate full runs and the table shows the mean of those runs. " if RUNS > 1 else "")
+  + "Results on a machine with a different core count will differ.\n")
 w("## Summary\n")
 w(f"- **{len(rows)} cases.** rmath is faster on **{len(wins)}**, ties on **{len(ties)}** and slower on **{len(losses)}** "
   f"(±{int(TIE*100)} % counts as a tie). Geometric mean against NumPy/SciPy: **{geo(r['speedup'] for r in nonjax):.2f}×**.")
@@ -185,19 +187,31 @@ w("| Case | Speed | Memory |\n|---|---:|---|")
 for r in sorted(losses, key=lambda r: r["speedup"]):
     w(f"| {r['case']} ({TITLES[r['suite']]}) | {x(r['speedup'])} | {mb(r['rmath_mb'])} vs {mb(r['ref_mb'])} |")
 w("")
-w("The pattern: rmath leads where the work is a reduction, a statistic or a fused element-wise pass, and where it calls into "
-  "its own factorisation kernels at large sizes. It trails NumPy on memory-bound copies (transpose, pooling, point-cloud "
-  "multiply), FFT and FFT-based convolution, the correlation matrix, and normal-equation style `XᵀX` products. "
-  "Tensor autodiff trails JAX by a wide margin.\n")
+_by = OrderedDict()
+for r in sorted(losses, key=lambda r: r["speedup"]):
+    _by.setdefault(TITLES[r["suite"]], []).append(r["case"])
+w("Where rmath is slower: " + "; ".join(f"**{t}**: " + ", ".join(c) for t, c in _by.items()) + ". "
+  "Everywhere else it ties or leads; the largest leads are reductions, statistics and fused element-wise passes (softmax cross-entropy, GELU, column statistics, layer normalisation).\n")
+
+
+def _noise_note():
+    nz = [r for r in rows if "speedup_runs" in r and max(r["speedup_runs"]) / min(r["speedup_runs"]) > 1.3]
+    if not nz:
+        return ""
+    items = "; ".join(f"{r['case']} ({x(min(r['speedup_runs']))} to {x(max(r['speedup_runs']))})" for r in nz)
+    return (f"- **Run-to-run spread.** {len(nz)} of {len(rows)} cases changed by more than 30 % between the {RUNS} runs, so treat their exact speed-up as approximate: "
+            + items + ". Most of the spread comes from the reference library's time, not rmath's.\n")
+
+
 w("## Notes and limits\n")
 w("- **Tensor linear algebra is not differentiable yet.** `Tensor.solve`, `inv`, `cholesky` and `slogdet` return plain arrays or floats with no gradient, "
   "so a Gaussian-process style loss cannot be back-propagated through them. The Tensor cases use matmul, activations and loss functions, which are differentiable.\n"
-  "- **Single machine, 2 cores.** Results on a laptop or server with more cores will differ: a run of the Vector suite on an 8-thread Windows laptop "
-  "shows larger rmath leads on element-wise and reduction work than this VM does. Re-run on your own hardware before drawing conclusions for it.\n"
+  "- **Single machine.** Results on a laptop or server with a different core count will differ. Re-run on your own hardware before drawing conclusions for it.\n"
+  + (_noise_note() if RUNS > 1 else "") +
   "- **Memory is a peak over one call**, not a profile; allocator behaviour differs by platform.\n"
   "- JAX runs jit-compiled on CPU with its compile step excluded from timing and memory.\n")
 w("## Reproduce\n")
-w("```bash\npip install rmath-py numpy scipy jax\ncd benchmarks/heavy\npython run_matrix.py --out results.json            # about 10 minutes\n"
+w("```bash\npip install rmath-py numpy scipy jax\ncd benchmarks/heavy\npython run_matrix.py --out results.json            # about 20 to 40 minutes\n"
   "python run_matrix.py --scale 0.05 --out smoke.json  # quick check\npython make_report_matrix.py --main results.json [--second other_machine.json] --out report.md\n```\n")
 w("<style>")
 for css in [".bm-chart{margin:16px 0;font-size:13px}", ".bm-group{margin:18px 0 6px;font-weight:600;color:var(--vp-c-text-1)}",
