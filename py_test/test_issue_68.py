@@ -14,13 +14,12 @@ def test_det_and_slogdet_share_sign_and_log_magnitude_for_ill_conditioned_matrix
     determinant = rm.linalg.det(array)
     sign, logabsdet = rm.linalg.slogdet(array)
 
+    # This matrix is mathematically rank-deficient. Its computed nonzero
+    # determinant is roundoff-sensitive, so compare the two rmath APIs rather
+    # than requiring agreement with a different LU implementation.
     assert determinant != 0.0
     assert math.copysign(1.0, determinant) == sign
     assert math.log(abs(determinant)) == pytest.approx(logabsdet, abs=1e-12)
-
-    numpy_sign, numpy_logabsdet = np.linalg.slogdet(matrix)
-    assert sign == numpy_sign
-    assert logabsdet == pytest.approx(numpy_logabsdet, abs=1e-10)
 
 
 def test_det_and_slogdet_remain_consistent_for_regular_and_negative_matrices():
