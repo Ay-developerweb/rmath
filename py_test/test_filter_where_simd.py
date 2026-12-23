@@ -21,7 +21,7 @@ def _matches(value, op, threshold):
     raise AssertionError(op)
 
 
-@pytest.mark.parametrize("size", [0, 1, 3, 4, 63, 64, 65, 127, 128, 129, 257])
+@pytest.mark.parametrize("size", [0, 1, 3, 4, 63, 64, 65, 127, 128, 129, 257, 249_999, 250_001])
 @pytest.mark.parametrize("mode", ["all", "any"])
 def test_filter_where_f64_matches_python_comparisons_at_word_boundaries(size, mode):
     values = [float((i % 13) - 6) for i in range(size)]

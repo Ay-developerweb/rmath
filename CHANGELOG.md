@@ -7,11 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
 ### Added
 - `ComplexVector` can now be read: indexing and slicing, iteration, `repr`, `to_list()`, `to_numpy()`, `.real`, `.imag` and `ComplexVector.from_complex(...)`
 - `Tensor.backward(retain_graph=False)`
 - `Vector`/`Vector32`/`VectorInt`/`VectorInt32` gain `nbytes`; `Vector`/`Vector32` gain `nonzero()`; `VectorBool.to_list()` (alias of `tolist()`)
 - `astype` on the vector types accepts the Python types `bool`, `float` and `int` as well as strings
+
+### Changed
+- `Vector.filter_where` and `Vector.multi_filter_where` build their masks with AVX2 comparisons where available; `filter_where` is several times faster on large inputs
 
 ### Fixed
 - `rmath.stats.describe()` returned a wrong `skewness`; it now matches `rmath.stats.skewness()` (kurtosis is unchanged)
