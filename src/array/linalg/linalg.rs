@@ -393,7 +393,15 @@ impl Array {
         let rhs_mat =
             unsafe { MatMut::from_raw_parts_mut(rhs.as_mut_ptr(), n, k, k as isize, 1) };
         lu.solve_in_place(rhs_mat);
-        Ok(Self::from_flat(rhs, vec![n, k]))
+
+        // Preserve the RHS rank: a 1-D Array must produce a 1-D Array,
+        // while a 2-D column or multi-column RHS keeps its matrix shape.
+        let output_shape = if b.ndim() == 1 {
+            vec![n]
+        } else {
+            vec![n, k]
+        };
+        Ok(Self::from_flat(rhs, output_shape))
     }
 
     pub fn solve_vector_internal(&self, b: &Vector) -> PyResult<Vec<f64>> {

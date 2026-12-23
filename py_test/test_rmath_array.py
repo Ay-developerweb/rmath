@@ -815,3 +815,28 @@ def test_lazy_rmath_chunks_match_full(tmp_path):
     for ch in lazy.chunks(4):
         parts.extend(ch.to_flat_list())
     assert parts == pytest.approx(expect)
+
+def test_linalg_solve_preserves_array_rhs_rank():
+    import rmath as rm
+
+    a = Array([[4.0, 1.0], [1.0, 3.0]])
+
+    # A flat Array RHS must produce a flat Array result, just like Vector.
+    b_1d = Array([1.0, 2.0])
+    x_1d = rm.linalg.solve(a, b_1d)
+    assert list(x_1d.shape) == [2]
+    assert x_1d.to_list() == pytest.approx([1.0 / 11.0, 7.0 / 11.0])
+
+    # Explicit column and multi-RHS matrices retain their 2-D shapes.
+    b_col = Array([[1.0], [2.0]])
+    x_col = rm.linalg.solve(a, b_col)
+    assert list(x_col.shape) == [2, 1]
+
+    b_multi = Array([[1.0, 2.0], [2.0, 1.0]])
+    x_multi = rm.linalg.solve(a, b_multi)
+    assert list(x_multi.shape) == [2, 2]
+
+    # Vector overload remains 1-D and numerically agrees with Array overload.
+    x_vec = rm.linalg.solve(a, Vector([1.0, 2.0]))
+    assert list(x_vec.shape) == [2]
+    assert x_vec.to_list() == pytest.approx(x_1d.to_list())
