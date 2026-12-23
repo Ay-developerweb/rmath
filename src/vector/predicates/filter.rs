@@ -1560,10 +1560,10 @@ impl Vector {
         py.allow_threads(move || Ok(this.with_slice(|s| Vector::new(fast_filter_f64_bits(s, &words, n)))))
     }
 
-    /// Fully fused conditional filter — zero mask allocations.
+    /// Conditional filter using a packed predicate mask and a single gather pass.
     ///
-    /// Checks conditions directly on source vectors per-element without
-    /// materializing any intermediate mask vector.
+    /// Conditions are combined into a compact bitmask before matching values
+    /// are gathered. This avoids intermediate filtered vectors between conditions.
     ///
     /// Each condition is a tuple of (Vector, operator_string, threshold).
     /// Supported operators: "lt" (<), "gt" (>), "le" (<=), "ge" (>=), "eq" (==), "ne" (!=).
@@ -1625,21 +1625,21 @@ impl Vector {
 
         py.allow_threads(move || {
             Ok(this.with_slice(|s| {
-                // Predicate-word construction avoids the per-four-element
-                // compress/store overhead of the fused path. Benchmarking
-                // shows this path scales better across the full size range;
-                // its builder and compactor switch to Rayon for large inputs.
+                // Build one packed predicate mask, then gather matching values.
+                // Benchmarks show a size-dependent crossover: direct filter chains
+                // can win on smaller inputs, while this path benefits large inputs
+                // with multiple conditions. Mask building and gathering use Rayon
+                // above their respective size thresholds.
                 let words = cond_words_f64(n, &parsed, use_any);
                 Vector::new(fast_filter_f64_bits(s, &words, n))
             }))
         })
     }
 
-    /// Filter multiple vectors by the same conditions in a single pass.
+    /// Filter multiple vectors using one shared packed predicate mask.
     ///
-    /// Checks conditions ONCE per element, then gathers from ALL data vectors
-    /// simultaneously. This is 4× faster than calling `filter_where` separately
-    /// on each vector when they share the same conditions.
+    /// Conditions are evaluated once to build the mask, which is then reused
+    /// to gather matching values from every data vector.
     ///
     /// Parallelized and GIL-releasing.
     ///
