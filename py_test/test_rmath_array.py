@@ -558,6 +558,21 @@ def test_cross_entropy_accepts_native_label_and_soft_target_containers():
         array_logits.cross_entropy_loss([1.5, 1.0, 0.0])
 
 
+def test_cross_entropy_prefers_exact_soft_target_shape_for_single_class_logits():
+    import rmath as rm
+    from rmath.array import Tensor
+
+    logits = rm.Array([[2.0], [3.0]])
+    soft_targets = [[1.0], [1.0]]
+    expected = logits.cross_entropy_loss(soft_targets)
+
+    assert logits.cross_entropy_loss(rm.Array(soft_targets)) == pytest.approx(expected)
+    assert logits.cross_entropy_loss(Tensor(soft_targets)) == pytest.approx(expected)
+
+    # One-dimensional targets retain the class-label interpretation.
+    assert logits.cross_entropy_loss([0, 0]) == pytest.approx(0.0)
+
+
 def test_soft_cross_entropy_propagates_gradients_to_target_tensor():
     from rmath.array import Tensor
 
