@@ -257,7 +257,7 @@ pub fn slogdet(py: Python<'_>, a: &Array) -> PyResult<(f64, f64)> {
     py.allow_threads(|| a.slogdet_internal())
 }
 
-/// Solve the linear system `A x = b`. `A` must be square; `b` may be a supported Array or Tensor right-hand side.
+/// Solve the linear system `A x = b`. `A` must be square; `b` may be an Array, Tensor, or Vector.
 #[pyfunction]
 #[pyo3(name = "solve")]
 pub fn solve<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
