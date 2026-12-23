@@ -1014,15 +1014,25 @@ impl Tensor {
         weight: Option<Vec<f64>>,
     ) -> PyResult<Self> {
         let red = Reduction::parse(reduction)?;
-        if let Ok(labels) = target.extract::<Vec<i64>>() {
-            self.cross_entropy_index(labels, red, ignore_index, weight)
-        } else {
-            if weight.is_some() {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "weight is only supported with integer-label targets",
-                ));
+        let logits_shape = self.data_ptr.read().unwrap().shape.clone();
+        match crate::array::ml::nn::normalize_cross_entropy_target(target, &logits_shape)? {
+            crate::array::ml::nn::CrossEntropyTarget::Labels(labels) => {
+                self.cross_entropy_index(labels, red, ignore_index, weight)
             }
-            self.cross_entropy_soft(target, red)
+            crate::array::ml::nn::CrossEntropyTarget::Soft(target_array) => {
+                if weight.is_some() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "weight is only supported with integer-label targets",
+                    ));
+                }
+                // Preserve target autograd when the soft target is already a Tensor.
+                let target_tensor = if let Ok(tensor) = target.extract::<PyRef<Tensor>>() {
+                    tensor.clone()
+                } else {
+                    Tensor::from_array(target_array, false)
+                };
+                self.cross_entropy_soft(target_tensor, red)
+            }
         }
     }
 
@@ -1099,8 +1109,7 @@ impl Tensor {
         Ok(res)
     }
 
-    fn cross_entropy_soft(&self, target: &Bound<'_, PyAny>, red: Reduction) -> PyResult<Self> {
-        let target_t = Self::extract_tensor(target)?;
+    fn cross_entropy_soft(&self, target_t: Tensor, red: Reduction) -> PyResult<Self> {
         {
             let p = self.data_ptr.read().unwrap();
             let td = target_t.data_ptr.read().unwrap();
@@ -2331,35 +2340,60 @@ impl Tensor {
                 }
             }
             OpType::SoftCrossEntropyLoss(red) => {
-                // ∂loss/∂logit = (softmax - target_probs) * scale
+                // ∂loss/∂logit = (softmax - target_probs) * scale.
+                // ∂loss/∂target = -log_softmax(logits) * scale.
                 let logits = &node.inputs[0];
                 let target = &node.inputs[1];
+                let p = logits.data_ptr.read().unwrap();
+                let (rows, cols) = (p.nrows(), p.ncols());
+                let shape = p.shape.clone();
+                let scale = red.scale(rows as f64);
+                let upstream = grad.to_vec_f64();
+
                 if logits.requires_grad {
-                    let p = logits.data_ptr.read().unwrap();
                     let t = target.data_ptr.read().unwrap();
-                    let (rows, cols) = (p.nrows(), p.ncols());
-                    let s = red.scale(rows as f64);
-                    let shape = p.shape.clone();
                     let local_data: Vec<f64> = p.with_slice_f64(|d| {
                         t.with_slice_f64(|td| {
                             let mut out = vec![0.0f64; d.len()];
                             out.par_chunks_mut(cols).enumerate().for_each(|(i, chunk)| {
-                                let st = i * cols;
-                                let row = &d[st..st + cols];
-                                let m = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                                let es: f64 = row.iter().map(|&x| (x - m).exp()).sum();
+                                let start = i * cols;
+                                let row = &d[start..start + cols];
+                                let max = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                                let exp_sum: f64 = row.iter().map(|&x| (x - max).exp()).sum();
+                                let grad_scale = scale
+                                    * if red.is_none() { upstream[i] } else { upstream[0] };
                                 for j in 0..cols {
-                                    chunk[j] = ((d[st + j] - m).exp() / es - td[st + j]) * s;
+                                    let softmax = (d[start + j] - max).exp() / exp_sum;
+                                    chunk[j] = (softmax - td[start + j]) * grad_scale;
                                 }
                             });
                             out
                         })
                     });
-                    drop(p); drop(t);
-                    let local_grad = Array::from_flat(local_data, shape);
-                    let ig = grad.mul_array_elementwise(&local_grad).unwrap();
-                    logits.accumulate_grad(&ig);
+                    drop(t);
+                    logits.accumulate_grad(&Array::from_flat(local_data, shape.clone()));
                 }
+
+                if target.requires_grad {
+                    let target_grad: Vec<f64> = p.with_slice_f64(|d| {
+                        let mut out = vec![0.0f64; d.len()];
+                        out.par_chunks_mut(cols).enumerate().for_each(|(i, chunk)| {
+                            let start = i * cols;
+                            let row = &d[start..start + cols];
+                            let max = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                            let log_sum_exp = max
+                                + row.iter().map(|&x| (x - max).exp()).sum::<f64>().ln();
+                            let grad_scale = scale
+                                * if red.is_none() { upstream[i] } else { upstream[0] };
+                            for j in 0..cols {
+                                chunk[j] = -(log_sum_exp - d[start + j]) * grad_scale;
+                            }
+                        });
+                        out
+                    });
+                    target.accumulate_grad(&Array::from_flat(target_grad, shape));
+                }
+                drop(p);
             }
             OpType::NllLoss { ref labels, ignore_index, ref weight, reduction } => {
                 // sparse: ∂loss/∂logp[i,lbl] = factor_i * (-w) / divisor

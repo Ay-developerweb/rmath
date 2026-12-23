@@ -507,6 +507,107 @@ def test_loss_ce_extras():
     assert arr.cross_entropy_loss([0]) == pytest.approx(expect)
 
 
+def test_cross_entropy_accepts_native_label_and_soft_target_containers():
+    import numpy as np
+    import rmath as rm
+    import rmath.nn as nn
+    from rmath.array import Tensor
+
+    logits_values = [[0.9, 0.1], [0.1, 0.8], [0.2, 0.7]]
+    labels = [1, 1, 0]
+    array_logits = rm.Array(logits_values)
+    tensor_logits = Tensor(logits_values)
+    expected_labels = array_logits.cross_entropy_loss(labels)
+
+    label_targets = [
+        rm.Array([1.0, 1.0, 0.0]),
+        rm.Array([[1.0], [1.0], [0.0]]),
+        Tensor([1.0, 1.0, 0.0]),
+        Tensor([[1.0], [1.0], [0.0]]),
+        np.asarray(labels, dtype=np.int64),
+    ]
+    for target in label_targets:
+        assert array_logits.cross_entropy_loss(target) == pytest.approx(expected_labels)
+        assert nn.cross_entropy_loss(array_logits, target) == pytest.approx(expected_labels)
+        assert tensor_logits.cross_entropy_loss(target).to_flat_list() == pytest.approx(
+            [expected_labels]
+        )
+        assert nn.cross_entropy_loss(tensor_logits, target).to_flat_list() == pytest.approx(
+            [expected_labels]
+        )
+
+    soft_values = [[0.0, 1.0], [0.0, 1.0], [1.0, 0.0]]
+    expected_soft = array_logits.cross_entropy_loss(soft_values)
+    soft_targets = [
+        soft_values,
+        rm.Array(soft_values),
+        Tensor(soft_values),
+        np.asarray(soft_values, dtype=np.float64),
+    ]
+    for target in soft_targets:
+        assert array_logits.cross_entropy_loss(target) == pytest.approx(expected_soft)
+        assert nn.cross_entropy_loss(array_logits, target) == pytest.approx(expected_soft)
+        assert tensor_logits.cross_entropy_loss(target).to_flat_list() == pytest.approx(
+            [expected_soft]
+        )
+        assert nn.cross_entropy_loss(tensor_logits, target).to_flat_list() == pytest.approx(
+            [expected_soft]
+        )
+
+    with pytest.raises(ValueError, match="finite integer values"):
+        array_logits.cross_entropy_loss([1.5, 1.0, 0.0])
+
+
+def test_cross_entropy_prefers_exact_soft_target_shape_for_single_class_logits():
+    import rmath as rm
+    from rmath.array import Tensor
+
+    logits = rm.Array([[2.0], [3.0]])
+    soft_targets = [[1.0], [1.0]]
+    expected = logits.cross_entropy_loss(soft_targets)
+
+    assert logits.cross_entropy_loss(rm.Array(soft_targets)) == pytest.approx(expected)
+    assert logits.cross_entropy_loss(Tensor(soft_targets)) == pytest.approx(expected)
+
+    # One-dimensional targets retain the class-label interpretation.
+    assert logits.cross_entropy_loss([0, 0]) == pytest.approx(0.0)
+
+
+def test_soft_cross_entropy_propagates_gradients_to_target_tensor():
+    from rmath.array import Tensor
+
+    logits_values = [[1.0, 2.0], [3.0, 1.0]]
+    target_values = [[0.25, 0.75], [0.8, 0.2]]
+
+    # Mean reduction scales each row's target gradient by 1 / batch size.
+    logits = Tensor(logits_values, requires_grad=True)
+    target = Tensor(target_values, requires_grad=True)
+    logits.cross_entropy_loss(target).backward()
+
+    expected_mean_grad = []
+    for row in logits_values:
+        maximum = max(row)
+        log_sum_exp = maximum + __import__("math").log(
+            sum(__import__("math").exp(value - maximum) for value in row)
+        )
+        expected_mean_grad.extend([-(log_sum_exp - value) / len(logits_values) for value in row])
+    assert target.grad.to_flat_list() == pytest.approx(expected_mean_grad)
+
+    # A per-row loss followed by sum must use each row's upstream gradient.
+    logits_none = Tensor(logits_values, requires_grad=True)
+    target_none = Tensor(target_values, requires_grad=True)
+    logits_none.cross_entropy_loss(target_none, reduction="none").sum().backward()
+
+    expected_sum_grad = []
+    for row in logits_values:
+        maximum = max(row)
+        log_sum_exp = maximum + __import__("math").log(
+            sum(__import__("math").exp(value - maximum) for value in row)
+        )
+        expected_sum_grad.extend([-(log_sum_exp - value) for value in row])
+    assert target_none.grad.to_flat_list() == pytest.approx(expected_sum_grad)
+
+
 def test_loss_kl_div():
     import math
     import rmath.array as ra
