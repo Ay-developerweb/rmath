@@ -72,7 +72,7 @@ pub(crate) fn normalize_cross_entropy_target(
         return Ok(CrossEntropyTarget::Labels(labels));
     }
 
-    if target_array.shape == logits_shape {
+    if target_array.shape.as_slice() == logits_shape {
         return Ok(CrossEntropyTarget::Soft(target_array));
     }
 
