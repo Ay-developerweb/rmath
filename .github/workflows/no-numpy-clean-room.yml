@@ -1,0 +1,89 @@
+name: Clean-room no-NumPy verification
+
+on:
+  push:
+    branches:
+      - verify/no-numpy-clean-room
+
+permissions:
+  contents: read
+
+jobs:
+  no-numpy:
+    name: Linux x64 / Python 3.14 / no NumPy
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Build the portable wheel
+        run: |
+          rm -f .cargo/config.toml
+          python -m pip install --upgrade maturin
+          maturin build --release --manylinux 2014 --out dist
+
+      - name: Install wheel into a clean environment
+        run: |
+          python -m venv "$RUNNER_TEMP/no-numpy"
+          "$RUNNER_TEMP/no-numpy/bin/python" -m pip install --no-index --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
+          "$RUNNER_TEMP/no-numpy/bin/python" -m pip list
+
+      - name: Verify core vectors and arrays without NumPy
+        working-directory: \${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/no-numpy/bin/python" - <<'PY'
+          import importlib.util
+
+          assert importlib.util.find_spec("numpy") is None, "NumPy unexpectedly exists in this environment"
+
+          import rmath
+          from rmath.vector import Vector
+          from rmath.array import Array
+
+          vector = Vector([1.0, 2.0, 3.0])
+          assert vector.sum() == 6.0
+          assert (vector * 2.0).to_list() == [2.0, 4.0, 6.0]
+
+          array = Array([[1.0, 2.0], [3.0, 4.0]])
+          assert array.sum() == 10.0
+
+          print("rmath:", rmath.__file__)
+          print("Vector([1, 2, 3]).sum():", vector.sum())
+          print("Vector arithmetic:", (vector * 2.0).to_list())
+          print("Array([[1, 2], [3, 4]]).sum():", array.sum())
+          print("PASS: core Vector and Array work with no NumPy installed")
+          PY
+
+      - name: Verify NumPy-only input fails safely, not with SIGABRT
+        working-directory: \${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/no-numpy/bin/python" - <<'PY'
+          import subprocess
+          import sys
+
+          code = """
+          from rmath.vector import Vector
+          try:
+              Vector.from_numpy([1.0, 2.0])
+          except ImportError as exc:
+              print(type(exc).__name__)
+          else:
+              raise SystemExit("Expected ImportError when NumPy is unavailable")
+          """
+
+          result = subprocess.run(
+              [sys.executable, "-c", code],
+              capture_output=True,
+              text=True,
+              timeout=30,
+          )
+          assert result.returncode == 0, (
+              f"subprocess exited {result.returncode}; stderr={result.stderr!r}"
+          )
+          assert result.stdout.strip() == "ImportError", result.stdout
+          print("PASS: NumPy interop raises ImportError without aborting Python")
+          PY
