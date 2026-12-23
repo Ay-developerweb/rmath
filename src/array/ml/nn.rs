@@ -25,6 +25,62 @@ fn finish_loss(
     }
 }
 
+/// Normalized target accepted by every cross-entropy entry point.
+pub(crate) enum CrossEntropyTarget {
+    Labels(Vec<i64>),
+    Soft(Array),
+}
+
+/// Convert supported target containers into either class indices or a
+/// probability matrix. One-dimensional and N×1 inputs are class labels;
+/// soft targets must match the logits shape exactly.
+pub(crate) fn normalize_cross_entropy_target(
+    target: &Bound<'_, PyAny>,
+    logits_shape: &[usize],
+) -> PyResult<CrossEntropyTarget> {
+    let target_array = if let Ok(tensor) = target.extract::<PyRef<Tensor>>() {
+        tensor.data_ptr.read().unwrap().clone()
+    } else if let Ok(array) = target.extract::<PyRef<Array>>() {
+        array.clone()
+    } else {
+        Array::new(target.clone(), None).map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err(
+                "target must be class labels shaped (N,) or (N, 1), or soft targets matching logits",
+            )
+        })?
+    };
+
+    let is_label_shape = target_array.shape.len() == 1
+        || (target_array.shape.len() == 2 && target_array.shape[1] == 1);
+
+    if is_label_shape {
+        let values = target_array.to_vec_f64();
+        let mut labels = Vec::with_capacity(values.len());
+        const I64_UPPER_BOUND_EXCLUSIVE: f64 = 9_223_372_036_854_775_808.0;
+        for value in values {
+            if !value.is_finite()
+                || value.fract() != 0.0
+                || value < i64::MIN as f64
+                || value >= I64_UPPER_BOUND_EXCLUSIVE
+            {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "class-label targets must contain finite integer values",
+                ));
+            }
+            labels.push(value as i64);
+        }
+        return Ok(CrossEntropyTarget::Labels(labels));
+    }
+
+    if target_array.shape == logits_shape {
+        return Ok(CrossEntropyTarget::Soft(target_array));
+    }
+
+    Err(pyo3::exceptions::PyValueError::new_err(
+        "cross-entropy targets must be class labels shaped (N,) or (N, 1), or soft targets with the same shape as logits",
+    ))
+}
+
 pub fn register_nn(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.setattr(
         "__doc__",
@@ -657,85 +713,95 @@ impl Array {
         weight: Option<Vec<f64>>,
     ) -> PyResult<Py<PyAny>> {
         let red = Reduction::parse(reduction)?;
-        if let Ok(labels) = target.extract::<Vec<i64>>() {
-            let r = self.nrows();
-            let c = self.ncols();
-            if labels.len() != r {
-                return Err(pyo3::exceptions::PyValueError::new_err("labels len mismatch"));
-            }
-            if let Some(w) = &weight {
-                if w.len() != c {
-                    return Err(pyo3::exceptions::PyValueError::new_err("weight len must equal number of classes"));
+        match crate::array::ml::nn::normalize_cross_entropy_target(target, &self.shape)? {
+            crate::array::ml::nn::CrossEntropyTarget::Labels(labels) => {
+                let r = self.nrows();
+                let c = self.ncols();
+                if labels.len() != r {
+                    return Err(pyo3::exceptions::PyValueError::new_err("labels len mismatch"));
                 }
-            }
-            for &l in &labels {
-                if l != ignore_index && (l < 0 || l as usize >= c) {
-                    return Err(pyo3::exceptions::PyValueError::new_err("label out of range"));
-                }
-            }
-            let (row_losses, valid, wsum) = self.with_slice_f64(|d| {
-                let per_row: Vec<f64> = (0..r).into_par_iter().map(|i| {
-                    let lbl = labels[i];
-                    if lbl == ignore_index {
-                        0.0
-                    } else {
-                        let s = i * c;
-                        let row = &d[s..s + c];
-                        let row_max = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                        let lse = row_max + row.iter().map(|&x| (x - row_max).exp()).sum::<f64>().ln();
-                        let w = weight.as_ref().map_or(1.0, |wv| wv[lbl as usize]);
-                        w * (lse - d[s + lbl as usize])
+                if let Some(w) = &weight {
+                    if w.len() != c {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "weight len must equal number of classes",
+                        ));
                     }
-                }).collect();
-                let valid = labels.iter().filter(|&&l| l != ignore_index).count();
-                let wsum: f64 = labels.iter()
-                    .map(|&l| if l == ignore_index { 0.0 } else { weight.as_ref().map_or(1.0, |wv| wv[l as usize]) })
-                    .sum();
-                (per_row, valid, wsum)
-            });
-            let total: f64 = row_losses.iter().sum();
-            let divisor = match red {
-                Reduction::Mean => {
-                    if weight.is_some() { wsum.max(1e-300) } else { valid.max(1) as f64 }
                 }
-                _ => 1.0,
-            };
-            let none_out = red.is_none().then(|| Array::from_flat(row_losses, vec![r]));
-            return finish_loss(py, red, total, divisor, none_out);
-        }
-        // soft probability targets
-        let tarr = target.extract::<PyRef<Array>>().map_err(|_| {
-            pyo3::exceptions::PyTypeError::new_err("target must be label list or probability Array")
-        })?;
-        if tarr.shape != self.shape {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "soft-target cross entropy requires target shape == input shape",
-            ));
-        }
-        let r = self.nrows();
-        let c = self.ncols();
-        let per_row: Vec<f64> = self.with_slice_f64(|d| {
-            tarr.with_slice_f64(|td| {
-                (0..r).into_par_iter().map(|i| {
-                    let s = i * c;
-                    let row = &d[s..s + c];
-                    let row_max = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                    let lse = row_max + row.iter().map(|&x| (x - row_max).exp()).sum::<f64>().ln();
-                    let mut acc = 0.0;
-                    for j in 0..c {
-                        let ptj = td[s + j];
-                        if ptj != 0.0 {
-                            acc += ptj * (lse - d[s + j]);
+                for &label in &labels {
+                    if label != ignore_index && (label < 0 || label as usize >= c) {
+                        return Err(pyo3::exceptions::PyValueError::new_err("label out of range"));
+                    }
+                }
+                let (row_losses, valid, weight_sum) = self.with_slice_f64(|data| {
+                    let losses: Vec<f64> = (0..r).into_par_iter().map(|i| {
+                        let label = labels[i];
+                        if label == ignore_index {
+                            0.0
+                        } else {
+                            let start = i * c;
+                            let row = &data[start..start + c];
+                            let row_max = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                            let log_sum_exp = row_max
+                                + row.iter().map(|&x| (x - row_max).exp()).sum::<f64>().ln();
+                            let class_weight = weight.as_ref().map_or(1.0, |w| w[label as usize]);
+                            class_weight * (log_sum_exp - data[start + label as usize])
                         }
+                    }).collect();
+                    let valid = labels.iter().filter(|&&label| label != ignore_index).count();
+                    let weight_sum = labels.iter()
+                        .map(|&label| {
+                            if label == ignore_index {
+                                0.0
+                            } else {
+                                weight.as_ref().map_or(1.0, |w| w[label as usize])
+                            }
+                        })
+                        .sum::<f64>();
+                    (losses, valid, weight_sum)
+                });
+                let total: f64 = row_losses.iter().sum();
+                let divisor = match red {
+                    Reduction::Mean => {
+                        if weight.is_some() { weight_sum.max(1e-300) } else { valid.max(1) as f64 }
                     }
-                    acc
-                }).collect::<Vec<f64>>()
-            })
-        });
-        let total: f64 = per_row.iter().sum();
-        let divisor = if r == 0 { 1.0 } else { r as f64 };
-        let none_out = red.is_none().then(|| Array::from_flat(per_row, vec![r]));
-        finish_loss(py, red, total, divisor, none_out)
+                    _ => 1.0,
+                };
+                let none_out = red.is_none().then(|| Array::from_flat(row_losses, vec![r]));
+                finish_loss(py, red, total, divisor, none_out)
+            }
+            crate::array::ml::nn::CrossEntropyTarget::Soft(target_array) => {
+                if weight.is_some() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "weight is only supported with integer-label targets",
+                    ));
+                }
+                let r = self.nrows();
+                let c = self.ncols();
+                let per_row: Vec<f64> = self.with_slice_f64(|data| {
+                    target_array.with_slice_f64(|target_data| {
+                        (0..r).into_par_iter().map(|i| {
+                            let start = i * c;
+                            let row = &data[start..start + c];
+                            let row_max = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                            let log_sum_exp = row_max
+                                + row.iter().map(|&x| (x - row_max).exp()).sum::<f64>().ln();
+                            let mut loss = 0.0;
+                            for j in 0..c {
+                                let probability = target_data[start + j];
+                                if probability != 0.0 {
+                                    loss += probability * (log_sum_exp - data[start + j]);
+                                }
+                            }
+                            loss
+                        }).collect()
+                    })
+                });
+                let total: f64 = per_row.iter().sum();
+                let divisor = if r == 0 { 1.0 } else { r as f64 };
+                let none_out = red.is_none().then(|| Array::from_flat(per_row, vec![r]));
+                finish_loss(py, red, total, divisor, none_out)
+            }
+        }
     }
 
     /// Negative log-likelihood on log-probabilities; `labels` are class
