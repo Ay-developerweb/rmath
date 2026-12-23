@@ -357,11 +357,16 @@ impl Tensor {
         // propagates the previous pass's intermediate gradients again (e.g. 3x
         // instead of 2x for (x * x).sum()).
         let topo = self.build_topo();
-        for tensor in &topo {
-            if tensor.node.is_some() {
-                *tensor.grad.lock().unwrap() = None;
-            }
-        }
+        // Preserve visible intermediate .grad values, but do not feed them back
+        // into this pass. Leaf gradients stay in place and accumulate normally.
+        let saved_intermediate_grads: Vec<(Tensor, Option<Array>)> = topo
+            .iter()
+            .filter(|tensor| tensor.node.is_some())
+            .map(|tensor| {
+                let saved = tensor.grad.lock().unwrap().take();
+                (tensor.clone(), saved)
+            })
+            .collect();
 
         // Seed this pass with d(output)/d(output) = 1.0.
         {
@@ -379,6 +384,19 @@ impl Tensor {
         // Traverse in reverse topological order (sink to sources).
         for tensor in topo.iter().rev() {
             tensor.backward_step();
+        }
+
+        // Restore prior intermediate gradients after this pass has finished
+        // propagating, preserving the public accumulation behavior.
+        for (tensor, saved) in saved_intermediate_grads {
+            if let Some(previous) = saved {
+                let mut current = tensor.grad.lock().unwrap();
+                if let Some(current) = current.as_mut() {
+                    current.add_assign_array(&previous).unwrap();
+                } else {
+                    *current = Some(previous);
+                }
+            }
         }
         Ok(())
     }
