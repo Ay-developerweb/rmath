@@ -299,6 +299,10 @@ v.zip_map(v, lambda a, b: a + b).to_list()   # [2.0, 4.0, 6.0]
 | `pow` | `Vector` | Power (element-wise) |
 | `hypot_scalar` | `Vector` | Hypotenuse sqrt(x^2 + s^2) |
 | `atan2_scalar` | `Vector` | atan2(x, s) |
+| `atan2(other)` | `Vector` | atan2(x[i], other[i]) |
+| `hypot(other)` | `Vector` | sqrt(x[i]^2 + other[i]^2) |
+| `degrees()`, `radians()` | `Vector` | Angle conversion |
+| `asinh()`, `acosh()`, `atanh()` | `Vector` | Inverse hyperbolic functions |
 | `searchsorted` | `list[int]` | Insertion indices in a sorted vector (left side) |
 
 ```python

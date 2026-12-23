@@ -177,6 +177,34 @@ impl Vector {
     pub fn atan2_scalar(&self, x: f64) -> Self {
         self.map_internal(move |y| y.atan2(x))
     }
+    /// Element-wise two-argument arctangent with another vector: `atan2(self[i], x[i])`.
+    pub fn atan2(&self, x: &Vector) -> PyResult<Vector> {
+        self.zip_map_internal(x, |y, x| y.atan2(x))
+    }
+    /// Element-wise hypotenuse with another vector: `sqrt(self[i]^2 + y[i]^2)`.
+    pub fn hypot(&self, y: &Vector) -> PyResult<Vector> {
+        self.zip_map_internal(y, |a, b| a.hypot(b))
+    }
+    /// Convert radians to degrees.
+    pub fn degrees(&self) -> Self {
+        self.map_internal(|x| x.to_degrees())
+    }
+    /// Convert degrees to radians.
+    pub fn radians(&self) -> Self {
+        self.map_internal(|x| x.to_radians())
+    }
+    /// Element-wise inverse hyperbolic sine.
+    pub fn asinh(&self) -> Self {
+        self.map_internal(|x| x.asinh())
+    }
+    /// Element-wise inverse hyperbolic cosine (NaN below 1).
+    pub fn acosh(&self) -> Self {
+        self.map_internal(|x| x.acosh())
+    }
+    /// Element-wise inverse hyperbolic tangent (NaN outside [-1, 1]).
+    pub fn atanh(&self) -> Self {
+        self.map_internal(|x| x.atanh())
+    }
     /// Element-wise linear interpolation between `self` and `other`.
     pub fn lerp_scalar(&self, other: f64, t: f64) -> Self {
         self.map_internal(move |x| x + t * (other - x))
@@ -225,6 +253,13 @@ impl Vector32 {
     pub fn clip(&self, lo: f32, hi: f32) -> Vector32 { self.clamp(lo, hi) }
     pub fn hypot_scalar(&self, y: f32) -> Vector32 { self.map_internal(move |x| x.hypot(y)) }
     pub fn atan2_scalar(&self, x: f32) -> Vector32 { self.map_internal(move |y| y.atan2(x)) }
+    pub fn atan2(&self, x: &Vector32) -> PyResult<Vector32> { self.zip_map_internal(x, |y, x| y.atan2(x)) }
+    pub fn hypot(&self, y: &Vector32) -> PyResult<Vector32> { self.zip_map_internal(y, |a, b| a.hypot(b)) }
+    pub fn degrees(&self) -> Vector32 { self.map_internal(|x| x.to_degrees()) }
+    pub fn radians(&self) -> Vector32 { self.map_internal(|x| x.to_radians()) }
+    pub fn asinh(&self) -> Vector32 { self.map_internal(|x| x.asinh()) }
+    pub fn acosh(&self) -> Vector32 { self.map_internal(|x| x.acosh()) }
+    pub fn atanh(&self) -> Vector32 { self.map_internal(|x| x.atanh()) }
     pub fn lerp_scalar(&self, other: f32, t: f32) -> Vector32 { self.map_internal(move |x| x + t * (other - x)) }
 
     pub fn sigmoid(&self) -> Vector32 { self.map_internal(|x| 1.0_f32 / (1.0_f32 + (-x).exp())) }

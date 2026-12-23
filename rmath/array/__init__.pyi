@@ -1188,7 +1188,7 @@ class Array:
             5.0
         """
         ...
-    def rank(self) -> int:
+    def rank(self, tol: Optional[float] = None) -> int:
         """Numerical rank of the matrix.
 
         Returns:
@@ -1267,7 +1267,7 @@ class Array:
                    [ 1.0000,  1.4142]])
         """
         ...
-    def pseudo_inv(self) -> "Array":
+    def pseudo_inv(self, rcond: Optional[float] = None) -> "Array":
         """Moore-Penrose pseudo-inverse.
 
         Returns:

@@ -7,7 +7,7 @@ Provides highly optimized matrix operations including:
     - Decompositions (QR, SVD, Cholesky, Eigh).
     - Norms and Rank calculations.
 """
-from typing import Union, Tuple, List
+from typing import Optional, Union, Tuple, List
 from .array import Array
 from .vector import Vector
 
@@ -54,10 +54,10 @@ def cholesky(a: Any) -> Array:
 def transpose(a: Any) -> Array:
     """Reverse all axes of an array (NumPy rule). For batches use ``Array.swapaxes(-1, -2)``."""
     ...
-def rank(a: Any) -> int:
-    """Compute the numerical rank of a matrix."""
+def rank(a: Any, tol: Optional[float] = None) -> int:
+    """Numerical rank. Singular values <= tol count as zero (default eps * max(M, N) * sigma_max, as in NumPy)."""
     ...
-def pseudo_inv(a: Any) -> Array:
+def pseudo_inv(a: Any, rcond: Optional[float] = None) -> Array:
     """Compute the Moore-Penrose pseudo-inverse."""
     ...
 

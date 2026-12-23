@@ -130,7 +130,8 @@ impl Array {
     }
 
     /// Estimate the rank of the matrix using SVD.
-    pub fn rank(&self, py: Python<'_>) -> usize { py.allow_threads(|| self.rank_internal()) }
+    #[pyo3(signature = (tol = None))]
+    pub fn rank(&self, py: Python<'_>, tol: Option<f64>) -> usize { py.allow_threads(|| self.rank_internal(tol)) }
 
     /// Compute the trace (sum of diagonal elements) of a square matrix.
     pub fn trace(&self) -> PyResult<f64> {
@@ -205,7 +206,8 @@ impl Array {
     pub fn cholesky(&self, py: Python<'_>) -> PyResult<Self> { py.allow_threads(|| self.cholesky_internal()) }
 
     /// Compute the Moore-Penrose pseudo-inverse of the matrix using SVD.
-    pub fn pseudo_inv(&self, py: Python<'_>) -> PyResult<Self> { py.allow_threads(|| self.pseudo_inv_internal()) }
+    #[pyo3(signature = (rcond = None))]
+    pub fn pseudo_inv(&self, py: Python<'_>, rcond: Option<f64>) -> PyResult<Self> { py.allow_threads(|| self.pseudo_inv_internal(rcond)) }
 
     pub fn gram_matrix(&self) -> Self {
         let r = self.nrows();
@@ -260,30 +262,67 @@ impl Array {
     }
 }
 
+// ── Input coercion ───────────────────────────────────────────────────────────
+
+/// Turn an Array, Tensor, Vector, NumPy array or nested list into an `Array`.
+fn coerce_array(obj: &Bound<'_, PyAny>) -> PyResult<Array> {
+    let py = obj.py();
+    if let Ok(t) = obj.extract::<PyRef<crate::array::autograd::Tensor>>() {
+        return Ok(t.data_ptr.read().unwrap().clone());
+    }
+    py.get_type::<Array>()
+        .call1((obj,))
+        .and_then(|r| r.extract::<Array>())
+        .map_err(|e| {
+            let ty = obj
+                .get_type()
+                .name()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|_| "object".to_string());
+            pyo3::exceptions::PyTypeError::new_err(format!(
+                "expected an Array, NumPy array or nested list of numbers, got {}: {}",
+                ty, e
+            ))
+        })
+}
+
+/// Run `f` on the matrix behind `obj` without copying when it already is an `Array`.
+fn with_matrix<R>(obj: &Bound<'_, PyAny>, f: impl FnOnce(&Array) -> PyResult<R>) -> PyResult<R> {
+    if let Ok(a) = obj.extract::<PyRef<Array>>() {
+        return f(&a);
+    }
+    let owned = coerce_array(obj)?;
+    f(&owned)
+}
+
 // ── Functional API ───────────────────────────────────────────────────────────
 
 /// Compute the inverse of a square, non-singular matrix. Returns an Array with the same shape as the input.
 #[pyfunction]
 #[pyo3(name = "inv")]
-pub fn inv(py: Python<'_>, a: &Array) -> PyResult<Array> { py.allow_threads(|| a.inv_internal()) }
+pub fn inv(py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<Array> {
+    with_matrix(a, |a| py.allow_threads(|| a.inv_internal()))
+}
 
 /// Compute the determinant of a square matrix and return it as a float.
 #[pyfunction]
 #[pyo3(name = "det")]
-pub fn det(py: Python<'_>, a: &Array) -> PyResult<f64> { py.allow_threads(|| a.det_internal()) }
+pub fn det(py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<f64> {
+    with_matrix(a, |a| py.allow_threads(|| a.det_internal()))
+}
 
 /// Return `(sign, logabsdet)` for a square matrix, avoiding direct determinant overflow or underflow.
 #[pyfunction]
 #[pyo3(name = "slogdet")]
-pub fn slogdet(py: Python<'_>, a: &Array) -> PyResult<(f64, f64)> {
-    py.allow_threads(|| a.slogdet_internal())
+pub fn slogdet(py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<(f64, f64)> {
+    with_matrix(a, |a| py.allow_threads(|| a.slogdet_internal()))
 }
 
 /// Solve the linear system `A x = b`. `A` must be square; `b` may be an Array, Tensor, or Vector.
 #[pyfunction]
 #[pyo3(name = "solve")]
-pub fn solve<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    solve_dispatch(a, b)
+pub fn solve<'py>(a: &Bound<'py, PyAny>, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    with_matrix(a, |a| solve_dispatch(a, b))
 }
 
 fn solve_dispatch<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
@@ -305,57 +344,78 @@ fn solve_dispatch<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
         let res = py.allow_threads(move || this.solve_vector_internal(&rhs))?;
         return Ok(Vector::new(res).into_pyobject(py)?.into_any().into());
     }
-    Err(pyo3::exceptions::PyTypeError::new_err(
-        "Expected Array, Tensor, or Vector",
-    ))
+    // NumPy array or nested list: same result type as an Array right-hand side.
+    let rhs = coerce_array(b)?;
+    let res = py.allow_threads(|| a.solve_internal(&rhs))?;
+    Ok(res.into_pyobject(py)?.into_any().into())
 }
 
 /// Estimate the numerical rank of a matrix using its singular values.
-#[pyfunction]
+///
+/// Singular values at or below `tol` count as zero. The default is
+/// `eps * max(M, N) * sigma_max`, the same rule as `numpy.linalg.matrix_rank`.
+#[pyfunction(signature = (a, tol = None))]
 #[pyo3(name = "rank")]
-pub fn rank(py: Python<'_>, a: &Array) -> usize { py.allow_threads(|| a.rank_internal()) }
+pub fn rank(py: Python<'_>, a: &Bound<'_, PyAny>, tol: Option<f64>) -> PyResult<usize> {
+    with_matrix(a, |a| Ok(py.allow_threads(|| a.rank_internal(tol))))
+}
 
 /// Return the matrix transpose. One-dimensional inputs are returned unchanged.
 #[pyfunction]
 #[pyo3(name = "transpose")]
-pub fn transpose(a: &Array) -> Array { a.transpose_full_internal() }
+pub fn transpose(a: &Bound<'_, PyAny>) -> PyResult<Array> {
+    with_matrix(a, |a| Ok(a.transpose_full_internal()))
+}
 
 /// Compute a QR decomposition. Returns `(Q, R)`; `mode` may be `reduced` or `complete`.
 #[pyfunction(signature = (a, mode = "reduced"))]
 #[pyo3(name = "qr")]
-pub fn qr(py: Python<'_>, a: &Array, mode: &str) -> PyResult<(Array, Array)> { py.allow_threads(|| a.qr_opts_internal(mode)) }
+pub fn qr(py: Python<'_>, a: &Bound<'_, PyAny>, mode: &str) -> PyResult<(Array, Array)> {
+    with_matrix(a, |a| py.allow_threads(|| a.qr_opts_internal(mode)))
+}
 
 /// Compute the singular value decomposition. Returns `(U, S, Vt)`, or only `S` when `compute_uv=False`. `full_matrices` selects full or reduced factors.
 #[pyfunction(signature = (a, full_matrices = false, compute_uv = true))]
 #[pyo3(name = "svd")]
 pub fn svd(
     py: Python<'_>,
-    a: &Array,
+    a: &Bound<'_, PyAny>,
     full_matrices: bool,
     compute_uv: bool,
 ) -> PyResult<PyObject> {
-    if !compute_uv {
-        let s = py.allow_threads(|| a.svd_values_internal());
-        return Ok(s.into_pyobject(py)?.into_any().unbind());
-    }
-    let (u, s, vt) = py.allow_threads(|| a.svd_opts_internal(full_matrices));
-    Ok((u, s, vt).into_pyobject(py)?.into_any().unbind())
+    with_matrix(a, |a| {
+        if !compute_uv {
+            let s = py.allow_threads(|| a.svd_values_internal());
+            return Ok(s.into_pyobject(py)?.into_any().unbind());
+        }
+        let (u, s, vt) = py.allow_threads(|| a.svd_opts_internal(full_matrices));
+        Ok((u, s, vt).into_pyobject(py)?.into_any().unbind())
+    })
 }
 
 /// Compute eigenvalues and eigenvectors of a symmetric matrix. Returns `(values, vectors)`.
 #[pyfunction]
 #[pyo3(name = "eigh")]
-pub fn eigh(py: Python<'_>, a: &Array) -> PyResult<(Vector, Array)> { py.allow_threads(|| a.eigh_internal()) }
+pub fn eigh(py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<(Vector, Array)> {
+    with_matrix(a, |a| py.allow_threads(|| a.eigh_internal()))
+}
 
 /// Compute the lower-triangular Cholesky factor `L` such that `A = L @ L.T`; the input must be positive definite.
 #[pyfunction]
 #[pyo3(name = "cholesky")]
-pub fn cholesky(py: Python<'_>, a: &Array) -> PyResult<Array> { py.allow_threads(|| a.cholesky_internal()) }
+pub fn cholesky(py: Python<'_>, a: &Bound<'_, PyAny>) -> PyResult<Array> {
+    with_matrix(a, |a| py.allow_threads(|| a.cholesky_internal()))
+}
 
 /// Compute the Moore-Penrose pseudo-inverse of a matrix using singular value decomposition.
-#[pyfunction]
+///
+/// Singular values at or below `rcond * sigma_max` are treated as zero. The default is
+/// `eps * max(M, N)`, the same as `numpy.linalg.pinv`.
+#[pyfunction(signature = (a, rcond = None))]
 #[pyo3(name = "pseudo_inv")]
-pub fn pseudo_inv(py: Python<'_>, a: &Array) -> PyResult<Array> { py.allow_threads(|| a.pseudo_inv_internal()) }
+pub fn pseudo_inv(py: Python<'_>, a: &Bound<'_, PyAny>, rcond: Option<f64>) -> PyResult<Array> {
+    with_matrix(a, |a| py.allow_threads(|| a.pseudo_inv_internal(rcond)))
+}
 
 impl Array {
     pub fn inv_internal(&self) -> PyResult<Self> {
@@ -501,11 +561,16 @@ impl Array {
         Ok((sign, logabs))
     }
 
-    pub fn rank_internal(&self) -> usize {
+    pub fn rank_internal(&self, tol: Option<f64>) -> usize {
         let m = self.to_mat();
+        let (rows, cols) = (m.nrows(), m.ncols());
+        if rows == 0 || cols == 0 {
+            return 0;
+        }
         let svd = m.thin_svd().unwrap();
         let s = svd.S().column_vector();
-        let tol = 1e-10 * s[0].abs().max(1.0);
+        let smax = (0..s.nrows()).map(|i| s[i].abs()).fold(0.0_f64, f64::max);
+        let tol = tol.unwrap_or(f64::EPSILON * rows.max(cols) as f64 * smax);
         (0..s.nrows()).filter(|&i| s[i].abs() > tol).count()
     }
 
@@ -746,9 +811,11 @@ impl Array {
         }
     }
 
-    pub fn pseudo_inv_internal(&self) -> PyResult<Self> {
+    pub fn pseudo_inv_internal(&self, rcond: Option<f64>) -> PyResult<Self> {
         let (u, s_vec, vt) = self.svd_internal();
-        let tol = 1e-10;
+        let rcond = rcond.unwrap_or(f64::EPSILON * self.nrows().max(self.ncols()) as f64);
+        let smax = s_vec.with_slice(|s| s.iter().fold(0.0_f64, |m, &x| m.max(x.abs())));
+        let tol = rcond * smax;
         let k = s_vec.len_internal();
         let mut s_inv_data = vec![0.0; k * k];
         s_vec.with_slice(|s| {

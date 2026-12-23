@@ -332,9 +332,9 @@ print(logits.cross_entropy_loss([1, 1, 0]))  # 0.849
 | `svd` | `() -> (U, S, V)` | SVD |
 | `eigh` | `() -> (vals, vecs)` | Eigendecomposition (symmetric) |
 | `cholesky` | `() -> Array` | Cholesky decomposition |
-| `pseudo_inv` | `() -> Array` | Moore-Penrose inverse |
+| `pseudo_inv` | `(rcond=None) -> Array` | Moore-Penrose inverse |
 | `trace` | `() -> float` | Trace |
-| `rank` | `() -> int` | Matrix rank |
+| `rank` | `(tol=None) -> int` | Matrix rank |
 | `norm_frobenius` | `() -> float` | Frobenius norm |
 | `covariance` | `() -> Array` | Covariance matrix |
 | `correlation_matrix` | `() -> Array` | Correlation matrix |
