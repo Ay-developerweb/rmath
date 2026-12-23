@@ -10,7 +10,7 @@ verified against the spec text (not memory).
 - `x > s`, `x < s`, `x >= s`, `x <= s`, `x == s`, `x != s` and all reflected
   forms (`s > x`, …) return an **`Array` with `dtype == "bool"`** — the same type as
   `x`, never a separate mask class. Works against scalars, `Array`, `Tensor`, `Vector`.
-- Storage: **bit-packed, 1 bit/element** (8x smaller than numpy's 1-byte bool),
+- Storage: **bit-packed, 1 bit/element** (8x smaller than numpy's 1-byte bool, 64x smaller than f64),
   internal only. Bit-packing is invisible in the contract: users see `dtype == "bool"`.
 - `Tensor` operators (`t > 0.5`) return the same `Array[bool]`, so masks can flow
   through the autograd graph (masking, `where`, boolean indexing).

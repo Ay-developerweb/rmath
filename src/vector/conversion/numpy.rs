@@ -5,6 +5,20 @@ use pyo3::prelude::*;
 
 use crate::vector::core::{Vector, Vector32, VectorBool, VectorInt, VectorInt32};
 
+/// Name of a dtype given as a string (`"bool"`) or a Python/NumPy type
+/// (`bool`, `float`, `int`, `numpy.float32`, ...).
+fn dtype_name(dtype: &Bound<'_, PyAny>) -> PyResult<String> {
+    if let Ok(s) = dtype.extract::<String>() {
+        return Ok(s);
+    }
+    if let Ok(name) = dtype.getattr("__name__").and_then(|n| n.extract::<String>()) {
+        return Ok(name);
+    }
+    Err(pyo3::exceptions::PyTypeError::new_err(
+        "dtype must be a string such as 'float64' or 'bool', or a type such as bool, float, int",
+    ))
+}
+
 #[pymethods]
 impl Vector {
     /// Cast vector to a different dtype.
@@ -17,7 +31,9 @@ impl Vector {
     ///     'float32'
     ///     >>> Vector([0.0, 2.0]).astype("bool").dtype
     ///     'bool'
-    pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
+    pub fn astype(&self, dtype: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let dtype_owned = dtype_name(dtype)?;
+        let dtype: &str = &dtype_owned;
         Python::with_gil(|py| {
             match dtype.to_lowercase().as_str() {
                 "float64" | "f64" | "float" | "double" => Ok(self.clone().into_py(py)),
@@ -85,7 +101,9 @@ impl Vector {
 
 #[pymethods]
 impl Vector32 {
-    pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
+    pub fn astype(&self, dtype: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let dtype_owned = dtype_name(dtype)?;
+        let dtype: &str = &dtype_owned;
         Python::with_gil(|py| {
             match dtype.to_lowercase().as_str() {
                 "float32" | "f32" | "single" => Ok(self.clone().into_py(py)),
@@ -268,7 +286,9 @@ impl VectorInt32 {
 
 #[pymethods]
 impl VectorInt {
-    pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
+    pub fn astype(&self, dtype: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let dtype_owned = dtype_name(dtype)?;
+        let dtype: &str = &dtype_owned;
         Python::with_gil(|py| {
             match dtype.to_lowercase().as_str() {
                 "int64" | "i64" | "int" => Ok(self.clone().into_py(py)),
@@ -292,7 +312,9 @@ impl VectorInt {
 }
 #[pymethods]
 impl VectorInt32 {
-    pub fn astype(&self, dtype: &str) -> PyResult<PyObject> {
+    pub fn astype(&self, dtype: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        let dtype_owned = dtype_name(dtype)?;
+        let dtype: &str = &dtype_owned;
         Python::with_gil(|py| {
             match dtype.to_lowercase().as_str() {
                 "int32" | "i32" => Ok(self.clone().into_py(py)),

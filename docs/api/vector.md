@@ -17,7 +17,7 @@ import rmath as rm           # also works
 | `Vector32` | f32 | 32-bit float vector (same API as Vector) |
 | `VectorInt` | i64 | 64-bit integer vector |
 | `VectorInt32` | i32 | 32-bit integer vector |
-| `VectorBool` | 1-bit packed | Boolean mask vector (8x smaller than f64) |
+| `VectorBool` | 1-bit packed | Boolean mask vector (64x smaller than f64, 8x smaller than a NumPy `bool` array) |
 | `ComplexVector` | f64 pairs | Complex numbers (to_mags, to_phases) |
 
 ### Aliases
@@ -105,7 +105,7 @@ See [RNG / Generators](/api/rng).
 | `zeros` | `(n, dtype=None) -> Vector` | Zeros |
 | `ones` | `(n, dtype=None) -> Vector` | Ones |
 | `full` | `(n, val) -> Vector` | Fill value |
-| `arange` | `(start, stop, step) -> VectorInt` | Range (int) |
+| `arange` | `(start, stop, step) -> VectorInt` | Range (int). With float arguments it returns a float `Vector`, see "Lazy ranges" below |
 | `range` | `(start, stop, step) -> VectorInt` | Range (int) |
 | `linspace` | `(start, stop, num) -> Vector` | Evenly spaced |
 | `rand` | `(n, seed=None) -> Vector` | Uniform [0, 1) |
@@ -288,3 +288,24 @@ a = v.into_array()       # Vector -> Array (column)
 
 - [Vector class](vector-class.md) — instance methods for Vector/Vector32
 - [VectorInt class](vector-int.md) — integer vector operations
+
+
+## Masks
+
+`gt_mask`, `lt_mask` and `eq_mask` return a `VectorBool` on integer vectors and a
+0.0/1.0 `Vector` on float vectors (`Vector32` for `Vector32`). Every consumer accepts
+both, plus NumPy boolean arrays and lists of bools:
+`filter_by_mask`, `filter_by_masks` (any mix of mask types), `where_`.
+For large data the bit-packed form is smaller and faster downstream; get it with
+`v.gt_mask(t).astype(bool)`. `astype` accepts the Python types `bool`, `float` and `int`
+as well as strings.
+
+`nbytes` is available on every vector type, and `nonzero()` on `Vector`/`Vector32`
+as well as `VectorBool`.
+
+## Lazy ranges
+
+`rv.arange(0.0, n, 1.0)` with float arguments returns a float `Vector` backed by a
+range description instead of an allocated buffer: it costs a few bytes whatever `n` is,
+and indexing, slicing, `sum`, `min` and `max` work without materializing it. Most other
+operations (arithmetic, comparisons, masks) materialize a normal dense `Vector`.

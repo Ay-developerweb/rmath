@@ -10,11 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `ComplexVector` can now be read: indexing and slicing, iteration, `repr`, `to_list()`, `to_numpy()`, `.real`, `.imag` and `ComplexVector.from_complex(...)`
 - `Tensor.backward(retain_graph=False)`
+- `Vector`/`Vector32`/`VectorInt`/`VectorInt32` gain `nbytes`; `Vector`/`Vector32` gain `nonzero()`; `VectorBool.to_list()` (alias of `tolist()`)
+- `astype` on the vector types accepts the Python types `bool`, `float` and `int` as well as strings
 
 ### Fixed
 - `rmath.stats.describe()` returned a wrong `skewness`; it now matches `rmath.stats.skewness()` (kurtosis is unchanged)
 - Using the package without NumPy installed aborted the process; NumPy-array inputs now raise `ImportError`, the core types work without it, and a panic raises a Python exception instead of aborting
 - Calling `backward()` a second time on the same result now raises `RuntimeError` instead of silently adding the gradients again (pass `retain_graph=True` to accumulate on purpose)
+- `filter_by_masks` accepts `VectorBool` masks (and any mix of mask types), and `where_` accepts 0.0/1.0 float masks, matching `filter_by_mask`
+- Docs: `VectorBool` is 64x smaller than f64 (not 8x); float-argument `arange` lazy ranges and the mask types are documented
 - Type stubs: `to_numpy` no longer claims to accept arguments on the Vector types; the README says `to_numpy(copy=False)` belongs to `Array` only
 
 ## [0.2.0] - 2026-12-22
