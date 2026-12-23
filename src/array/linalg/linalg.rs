@@ -44,6 +44,28 @@ pub fn register_linalg(m: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
+/// Factor a square row-major matrix in place using faer's partial-pivot LU.
+/// Both determinant APIs share this factorization so their pivot decisions agree.
+fn factorize_determinant_lu(a: &mut [f64], n: usize) -> usize {
+    use faer::linalg::lu::partial_pivoting::factor as lu_faer;
+
+    let params = <lu_faer::PartialPivLuParams as faer::Auto<f64>>::auto();
+    let scratch =
+        lu_faer::lu_in_place_scratch::<usize, f64>(n, n, Par::rayon(0), params.into());
+    let mut perm = vec![0usize; n];
+    let mut perm_inv = vec![0usize; n];
+    let mat = unsafe { MatMut::from_raw_parts_mut(a.as_mut_ptr(), n, n, n as isize, 1) };
+    let (info, _perm) = lu_faer::lu_in_place(
+        mat,
+        &mut perm,
+        &mut perm_inv,
+        Par::rayon(0),
+        faer::dyn_stack::MemStack::new(&mut faer::dyn_stack::MemBuffer::new(scratch)),
+        params.into(),
+    );
+    info.transposition_count
+}
+
 #[pymethods]
 impl Array {
 
@@ -437,20 +459,19 @@ impl Array {
         self.assert_square("det")?;
         let n = self.nrows();
         let mut a = self.to_vec_f64();
-        match blocked_lu(&mut a, n, n) {
-            None => Ok(0.0),
-            Some(pivots) => {
-                let mut d = 1.0f64;
-                let mut swaps = 0usize;
-                for i in 0..n {
-                    if pivots[i] != i {
-                        swaps += 1;
-                    }
-                    d *= a[i * n + i];
-                }
-                Ok(if swaps % 2 == 1 { -d } else { d })
-            }
+        if a.iter().any(|v| !v.is_finite()) {
+            return Ok(f64::NAN);
         }
+
+        let transpositions = factorize_determinant_lu(&mut a, n);
+        let mut determinant = 1.0f64;
+        for i in 0..n {
+            determinant *= a[i * n + i];
+        }
+        if transpositions % 2 == 1 {
+            determinant = -determinant;
+        }
+        Ok(determinant)
     }
 
     pub fn slogdet_internal(&self) -> PyResult<(f64, f64)> {
@@ -460,23 +481,8 @@ impl Array {
         if a.iter().any(|v| !v.is_finite()) {
             return Ok((f64::NAN, f64::NAN));
         }
-        // faer low-level partial-pivot LU: measured 1.1-1.3x faster than the
-        // in-house blocked_lu and beats numpy's slogdet (lu_bench race).
-        use faer::linalg::lu::partial_pivoting::factor as lu_faer;
-        let params = <lu_faer::PartialPivLuParams as faer::Auto<f64>>::auto();
-        let scratch =
-            lu_faer::lu_in_place_scratch::<usize, f64>(n, n, Par::rayon(0), params.into());
-        let mut perm = vec![0usize; n];
-        let mut perm_inv = vec![0usize; n];
-        let mat = unsafe { MatMut::from_raw_parts_mut(a.as_mut_ptr(), n, n, n as isize, 1) };
-        let (info, _perm) = lu_faer::lu_in_place(
-            mat,
-            &mut perm,
-            &mut perm_inv,
-            Par::rayon(0),
-            faer::dyn_stack::MemStack::new(&mut faer::dyn_stack::MemBuffer::new(scratch)),
-            params.into(),
-        );
+
+        let transpositions = factorize_determinant_lu(&mut a, n);
         let mut sign = 1.0f64;
         let mut logabs = 0.0f64;
         for i in 0..n {
@@ -489,7 +495,7 @@ impl Array {
             }
             logabs += u.abs().ln();
         }
-        if info.transposition_count % 2 == 1 {
+        if transpositions % 2 == 1 {
             sign = -sign;
         }
         Ok((sign, logabs))
