@@ -14,39 +14,35 @@ jobs:
   no-numpy:
     name: Linux x64 / Python 3.14 / no NumPy
     runs-on: ubuntu-22.04
-    container:
-      image: quay.io/pypa/manylinux2014_x86_64
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
+      # Keep GitHub Actions (including Node-based actions and cleanup) on the
+      # Ubuntu host. Run only the wheel build and Python checks in manylinux2014.
+      - name: Build portable wheel and verify in a clean no-NumPy environment
         run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/io" \
+            -w /io \
+            quay.io/pypa/manylinux2014_x86_64 \
+            bash -euxo pipefail -c '
+              export PATH="/opt/python/cp314-cp314/bin:$PATH"
+              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+              export PATH="$HOME/.cargo/bin:$PATH"
+              rm -f .cargo/config.toml
+              python -m pip install --upgrade maturin
+              maturin build --release --manylinux 2014 --out dist
 
-      - name: Build the manylinux2014 wheel
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          export PATH="/opt/python/cp314-cp314/bin:$PATH"
-          rm -f .cargo/config.toml
-          python -m pip install --upgrade maturin
-          maturin build --release --manylinux 2014 --out dist
+              python -m venv /tmp/no-numpy
+              /tmp/no-numpy/bin/python -m pip install --no-index --no-deps dist/*.whl
+              /tmp/no-numpy/bin/python -m pip list
 
-      - name: Install wheel into a clean environment
-        run: |
-          export PATH="/opt/python/cp314-cp314/bin:$PATH"
-          python -m venv "$RUNNER_TEMP/no-numpy"
-          "$RUNNER_TEMP/no-numpy/bin/python" -m pip install --no-index --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
-          "$RUNNER_TEMP/no-numpy/bin/python" -m pip list
-
-      - name: Verify core vectors and arrays without NumPy
-        working-directory: ${{ runner.temp }}
-        run: |
-          "$RUNNER_TEMP/no-numpy/bin/python" - <<'PY'
+              cd /tmp
+              /tmp/no-numpy/bin/python - <<'"'"'PY'"'"'
           import importlib.util
 
-          assert importlib.util.find_spec("numpy") is None, "NumPy unexpectedly exists in this environment"
+          assert importlib.util.find_spec("numpy") is None, "NumPy unexpectedly exists"
 
           import rmath
           from rmath.vector import Vector
@@ -60,16 +56,13 @@ jobs:
           assert array.sum() == 10.0
 
           print("rmath:", rmath.__file__)
-          print("Vector([1, 2, 3]).sum():", vector.sum())
+          print("Vector sum:", vector.sum())
           print("Vector arithmetic:", (vector * 2.0).to_list())
-          print("Array([[1, 2], [3, 4]]).sum():", array.sum())
+          print("Array sum:", array.sum())
           print("PASS: core Vector and Array work with no NumPy installed")
           PY
 
-      - name: Verify NumPy-only input fails safely, not with SIGABRT
-        working-directory: ${{ runner.temp }}
-        run: |
-          "$RUNNER_TEMP/no-numpy/bin/python" - <<'PY'
+              /tmp/no-numpy/bin/python - <<'"'"'PY'"'"'
           import subprocess
           import sys
 
@@ -95,3 +88,4 @@ jobs:
           assert result.stdout.strip() == "ImportError", result.stdout
           print("PASS: NumPy interop raises ImportError without aborting Python")
           PY
+            '
