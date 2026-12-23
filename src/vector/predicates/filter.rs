@@ -858,7 +858,7 @@ unsafe fn fused_filter_where_f64_avx2(
     use std::arch::x86_64::*;
 
     let n = src.len();
-    let mut out = Vec::with_capacity(n);
+    let mut out: Vec<f64> = Vec::with_capacity(n);
     let dst = out.as_mut_ptr();
     let mut written = 0usize;
     let simd_end = n / 4 * 4;
