@@ -1,0 +1,55 @@
+name: Filter where benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'src/vector/predicates/filter.rs'
+      - 'benchmarks/benchmark_filter_where.py'
+      - '.github/workflows/filter-where-benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Linux x64 / filter_where crossover
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: filter-where-benchmark-portable
+
+      - name: Drop target-cpu=native
+        run: rm -f .cargo/config.toml
+
+      - name: Install benchmark tooling
+        run: pip install maturin numpy
+
+      - name: Build release wheel
+        run: maturin build --release --out dist
+
+      - name: Install wheel
+        run: pip install --no-index --find-links dist rmath-py
+
+      - name: Run crossover benchmark
+        working-directory: ${{ runner.temp }}
+        run: |
+          lscpu | grep -E 'Model name|CPU\(s\)' || true
+          python "${{ github.workspace }}/benchmarks/benchmark_filter_where.py" \
+            --sizes 1000 10000 100000 1000000 10000000 \
+            | tee filter-where-benchmark.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: filter-where-benchmark
+          path: ${{ runner.temp }}/filter-where-benchmark.txt
+          retention-days: 7
