@@ -43,6 +43,7 @@ jobs:
       - name: Run crossover benchmark
         working-directory: ${{ runner.temp }}
         run: |
+          set -o pipefail
           lscpu | grep -E 'Model name|CPU\(s\)' || true
           python "${{ github.workspace }}/benchmarks/benchmark_filter_where.py" \
             --sizes 1000 10000 100000 1000000 10000000 \
