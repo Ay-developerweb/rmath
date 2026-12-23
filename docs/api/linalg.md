@@ -17,6 +17,15 @@ Q, R = la.qr(A)
 U, S, V = la.svd(A)
 ```
 
+## Inputs
+
+Every function accepts an `Array`, a `Tensor`, a NumPy array or a nested list of numbers.
+`solve(a, b)` takes the same types for `b` (and `Vector`); a NumPy or list right-hand
+side returns an `Array`.
+
+`rank(a, tol=None)` counts singular values above `tol`; the default is
+`eps * max(M, N) * sigma_max`, as in `numpy.linalg.matrix_rank`.
+
 ## Namespace
 
 | Category | Names |
@@ -32,8 +41,8 @@ U, S, V = la.svd(A)
 | `det` | `(a) -> float` | Determinant |
 | `slogdet` | `(a) -> (sign, logabsdet)` | Sign + log of |determinant| |
 | `inv` | `(a) -> Array` | Matrix inverse |
-| `pseudo_inv` | `(a) -> Array` | Moore-Penrose pseudo-inverse |
-| `rank` | `(a) -> int` | Numerical rank |
+| `pseudo_inv` | `(a, rcond=None) -> Array` | Moore-Penrose pseudo-inverse |
+| `rank` | `(a, tol=None) -> int` | Numerical rank |
 | `transpose` | `(a) -> Array` | Transpose |
 | `solve` | `(a, b) -> Array` | Solve Ax = b |
 | `qr` | `(a, mode='reduced') -> (Q, R)` | QR decomposition |
@@ -155,13 +164,16 @@ Array([
 ### pseudo_inv
 
 ```text
-la.pseudo_inv(matrix) -> Array
+la.pseudo_inv(matrix, rcond=None) -> Array
 ```
 
 Moore-Penrose pseudo-inverse. Works for non-square and rank-deficient matrices.
+Singular values at or below `rcond * sigma_max` are treated as zero; the default is
+`eps * max(M, N)`, the same as `numpy.linalg.pinv`.
 
 - **Args:**
     - `matrix` (Array): 2D matrix (any shape).
+    - `rcond` (float, optional): relative cutoff.
 
 - **Returns:**
     - `Array`: Pseudo-inverse matrix.
