@@ -31,13 +31,23 @@ def test_filter_where_f64_matches_python_comparisons_at_word_boundaries(size, mo
     data = rm.Vector([float(i) for i in range(size)])
     first = rm.Vector(values)
     second = rm.Vector(secondary)
-    conditions = [(first, "gt", 0.0), (second, "le", 1.0), (first, "ne", 2.0)]
+    conditions = [
+        (first, "lt", -2.0),
+        (first, "gt", 0.0),
+        (second, "le", 1.0),
+        (second, "ge", -1.0),
+        (first, "eq", 3.0),
+        (first, "ne", 2.0),
+    ]
 
     expected = []
     for i in range(size):
         results = [
+            _matches(values[i], "lt", -2.0),
             _matches(values[i], "gt", 0.0),
             _matches(secondary[i], "le", 1.0),
+            _matches(secondary[i], "ge", -1.0),
+            _matches(values[i], "eq", 3.0),
             _matches(values[i], "ne", 2.0),
         ]
         keep = all(results) if mode == "all" else any(results)
