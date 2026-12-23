@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - verify/no-numpy-clean-room
+      - fix/no-numpy-interop-guards
 
 permissions:
   contents: read
@@ -81,7 +82,7 @@ jobs:
           tensor = rm.Tensor([1.0, 2.0, 3.0], requires_grad=True)
           loss = (tensor * tensor).sum()
           loss.backward()
-          assert tensor.grad.tolist() == [2.0, 4.0, 6.0]
+          assert tensor.grad.to_flat_list() == [2.0, 4.0, 6.0]
 
           assert math.isfinite(rm.stats.skewness(rm.Vector([1.0, 2.0, 4.0, 8.0])))
           generator = ra.Generator(seed=7)
