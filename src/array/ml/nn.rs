@@ -1060,6 +1060,7 @@ impl Array {
 
 // ── Functional API ───────────────────────────────────────────────────────────
 
+/// Apply the rectified linear unit activation, `max(0, x)`, to an Array or Tensor.
 #[pyfunction]
 pub fn relu(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     let py = a.py();
@@ -1072,6 +1073,7 @@ pub fn relu(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     }
 }
 
+/// Apply the logistic sigmoid activation to an Array or Tensor.
 #[pyfunction]
 pub fn sigmoid(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     let py = a.py();
@@ -1084,6 +1086,7 @@ pub fn sigmoid(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     }
 }
 
+/// Apply Leaky ReLU to an Array or Tensor. Negative values are scaled by `alpha` (default `0.01`).
 #[pyfunction]
 #[pyo3(signature = (a, alpha=0.01))]
 pub fn leaky_relu(a: &Bound<'_, PyAny>, alpha: f64) -> PyResult<PyObject> {
@@ -1097,6 +1100,7 @@ pub fn leaky_relu(a: &Bound<'_, PyAny>, alpha: f64) -> PyResult<PyObject> {
     }
 }
 
+/// Apply the Gaussian Error Linear Unit (GELU) activation to an Array or Tensor.
 #[pyfunction]
 pub fn gelu(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     let py = a.py();
@@ -1109,6 +1113,7 @@ pub fn gelu(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     }
 }
 
+/// Apply softmax along the final dimension of an Array or Tensor, converting values to normalized probabilities.
 #[pyfunction]
 pub fn softmax(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     let py = a.py();
@@ -1126,6 +1131,7 @@ pub fn softmax(a: &Bound<'_, PyAny>) -> PyResult<PyObject> {
 // Tensor path → differentiable scalar/per-element Tensor; Array path →
 // float (mean/sum) or per-element Array (none).
 
+/// Compute mean squared error between predictions and targets. `reduction` is `mean`, `sum`, or `none`.
 #[pyfunction]
 #[pyo3(signature = (a, target, reduction = "mean"))]
 pub fn mse_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
@@ -1140,6 +1146,7 @@ pub fn mse_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>,
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
+/// Compute mean absolute error between predictions and targets. `reduction` is `mean`, `sum`, or `none`.
 #[pyfunction]
 #[pyo3(signature = (a, target, reduction = "mean"))]
 pub fn mae_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
@@ -1154,12 +1161,14 @@ pub fn mae_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>,
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
+/// Compute mean absolute error. Alias of `mae_loss`; `reduction` is `mean`, `sum`, or `none`.
 #[pyfunction]
 #[pyo3(signature = (a, target, reduction = "mean"))]
 pub fn l1_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
     mae_loss(py, a, target, reduction)
 }
 
+/// Compute Huber loss between predictions and targets. `delta` sets the quadratic region; `reduction` is `mean`, `sum`, or `none`.
 #[pyfunction]
 #[pyo3(signature = (a, target, delta = 1.0, reduction = "mean"))]
 pub fn huber_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, delta: f64, reduction: &str) -> PyResult<Py<PyAny>> {
@@ -1174,12 +1183,14 @@ pub fn huber_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
+/// Compute Smooth L1 loss. Alias of `huber_loss`; `beta` sets the transition point and `reduction` is `mean`, `sum`, or `none`.
 #[pyfunction]
 #[pyo3(signature = (a, target, beta = 1.0, reduction = "mean"))]
 pub fn smooth_l1_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, beta: f64, reduction: &str) -> PyResult<Py<PyAny>> {
     huber_loss(py, a, target, beta, reduction)
 }
 
+/// Compute binary cross-entropy from probability predictions, not logits. `a` and `target` must be compatible Arrays or Tensors; `reduction` is `mean`, `sum`, or `none`.
 #[pyfunction]
 #[pyo3(signature = (a, target, reduction = "mean"))]
 pub fn binary_cross_entropy(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
@@ -1194,6 +1205,7 @@ pub fn binary_cross_entropy(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
+/// Compute numerically stable binary cross-entropy from logits. This is an alias of `bce_with_logits_loss`.
 #[pyfunction]
 #[pyo3(signature = (a, target, reduction = "mean"))]
 pub fn binary_cross_entropy_with_logits(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
@@ -1208,12 +1220,14 @@ pub fn binary_cross_entropy_with_logits(py: Python<'_>, a: &Bound<'_, PyAny>, ta
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
+/// Compute numerically stable binary cross-entropy from logits. `a` and `target` must be compatible Arrays or Tensors; `reduction` is `mean`, `sum`, or `none`.
 #[pyfunction]
 #[pyo3(signature = (a, target, reduction = "mean"))]
 pub fn bce_with_logits_loss(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
     binary_cross_entropy_with_logits(py, a, target, reduction)
 }
 
+/// Compute multiclass cross-entropy from logits and integer class labels. Supports `mean`, `sum`, or `none` reduction, `ignore_index`, and optional class weights.
 #[pyfunction]
 #[pyo3(signature = (a, target, reduction = "mean", ignore_index = -100, weight = None))]
 pub fn cross_entropy_loss(
@@ -1234,6 +1248,7 @@ pub fn cross_entropy_loss(
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
+/// Compute negative log-likelihood from log-probabilities and integer class labels. Supports `ignore_index`, optional class weights, and `mean`, `sum`, or `none` reduction.
 #[pyfunction]
 #[pyo3(signature = (a, labels, ignore_index = -100, weight = None, reduction = "mean"))]
 pub fn nll_loss(
@@ -1254,6 +1269,7 @@ pub fn nll_loss(
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
+/// Compute Kullback-Leibler divergence from log-probabilities `a` and target probabilities. Supports `none`, `sum`, `mean`, and `batchmean` reductions.
 #[pyfunction]
 #[pyo3(signature = (a, target, reduction = "batchmean"))]
 pub fn kl_div(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, reduction: &str) -> PyResult<Py<PyAny>> {
@@ -1268,14 +1284,17 @@ pub fn kl_div(py: Python<'_>, a: &Bound<'_, PyAny>, target: &Bound<'_, PyAny>, r
     Err(pyo3::exceptions::PyTypeError::new_err("Expected Array or Tensor"))
 }
 
+/// Apply inference-mode batch normalization to an Array. `mu`, `sigma`, `gamma`, and `beta` are feature vectors matching the final dimension.
 #[pyfunction]
 pub fn batch_norm(a: &Array, mu: &Vector, sigma: &Vector, gamma: &Vector, beta: &Vector) -> PyResult<Array> {
     a.batch_norm(mu, sigma, gamma, beta)
 }
 
+/// Normalize each row of an Array independently along its final dimension. `eps` is the stabilizing term added to the variance.
 #[pyfunction]
 #[pyo3(signature = (a, eps=1e-5))]
 pub fn layer_norm(a: &Array, eps: f64) -> Array { a.layer_norm(eps) }
 
+/// Apply inverted dropout during training, zeroing elements with probability `p` and scaling retained values by `1 / (1 - p)`. Requires `0 <= p < 1`.
 #[pyfunction]
 pub fn dropout(a: &Array, p: f64) -> PyResult<Array> { a.dropout(p) }
