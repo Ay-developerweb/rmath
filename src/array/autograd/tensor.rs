@@ -1014,15 +1014,25 @@ impl Tensor {
         weight: Option<Vec<f64>>,
     ) -> PyResult<Self> {
         let red = Reduction::parse(reduction)?;
-        if let Ok(labels) = target.extract::<Vec<i64>>() {
-            self.cross_entropy_index(labels, red, ignore_index, weight)
-        } else {
-            if weight.is_some() {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "weight is only supported with integer-label targets",
-                ));
+        let logits_shape = self.data_ptr.read().unwrap().shape.clone();
+        match crate::array::ml::nn::normalize_cross_entropy_target(target, &logits_shape)? {
+            crate::array::ml::nn::CrossEntropyTarget::Labels(labels) => {
+                self.cross_entropy_index(labels, red, ignore_index, weight)
             }
-            self.cross_entropy_soft(target, red)
+            crate::array::ml::nn::CrossEntropyTarget::Soft(target_array) => {
+                if weight.is_some() {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "weight is only supported with integer-label targets",
+                    ));
+                }
+                // Preserve target autograd when the soft target is already a Tensor.
+                let target_tensor = if let Ok(tensor) = target.extract::<PyRef<Tensor>>() {
+                    tensor.clone()
+                } else {
+                    Tensor::from_array(target_array, false)
+                };
+                self.cross_entropy_soft(target_tensor, red)
+            }
         }
     }
 
@@ -1099,8 +1109,7 @@ impl Tensor {
         Ok(res)
     }
 
-    fn cross_entropy_soft(&self, target: &Bound<'_, PyAny>, red: Reduction) -> PyResult<Self> {
-        let target_t = Self::extract_tensor(target)?;
+    fn cross_entropy_soft(&self, target_t: Tensor, red: Reduction) -> PyResult<Self> {
         {
             let p = self.data_ptr.read().unwrap();
             let td = target_t.data_ptr.read().unwrap();
