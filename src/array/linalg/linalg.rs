@@ -434,22 +434,14 @@ impl Array {
     }
 
     pub fn det_internal(&self) -> PyResult<f64> {
-        self.assert_square("det")?;
-        let n = self.nrows();
-        let mut a = self.to_vec_f64();
-        match blocked_lu(&mut a, n, n) {
-            None => Ok(0.0),
-            Some(pivots) => {
-                let mut d = 1.0f64;
-                let mut swaps = 0usize;
-                for i in 0..n {
-                    if pivots[i] != i {
-                        swaps += 1;
-                    }
-                    d *= a[i * n + i];
-                }
-                Ok(if swaps % 2 == 1 { -d } else { d })
-            }
+        // Derive det from the same LU factorization as slogdet. Running two
+        // independent pivoting implementations can choose different pivots
+        // in the numerically singular regime, producing contradictory signs.
+        let (sign, logabs) = self.slogdet_internal()?;
+        if sign == 0.0 {
+            Ok(0.0)
+        } else {
+            Ok(sign * logabs.exp())
         }
     }
 
