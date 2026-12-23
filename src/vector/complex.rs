@@ -56,6 +56,97 @@ impl ComplexVector {
         self.data.len()
     }
 
+    /// Build a ComplexVector from Python numbers (int, float or complex).
+    ///
+    /// Examples:
+    ///     >>> ComplexVector.from_complex([1 + 2j, 3j, 4])
+    ///     ComplexVector([1+2j, 0+3j, 4+0j])
+    #[staticmethod]
+    pub fn from_complex(values: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let mut data = Vec::new();
+        for item in values.try_iter()? {
+            let item = item?;
+            let re: f64 = item.getattr("real")?.extract()?;
+            let im: f64 = item.getattr("imag")?.extract()?;
+            data.push(Complex64::new(re, im));
+        }
+        Ok(ComplexVector { data })
+    }
+
+    /// Real parts as a Vector.
+    #[getter]
+    pub fn real(&self) -> Vector {
+        Vector::new(self.data.iter().map(|c| c.re).collect())
+    }
+
+    /// Imaginary parts as a Vector.
+    #[getter]
+    pub fn imag(&self) -> Vector {
+        Vector::new(self.data.iter().map(|c| c.im).collect())
+    }
+
+    /// Return the elements as a list of Python complex numbers.
+    pub fn to_list<'py>(&self, py: Python<'py>) -> Vec<Bound<'py, pyo3::types::PyComplex>> {
+        self.data
+            .iter()
+            .map(|c| pyo3::types::PyComplex::from_doubles(py, c.re, c.im))
+            .collect()
+    }
+
+    /// Export to a NumPy complex128 array (a copy). Needs NumPy.
+    pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, numpy::PyArray1<Complex64>>> {
+        crate::np_guard::require_numpy(py)?;
+        Ok(numpy::PyArray1::from_vec(py, self.data.clone()))
+    }
+
+    pub fn __getitem__<'py>(&self, py: Python<'py>, index: &Bound<'py, PyAny>) -> PyResult<PyObject> {
+        let n = self.data.len() as isize;
+        if let Ok(slice) = index.downcast::<pyo3::types::PySlice>() {
+            let ind = slice.indices(n)?;
+            let mut out = Vec::new();
+            let mut i = ind.start;
+            while (ind.step > 0 && i < ind.stop) || (ind.step < 0 && i > ind.stop) {
+                out.push(self.data[i as usize]);
+                i += ind.step;
+            }
+            return Ok(Py::new(py, ComplexVector { data: out })?.into_any());
+        }
+        let mut i: isize = index.extract()?;
+        if i < 0 {
+            i += n;
+        }
+        if i < 0 || i >= n {
+            return Err(pyo3::exceptions::PyIndexError::new_err("ComplexVector index out of range"));
+        }
+        let c = self.data[i as usize];
+        Ok(pyo3::types::PyComplex::from_doubles(py, c.re, c.im).into_any().unbind())
+    }
+
+    pub fn __iter__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let list = pyo3::types::PyList::new(py, self.to_list(py))?;
+        list.call_method0("__iter__")
+    }
+
+    pub fn __repr__(&self) -> String {
+        let fmt = |c: &Complex64| {
+            let sign = if c.im.is_sign_negative() && !c.im.is_nan() { "-" } else { "+" };
+            format!("{}{}{}j", c.re, sign, c.im.abs())
+        };
+        let n = self.data.len();
+        let body = if n <= 10 {
+            self.data.iter().map(fmt).collect::<Vec<_>>().join(", ")
+        } else {
+            let head: Vec<_> = self.data[..3].iter().map(fmt).collect();
+            let tail: Vec<_> = self.data[n - 3..].iter().map(fmt).collect();
+            format!("{}, ..., {}", head.join(", "), tail.join(", "))
+        };
+        format!("ComplexVector([{}])", body)
+    }
+
+    pub fn __str__(&self) -> String {
+        self.__repr__()
+    }
+
     /// Apply a boolean mask in-place, zeroing out elements where the mask is false.
     /// Accepts VectorBool, numpy bool array, or list of bools.
     /// Highly efficient for frequency filtering in DSP.
@@ -74,7 +165,7 @@ impl ComplexVector {
             return Ok(());
         }
         // NumPy boolean array
-        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = npb.as_slice() {
                 if slice.len() != n {
                     return Err(pyo3::exceptions::PyValueError::new_err("Mask length mismatch"));

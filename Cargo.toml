@@ -39,7 +39,7 @@ once_cell = "1.18"
 opt-level = 3          # Maximum speed
 lto = "thin"           # Fast multi-threaded Link Time Optimization (was fat = 10min)
 codegen-units = 16     # Parallel codegen units across all CPU cores (was 1)
-panic = "abort"        # Reduce binary size/overhead
+panic = "unwind"        # a stray panic becomes a Python exception instead of killing the interpreter
 strip = "symbols"      # Remove unnecessary symbols
 incremental = true     # Cache unchanged modules so edits compile in seconds
 

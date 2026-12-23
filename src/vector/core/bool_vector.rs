@@ -1251,7 +1251,7 @@ fn cmp_bits(this: &VectorBool, other: &Bound<'_, PyAny>, op: Cmp) -> PyResult<Ve
         }
         return Ok(out);
     }
-    if let Ok(npb) = other.extract::<PyReadonlyArrayDyn<bool>>() {
+    if let Ok(npb) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<bool>>(&other) {
         if npb.ndim() == 0 {
             let s = npb.as_array().iter().copied().next().unwrap_or(false);
             return Ok(cmp_scalar_word(this, op, b2f(s)));
@@ -1345,7 +1345,7 @@ impl VectorBool {
             check(v.len)?;
             return Ok((*v).clone());
         }
-        if let Ok(npb) = other.extract::<PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<bool>>(&other) {
             if npb.ndim() == 0 {
                 let s = npb.as_array().iter().copied().next().unwrap_or(false);
                 let mut m = VectorBool::zeros(self.len);
@@ -1433,7 +1433,7 @@ impl VectorBool {
         if let Ok(v) = data.extract::<PyRef<VectorBool>>() {
             return Ok(v.clone());
         }
-        if let Ok(npb) = data.extract::<PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<bool>>(&data) {
             if npb.ndim() != 1 {
                 return Err(PyTypeError::new_err(
                     "VectorBool() expects a 1-D boolean array",
@@ -1521,7 +1521,7 @@ impl VectorBool {
                     .into_any()
                     .unbind());
             }
-            if let Ok(npb) = index.extract::<PyReadonlyArrayDyn<bool>>() {
+            if let Ok(npb) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<bool>>(&index) {
                 if let Ok(slice) = npb.as_slice() {
                     if slice.len() != self.len {
                         return Err(PyValueError::new_err("length mismatch"));
@@ -1585,7 +1585,7 @@ impl VectorBool {
             self.scatter_mask(&vb.words, val);
             return Ok(());
         }
-        if let Ok(npb) = key.extract::<PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<bool>>(&key) {
             if let Ok(sl) = npb.as_slice() {
                 if sl.len() as isize != len {
                     return Err(PyValueError::new_err(

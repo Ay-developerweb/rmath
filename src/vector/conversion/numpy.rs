@@ -146,12 +146,12 @@ impl Vector32 {
 
     #[staticmethod]
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
-        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<f32>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f32>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 return Ok(Vector32::from_slice(slice));
             }
         }
-        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<f64>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f64>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 let f32_vec: Vec<f32> = slice.iter().map(|&x| x as f32).collect();
                 return Ok(Vector32::new(f32_vec));
@@ -195,12 +195,12 @@ impl VectorInt {
     /// Create a VectorInt directly from a NumPy ndarray without Python iteration.
     #[staticmethod]
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
-        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<i64>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i64>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 return Ok(VectorInt::from_slice(slice));
             }
         }
-        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<i32>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i32>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 let i64_vec: Vec<i64> = slice.iter().map(|&x| x as i64).collect();
                 return Ok(VectorInt::new(i64_vec));
@@ -243,12 +243,12 @@ impl VectorInt32 {
     /// Create a VectorInt32 directly from a NumPy ndarray without Python iteration.
     #[staticmethod]
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
-        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<i32>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i32>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 return Ok(VectorInt32::from_slice(slice));
             }
         }
-        if let Ok(np_arr) = arr.extract::<PyReadonlyArrayDyn<i64>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i64>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 let mut out = Vec::with_capacity(slice.len());
                 for &x in slice {
