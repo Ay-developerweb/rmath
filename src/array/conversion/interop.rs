@@ -267,7 +267,7 @@ impl Array {
                 "ascontiguousarray",
                 (arr, np.call_method1("dtype", ("float32",))?)
             ).unwrap_or_else(|_| arr.clone());
-            if let Ok(np_arr_f32) = contig.extract::<PyReadonlyArrayDyn<f32>>() {
+            if let Ok(np_arr_f32) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f32>>(&contig) {
                 let shape = np_arr_f32.shape().to_vec();
                 let slice = np_arr_f32.as_slice()
                     .map_err(|_| pyo3::exceptions::PyValueError::new_err("NumPy array must be contiguous"))?;
@@ -449,4 +449,4 @@ impl Array {
         let v: Vec<f64> = contiguous.data().to_vec();
         Ok(PyList::new(py, v)?.into_any())
     }
-}
+}

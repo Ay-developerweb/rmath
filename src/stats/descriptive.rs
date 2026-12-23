@@ -99,8 +99,11 @@ pub fn describe(data: Bound<'_, PyAny>) -> PyResult<HashMap<String, f64>> {
         res.insert("std".to_string(), var.sqrt());
 
         if var > 0.0 {
-            let s = var.sqrt();
-            let skew = (state.cnt.sqrt() * state.m3) / (s * s * s);
+            // Skewness is the bias-corrected Fisher-Pearson coefficient, the same value
+            // `skewness()` returns (needs at least three observations; 0.0 below that).
+            let n = state.cnt;
+            let g1 = n.sqrt() * state.m3 / state.m2.powf(1.5);
+            let skew = if n >= 3.0 { g1 * (n * (n - 1.0)).sqrt() / (n - 2.0) } else { 0.0 };
             let kurt = (state.cnt * state.m4) / (state.m2 * state.m2) - 3.0;
             res.insert("skewness".to_string(), skew);
             res.insert("kurtosis".to_string(), kurt);

@@ -185,7 +185,7 @@ impl Vector {
             let val = num_f64(value)?;
             return scatter_f64(self, |i| vb.get_bit(i), val);
         }
-        if let Ok(npb) = key.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&key) {
             if let Ok(sl) = npb.as_slice() {
                 if sl.len() as isize != len {
                     return Err(pyo3::exceptions::PyValueError::new_err(
@@ -368,7 +368,7 @@ impl Vector32 {
             });
             return Ok(());
         }
-        if let Ok(npb) = key.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&key) {
             if let Ok(sl) = npb.as_slice() {
                 if sl.len() as isize != len {
                     return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
@@ -462,7 +462,7 @@ impl VectorInt {
             });
             return Ok(());
         }
-        if let Ok(npb) = key.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&key) {
             if let Ok(sl) = npb.as_slice() {
                 if sl.len() as isize != len {
                     return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
@@ -531,7 +531,7 @@ impl VectorInt32 {
             });
             return Ok(());
         }
-        if let Ok(npb) = key.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&key) {
             if let Ok(sl) = npb.as_slice() {
                 if sl.len() as isize != len {
                     return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));

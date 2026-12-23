@@ -124,6 +124,8 @@ impl Reduction {
 pub struct GraphNode {
     pub op: OpType,
     pub inputs: Vec<Tensor>,
+    /// Set once `backward()` has run from this node, so a second call can be refused.
+    pub consumed: std::sync::atomic::AtomicBool,
 }
 
 /// Tensor wraps rmath::Array with Autograd capabilities.
@@ -222,7 +224,7 @@ impl Tensor {
             data_ptr: Arc::new(RwLock::new(self.data_ptr.read().unwrap().clone())),
             grad: Arc::new(Mutex::new(self.grad.lock().unwrap().clone())),
             requires_grad: self.requires_grad,
-            node: self.node.as_ref().map(|n| Arc::new(GraphNode { op: n.op.clone(), inputs: n.inputs.clone() })),
+            node: self.node.as_ref().map(|n| Arc::new(GraphNode { op: n.op.clone(), inputs: n.inputs.clone(), consumed: Default::default() })),
         }
     }
 
@@ -316,7 +318,8 @@ impl Tensor {
     /// Example:
     ///     >>> loss = (model(x) - y).pow(2).mean()
     ///     >>> loss.backward()
-    pub fn backward(&self) -> PyResult<()> {
+    #[pyo3(signature = (retain_graph=false))]
+    pub fn backward(&self, retain_graph: bool) -> PyResult<()> {
         if !self.requires_grad {
             return Err(pyo3::exceptions::PyRuntimeError::new_err(
                 "backward() called on a Tensor that does not require grad; build it from a Tensor created \
@@ -333,26 +336,67 @@ impl Tensor {
                  reduce the output (e.g. .sum().mean()) before calling backward()"));
         }
         
-        // Ensure root gradient is 1.0
-        {
-            let mut g = self.grad.lock().unwrap();
-            if g.is_none() {
-                let d = self.data_ptr.read().unwrap();
-                let shape = d.shape.clone();
-                let is_f32 = d.is_f32();
-                drop(d);
-                *g = Some(if is_f32 {
-                    Array::full_internal_f32(&shape, 1.0)
-                } else {
-                    Array::full_internal(&shape, 1.0)
-                });
+        // A second backward() through the same graph would add the same gradients again.
+        if let Some(node) = &self.node {
+            let done = if retain_graph {
+                false
+            } else {
+                node.consumed.swap(true, std::sync::atomic::Ordering::SeqCst)
+            };
+            if done {
+                return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                    "Trying to backward through the graph a second time: gradients would be added \
+                     again. Rebuild the computation (run the forward pass again) before calling \
+                     backward(), or pass retain_graph=True if you want the accumulation."));
             }
         }
-        
-        // Traverse in reverse topological order (sink to sources)
+
+        // Build the graph once for this backward pass. When retain_graph=True,
+        // intermediate gradient buffers must be reset before replaying the graph:
+        // only leaf gradients are persistent accumulators. Otherwise a second pass
+        // propagates the previous pass's intermediate gradients again (e.g. 3x
+        // instead of 2x for (x * x).sum()).
         let topo = self.build_topo();
+        // Preserve visible intermediate .grad values, but do not feed them back
+        // into this pass. Leaf gradients stay in place and accumulate normally.
+        let saved_intermediate_grads: Vec<(Tensor, Option<Array>)> = topo
+            .iter()
+            .filter(|tensor| tensor.node.is_some())
+            .map(|tensor| {
+                let saved = tensor.grad.lock().unwrap().take();
+                (tensor.clone(), saved)
+            })
+            .collect();
+
+        // Seed this pass with d(output)/d(output) = 1.0.
+        {
+            let d = self.data_ptr.read().unwrap();
+            let shape = d.shape.clone();
+            let is_f32 = d.is_f32();
+            drop(d);
+            *self.grad.lock().unwrap() = Some(if is_f32 {
+                Array::full_internal_f32(&shape, 1.0)
+            } else {
+                Array::full_internal(&shape, 1.0)
+            });
+        }
+
+        // Traverse in reverse topological order (sink to sources).
         for tensor in topo.iter().rev() {
             tensor.backward_step();
+        }
+
+        // Restore prior intermediate gradients after this pass has finished
+        // propagating, preserving the public accumulation behavior.
+        for (tensor, saved) in saved_intermediate_grads {
+            if let Some(previous) = saved {
+                let mut current = tensor.grad.lock().unwrap();
+                if let Some(current) = current.as_mut() {
+                    current.add_assign_array(&previous).unwrap();
+                } else {
+                    *current = Some(previous);
+                }
+            }
         }
         Ok(())
     }
@@ -368,7 +412,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || other_tensor.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Add, inputs: vec![self.clone(), other_tensor] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Add, inputs: vec![self.clone(), other_tensor], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -390,7 +434,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || other_tensor.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Sub, inputs: vec![self.clone(), other_tensor] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Sub, inputs: vec![self.clone(), other_tensor], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -408,7 +452,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || other_tensor.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Sub, inputs: vec![other_tensor, self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Sub, inputs: vec![other_tensor, self.clone()], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -422,7 +466,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || other_tensor.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Mul, inputs: vec![self.clone(), other_tensor] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Mul, inputs: vec![self.clone(), other_tensor], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -445,7 +489,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || other_tensor.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Div, inputs: vec![self.clone(), other_tensor] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Div, inputs: vec![self.clone(), other_tensor], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -467,7 +511,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || other_tensor.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Div, inputs: vec![other_tensor, self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Div, inputs: vec![other_tensor, self.clone()], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -481,7 +525,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || other_tensor.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::MatMul, inputs: vec![self.clone(), other_tensor] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::MatMul, inputs: vec![self.clone(), other_tensor], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -529,7 +573,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Neg, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Neg, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -545,7 +589,7 @@ impl Tensor {
             let requires_grad = self.requires_grad;
             let mut res = Tensor::from_array(result, requires_grad);
             if is_grad_enabled_internal() && requires_grad {
-                res.node = Some(Arc::new(GraphNode { op: OpType::Pow(e), inputs: vec![self.clone()] }));
+                res.node = Some(Arc::new(GraphNode { op: OpType::Pow(e), inputs: vec![self.clone()], consumed: Default::default() }));
             }
             Ok(res)
         } else {
@@ -570,7 +614,7 @@ impl Tensor {
                 let requires_grad = self.requires_grad;
                 let mut res = Tensor::from_array(result, requires_grad);
                 if is_grad_enabled_internal() && requires_grad {
-                    res.node = Some(Arc::new(GraphNode { op: OpType::RPow(b), inputs: vec![self.clone()] }));
+                    res.node = Some(Arc::new(GraphNode { op: OpType::RPow(b), inputs: vec![self.clone()], consumed: Default::default() }));
                 }
                 Ok(res)
             }
@@ -586,7 +630,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Sigmoid, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Sigmoid, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -596,7 +640,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::ReLU, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::ReLU, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -607,7 +651,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Exp, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Exp, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -618,7 +662,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Log, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Log, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -629,7 +673,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Tanh, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Tanh, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -640,7 +684,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Sin, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Sin, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -651,7 +695,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Cos, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Cos, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -662,7 +706,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Abs, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Abs, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -673,7 +717,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Sqrt, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Sqrt, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -684,7 +728,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Clamp(min, max), inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Clamp(min, max), inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -696,7 +740,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::LeakyReLU(alpha), inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::LeakyReLU(alpha), inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -707,7 +751,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::GELU, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::GELU, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -718,7 +762,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Swish, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Swish, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -746,7 +790,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if grad_ok && is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Softmax, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Softmax, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -773,7 +817,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(res_data, requires_grad);
         if grad_ok && is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::LogSoftmax, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::LogSoftmax, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -800,7 +844,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::MseLoss(red), inputs: vec![self.clone(), target_t] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::MseLoss(red), inputs: vec![self.clone(), target_t], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -825,7 +869,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::MaeLoss(red), inputs: vec![self.clone(), target_t] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::MaeLoss(red), inputs: vec![self.clone(), target_t], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -861,7 +905,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::HuberLoss(delta, red), inputs: vec![self.clone(), target_t] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::HuberLoss(delta, red), inputs: vec![self.clone(), target_t], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -907,7 +951,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::BinaryCrossEntropyLoss(red), inputs: vec![self.clone(), target_t] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::BinaryCrossEntropyLoss(red), inputs: vec![self.clone(), target_t], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -946,7 +990,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::BinaryCrossEntropyWithLogitsLoss(red), inputs: vec![self.clone(), target_t] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::BinaryCrossEntropyWithLogitsLoss(red), inputs: vec![self.clone(), target_t], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -1049,6 +1093,7 @@ impl Tensor {
             res.node = Some(Arc::new(GraphNode {
                 op: OpType::CrossEntropyLoss { labels, ignore_index, weight, reduction: red },
                 inputs: vec![self.clone()],
+                consumed: Default::default(),
             }));
         }
         Ok(res)
@@ -1097,7 +1142,7 @@ impl Tensor {
         let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::SoftCrossEntropyLoss(red), inputs: vec![self.clone(), target_t] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::SoftCrossEntropyLoss(red), inputs: vec![self.clone(), target_t], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -1162,6 +1207,7 @@ impl Tensor {
             res.node = Some(Arc::new(GraphNode {
                 op: OpType::NllLoss { labels, ignore_index, weight, reduction: red },
                 inputs: vec![self.clone()],
+                consumed: Default::default(),
             }));
         }
         Ok(res)
@@ -1216,7 +1262,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(out, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::KlDivLoss(divisor), inputs: vec![self.clone(), target_t] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::KlDivLoss(divisor), inputs: vec![self.clone(), target_t], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -1262,7 +1308,7 @@ impl Tensor {
                 let requires_grad = self.requires_grad;
                 let mut res = Tensor::from_array(res_data, requires_grad);
                 if is_grad_enabled_internal() && res.requires_grad {
-                    res.node = Some(Arc::new(GraphNode { op: OpType::Sum, inputs: vec![self.clone()] }));
+                    res.node = Some(Arc::new(GraphNode { op: OpType::Sum, inputs: vec![self.clone()], consumed: Default::default() }));
                 }
                 Ok(res)
             }
@@ -1286,7 +1332,7 @@ impl Tensor {
                 let requires_grad = self.requires_grad;
                 let mut res = Tensor::from_array(res_data, requires_grad);
                 if is_grad_enabled_internal() && res.requires_grad {
-                    res.node = Some(Arc::new(GraphNode { op: OpType::Mean, inputs: vec![self.clone()] }));
+                    res.node = Some(Arc::new(GraphNode { op: OpType::Mean, inputs: vec![self.clone()], consumed: Default::default() }));
                 }
                 Ok(res)
             }
@@ -1439,7 +1485,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(reshaped, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Reshape, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Reshape, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         Ok(res)
     }
@@ -1585,7 +1631,7 @@ impl Tensor {
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_array(t, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
-            res.node = Some(Arc::new(GraphNode { op: OpType::Transpose, inputs: vec![self.clone()] }));
+            res.node = Some(Arc::new(GraphNode { op: OpType::Transpose, inputs: vec![self.clone()], consumed: Default::default() }));
         }
         res
     }
@@ -2471,6 +2517,7 @@ impl Tensor {
             res.node = Some(Arc::new(GraphNode {
                 op: OpType::Reduce { kind, axis, keepdims },
                 inputs: vec![self.clone()],
+                consumed: Default::default(),
             }));
         }
         Ok(res)

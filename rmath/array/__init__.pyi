@@ -2708,10 +2708,13 @@ class Tensor:
     @property
     def requires_grad(self, value: bool) -> None: ...
     
-    def backward(self) -> None:
+    def backward(self, retain_graph: bool = False) -> None:
         """Compute gradients via reverse-mode autodiff.
 
-        Propagates gradients through the computation graph.
+        Propagates gradients through the computation graph. Calling backward() a
+        second time on the same result raises RuntimeError, because the gradients
+        would be added again; run the forward pass again, or pass
+        ``retain_graph=True`` to accumulate on purpose.
         """
         ...
     def zero_grad(self) -> None:

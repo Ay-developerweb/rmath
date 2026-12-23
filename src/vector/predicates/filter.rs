@@ -1204,7 +1204,7 @@ impl Vector {
             });
         }
         // numpy boolean array
-        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = npb.as_slice() {
                 if slice.len() != n {
                     return Err(pyo3::exceptions::PyValueError::new_err(
@@ -1291,7 +1291,7 @@ impl Vector {
             });
         }
         // Fast path 2: NumPy boolean array
-        if let Ok(np_bool) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(np_bool) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = np_bool.as_slice() {
                 if slice.len() != n {
                     return Err(pyo3::exceptions::PyValueError::new_err(
@@ -1831,7 +1831,7 @@ impl Vector32 {
             return Ok(Vector32::new(out));
         }
         // numpy boolean array
-        if let Ok(np_bool) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(np_bool) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = np_bool.as_slice() {
                 if slice.len() != n {
                     return Err(pyo3::exceptions::PyValueError::new_err("mask length must match vector length"));
@@ -1869,7 +1869,7 @@ impl Vector32 {
                 other.with_slice(|s2| Ok(Vector32::new(select_bits_f32(s1, s2, &words, n))))
             });
         }
-        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = npb.as_slice() {
                 if slice.len() != n {
                     return Err(pyo3::exceptions::PyValueError::new_err("lengths must match"));
@@ -2330,7 +2330,7 @@ impl VectorInt {
                 other.with_slice(|o| Ok(VectorInt::new(select_bits(s, o, &words, s_len))))
             });
         }
-        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = npb.as_slice() {
                 if slice.len() != s_len {
                     return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
@@ -2375,7 +2375,7 @@ impl VectorInt32 {
                 other.with_slice(|o| Ok(VectorInt32::new(select_bits(s, o, &words, s_len))))
             });
         }
-        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = npb.as_slice() {
                 if slice.len() != s_len {
                     return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
@@ -2435,7 +2435,7 @@ impl VectorInt {
             return Ok(self.with_slice(|s| VectorInt::new(fast_filter_i64_bits(s, &words, n))));
         }
         // numpy boolean array
-        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = npb.as_slice() {
                 if slice.len() != n {
                     return Err(pyo3::exceptions::PyValueError::new_err(
@@ -2490,7 +2490,7 @@ impl VectorInt32 {
             return Ok(self.with_slice(|s| VectorInt32::new(fast_filter_i32_bits(s, &words, n))));
         }
         // numpy boolean array
-        if let Ok(npb) = mask.extract::<numpy::PyReadonlyArrayDyn<bool>>() {
+        if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(&mask) {
             if let Ok(slice) = npb.as_slice() {
                 if slice.len() != n {
                     return Err(pyo3::exceptions::PyValueError::new_err(

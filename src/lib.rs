@@ -3,6 +3,7 @@
 use pyo3::prelude::*;
 
 mod array;
+mod np_guard;
 mod constants;
 mod diagnostics;
 mod scalar;

@@ -28,9 +28,10 @@ print(rm.Array([1.0, 2.0, 3.0]).mean())  # 2.0
 
 ## Requirements
 
+NumPy is optional. Without it the core types (`Array`, `Vector`, `Tensor`, and the rest) work; only the NumPy conversions (`from_numpy`, `to_numpy`, `to_numpy_zc`) need it.
+
 - Python >= 3.8
-- Rust stable toolchain (for building from source)
-- No other Python dependencies
+- Rust stable toolchain (for building from source only)
 
 ## Troubleshooting
 

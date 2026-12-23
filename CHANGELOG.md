@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `ComplexVector` can now be read: indexing and slicing, iteration, `repr`, `to_list()`, `to_numpy()`, `.real`, `.imag` and `ComplexVector.from_complex(...)`
+- `Tensor.backward(retain_graph=False)`
+
+### Fixed
+- `rmath.stats.describe()` returned a wrong `skewness`; it now matches `rmath.stats.skewness()` (kurtosis is unchanged)
+- Using the package without NumPy installed aborted the process; NumPy-array inputs now raise `ImportError`, the core types work without it, and a panic raises a Python exception instead of aborting
+- Calling `backward()` a second time on the same result now raises `RuntimeError` instead of silently adding the gradients again (pass `retain_graph=True` to accumulate on purpose)
+- Type stubs: `to_numpy` no longer claims to accept arguments on the Vector types; the README says `to_numpy(copy=False)` belongs to `Array` only
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

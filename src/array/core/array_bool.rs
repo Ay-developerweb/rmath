@@ -399,7 +399,7 @@ impl ArrayBool {
                 if let Ok(v) = d.extract::<PyRef<ArrayBool>>() {
                     return Ok(v.clone());
                 }
-                if let Ok(npb) = d.extract::<PyReadonlyArrayDyn<bool>>() {
+                if let Ok(npb) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<bool>>(&d) {
                     let shape: Vec<usize> = npb.shape().to_vec();
                     let bits: Vec<bool> = npb.as_array().iter().copied().collect();
                     return Ok(Self::from_bools(&bits, shape));
@@ -541,7 +541,7 @@ impl ArrayBool {
                     .into_any()
                     .unbind());
             }
-            if let Ok(npb) = index.extract::<PyReadonlyArrayDyn<bool>>() {
+            if let Ok(npb) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<bool>>(&index) {
                 if let Ok(slice) = npb.as_slice() {
                     if slice.len() != self.len() {
                         return Err(PyValueError::new_err("length mismatch"));

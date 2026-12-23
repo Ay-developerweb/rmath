@@ -316,14 +316,14 @@ impl Vector32 {
         }
 
         // Fast path 3: NumPy f32 array
-        if let Ok(np_arr) = data.extract::<PyReadonlyArrayDyn<f32>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f32>>(&data) {
             if let Ok(slice) = np_arr.as_slice() {
                 return Ok(Vector32::from_slice(slice));
             }
         }
 
         // Fast path 4: NumPy f64 array
-        if let Ok(np_arr) = data.extract::<PyReadonlyArrayDyn<f64>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f64>>(&data) {
             if let Ok(slice) = np_arr.as_slice() {
                 let f32_vec: Vec<f32> = slice.iter().map(|&x| x as f32).collect();
                 return Ok(Vector32::new(f32_vec));

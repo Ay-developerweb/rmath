@@ -190,14 +190,14 @@ impl VectorInt {
         }
 
         // Fast path 3: NumPy i64 array
-        if let Ok(np_arr) = data.extract::<PyReadonlyArrayDyn<i64>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i64>>(&data) {
             if let Ok(slice) = np_arr.as_slice() {
                 return Ok(VectorInt::from_slice(slice));
             }
         }
 
         // Fast path 4: NumPy f64 array (truncate to int)
-        if let Ok(np_arr) = data.extract::<PyReadonlyArrayDyn<f64>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f64>>(&data) {
             if let Ok(slice) = np_arr.as_slice() {
                 let int_vec: Vec<i64> = slice.iter().map(|&x| x as i64).collect();
                 return Ok(VectorInt::new(int_vec));

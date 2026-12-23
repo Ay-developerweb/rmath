@@ -147,7 +147,7 @@ impl Vector {
     #[new]
     pub fn py_new(data: Bound<'_, PyAny>) -> PyResult<Self> {
         // Fast path 1: NumPy contiguous array (single native memcpy)
-        if let Ok(np_arr) = data.extract::<PyReadonlyArrayDyn<f64>>() {
+        if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f64>>(&data) {
             let shape = np_arr.shape();
             if shape.iter().filter(|&&d| d > 1).count() > 1 {
                 return Err(pyo3::exceptions::PyValueError::new_err(
