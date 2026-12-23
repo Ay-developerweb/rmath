@@ -507,6 +507,57 @@ def test_loss_ce_extras():
     assert arr.cross_entropy_loss([0]) == pytest.approx(expect)
 
 
+def test_cross_entropy_accepts_native_label_and_soft_target_containers():
+    import numpy as np
+    import rmath as rm
+    import rmath.nn as nn
+    from rmath.array import Tensor
+
+    logits_values = [[0.9, 0.1], [0.1, 0.8], [0.2, 0.7]]
+    labels = [1, 1, 0]
+    array_logits = rm.Array(logits_values)
+    tensor_logits = Tensor(logits_values)
+    expected_labels = array_logits.cross_entropy_loss(labels)
+
+    label_targets = [
+        rm.Array([1.0, 1.0, 0.0]),
+        rm.Array([[1.0], [1.0], [0.0]]),
+        Tensor([1.0, 1.0, 0.0]),
+        Tensor([[1.0], [1.0], [0.0]]),
+        np.asarray(labels, dtype=np.int64),
+    ]
+    for target in label_targets:
+        assert array_logits.cross_entropy_loss(target) == pytest.approx(expected_labels)
+        assert nn.cross_entropy_loss(array_logits, target) == pytest.approx(expected_labels)
+        assert tensor_logits.cross_entropy_loss(target).to_flat_list() == pytest.approx(
+            [expected_labels]
+        )
+        assert nn.cross_entropy_loss(tensor_logits, target).to_flat_list() == pytest.approx(
+            [expected_labels]
+        )
+
+    soft_values = [[0.0, 1.0], [0.0, 1.0], [1.0, 0.0]]
+    expected_soft = array_logits.cross_entropy_loss(soft_values)
+    soft_targets = [
+        soft_values,
+        rm.Array(soft_values),
+        Tensor(soft_values),
+        np.asarray(soft_values, dtype=np.float64),
+    ]
+    for target in soft_targets:
+        assert array_logits.cross_entropy_loss(target) == pytest.approx(expected_soft)
+        assert nn.cross_entropy_loss(array_logits, target) == pytest.approx(expected_soft)
+        assert tensor_logits.cross_entropy_loss(target).to_flat_list() == pytest.approx(
+            [expected_soft]
+        )
+        assert nn.cross_entropy_loss(tensor_logits, target).to_flat_list() == pytest.approx(
+            [expected_soft]
+        )
+
+    with pytest.raises(ValueError, match="finite integer values"):
+        array_logits.cross_entropy_loss([1.5, 1.0, 0.0])
+
+
 def test_loss_kl_div():
     import math
     import rmath.array as ra
