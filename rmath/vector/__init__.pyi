@@ -24,6 +24,9 @@ from typing import Callable, List, Sequence, Union, Tuple, Optional, Any
 # ── Vector class ──────────────────────────────────────────────────────────────
 
 class Vector:
+    @property
+    def nbytes(self) -> int: ...
+    def nonzero(self) -> "VectorInt": ...
     """A high-performance, parallelized 1D numeric container.
     
     The Vector class is optimized for linear scans and high-speed element-wise math.
@@ -1706,7 +1709,7 @@ class Vector:
             Vector([1.0, 3.0], dtype=float64)
         """
         ...
-    def filter_by_masks(self, masks: List["Vector"]) -> "Vector":
+    def filter_by_masks(self, masks: List[Any]) -> "Vector":
         """Return elements where ALL mask vectors are non-zero (logical AND).
 
         Fuses the AND check in a single pass with no intermediate mask allocation.
@@ -1781,7 +1784,7 @@ class Vector:
         """
         ...
 
-    def where_(self, mask: List[bool], other: "Vector") -> "Vector":
+    def where_(self, mask: Any, other: "Vector") -> "Vector":
         """Element-wise selection: pick from self where mask is True, from other where False.
 
         Args:
@@ -1819,7 +1822,7 @@ class Vector:
         """
         ...
 
-    def filter_by_masks(self, masks: List["Vector"]) -> "Vector":
+    def filter_by_masks(self, masks: List[Any]) -> "Vector":
         """Filter elements where **all** mask vectors are non-zero (logical AND).
 
         Fuses the AND check in a single pass — no intermediate combined mask
@@ -1952,7 +1955,7 @@ class Vector:
         """
         ...
 
-    def where_(self, mask: List[bool], other: "Vector") -> "Vector":
+    def where_(self, mask: Any, other: "Vector") -> "Vector":
         """Element-wise selection: pick from ``self`` where mask is True,
         from ``other`` where mask is False.
 
@@ -2195,7 +2198,7 @@ class Vector:
             Vector([11.0, 12.0, 13.0], dtype=float64)
         """
         ...
-    def astype(self, dtype: str) -> "Vector":
+    def astype(self, dtype: Any) -> "Vector":
         """
         Cast vector to a different dtype.
         
@@ -2491,6 +2494,8 @@ class VectorIter:
         ...
 
 class VectorInt:
+    @property
+    def nbytes(self) -> int: ...
     """High-performance 64-bit signed integer vector with tiered inline/heap storage."""
 
     def __init__(self, data: Any = None) -> None:
@@ -2603,7 +2608,7 @@ class VectorInt:
         """
         ...
 
-    def astype(self, dtype: str) -> Any:
+    def astype(self, dtype: Any) -> Any:
         """Cast to a different dtype.
 
         Args:
@@ -2819,7 +2824,7 @@ class VectorInt:
     def filter_by_mask(self, mask: List[bool]) -> "VectorInt":
         """Return elements where mask is True."""
         ...
-    def where_(self, mask: List[bool], other: "VectorInt") -> "VectorInt":
+    def where_(self, mask: Any, other: "VectorInt") -> "VectorInt":
         """Element-wise conditional: self where mask, else other."""
         ...
 
@@ -3935,6 +3940,9 @@ def is_prime(v: Vector) -> List[bool]:
 # ── Vector32 (single-precision f32) ──────────────────────────────────────────
 
 class Vector32:
+    @property
+    def nbytes(self) -> int: ...
+    def nonzero(self) -> "VectorInt": ...
     """Single-precision (float32) high-performance 1D numeric container.
 
     Identical API surface to ``Vector`` (float64), using IEEE-754 single
@@ -4156,7 +4164,7 @@ class Vector32:
         ...
 
     # ── Type conversion ──────────────────────────────────────────────────────
-    def astype(self, dtype: str) -> Any:
+    def astype(self, dtype: Any) -> Any:
         """Convert to another dtype.
 
         Args:
@@ -5377,7 +5385,7 @@ class Vector32:
             A new Vector32 with only truthy-masked elements.
         """
         ...
-    def filter_by_masks(self, masks: List["Vector32"]) -> "Vector32":
+    def filter_by_masks(self, masks: List[Any]) -> "Vector32":
         """Return elements where ALL mask vectors are non-zero (logical AND)."""
         ...
     def filter_where(
@@ -5400,7 +5408,7 @@ class Vector32:
     ) -> List["Vector32"]:
         """Filter multiple Vector32s by the same conditions in a single pass."""
         ...
-    def where_(self, mask: List[bool], other: "Vector32") -> "Vector32":
+    def where_(self, mask: Any, other: "Vector32") -> "Vector32":
         """Element-wise selection: pick from self where mask is True, from other where False."""
         ...
 
@@ -5643,6 +5651,8 @@ __all__ = [
 ]
 
 class VectorInt32:
+    @property
+    def nbytes(self) -> int: ...
     """VectorInt32 (see the live module)."""
     def __init__(self, *args: Any, **kwargs: Any) -> None: ...
     def abs(self, *args: Any, **kwargs: Any) -> "Vector": ...
@@ -5662,7 +5672,7 @@ class VectorInt32:
     def argmin(self, *args: Any, **kwargs: Any) -> int: ...
     def argsort(self, *args: Any, **kwargs: Any) -> list: ...
     def asin(self, *args: Any, **kwargs: Any) -> "Vector": ...
-    def astype(self, dtype: str) -> "Vector": ...
+    def astype(self, dtype: Any) -> "Vector": ...
     def atan(self, *args: Any, **kwargs: Any) -> "Vector": ...
     def atan2_scalar(self, x: Any) -> 'Array': ...
     def cbrt(self, *args: Any, **kwargs: Any) -> "Vector": ...

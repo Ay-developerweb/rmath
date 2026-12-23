@@ -1617,6 +1617,11 @@ impl VectorBool {
         self.to_bool_vec()
     }
 
+    /// Alias of `tolist`.
+    pub fn to_list(&self) -> Vec<bool> {
+        self.to_bool_vec()
+    }
+
     /// Number of True (default) or of the given value.
     #[pyo3(signature = (value=None))]
     pub fn count(&self, value: Option<bool>) -> usize {

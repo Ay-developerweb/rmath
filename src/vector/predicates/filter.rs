@@ -1170,6 +1170,87 @@ unsafe fn select_f32_avx2_scalar_local(w: &[u64], a: &[f32], other: f32, out: *m
     }
 }
 
+// ── mask normalisation ────────────────────────────────────────────────────
+
+/// Bit-pack "non-zero" flags (tail bits stay zero).
+fn nonzero_words<T: Copy + PartialEq + Default>(s: &[T]) -> Vec<u64> {
+    let zero = T::default();
+    let mut words = Vec::with_capacity(s.len().div_ceil(64));
+    for chunk in s.chunks(64) {
+        let mut w = 0u64;
+        for (k, &x) in chunk.iter().enumerate() {
+            if x != zero {
+                w |= 1u64 << k;
+            }
+        }
+        words.push(w);
+    }
+    words
+}
+
+/// Bit words of a float mask (`Vector` / `Vector32`, non-zero means True).
+/// `None` when `mask` is not one of those types.
+fn float_mask_words(mask: &Bound<'_, PyAny>, n: usize) -> Option<PyResult<Vec<u64>>> {
+    let len_err = || {
+        pyo3::exceptions::PyValueError::new_err("all mask lengths must match vector length")
+    };
+    if let Ok(m) = mask.extract::<PyRef<Vector>>() {
+        if m.len_internal() != n {
+            return Some(Err(len_err()));
+        }
+        return Some(Ok(m.with_slice(|s| nonzero_words(s))));
+    }
+    if let Ok(m) = mask.extract::<PyRef<Vector32>>() {
+        if m.len_internal() != n {
+            return Some(Err(len_err()));
+        }
+        return Some(Ok(m.with_slice(|s| nonzero_words(s))));
+    }
+    None
+}
+
+/// Bit words of any supported mask: `VectorBool`, `Vector`/`Vector32`
+/// (non-zero is True), a NumPy bool array, or a sequence of bools.
+fn mask_words(mask: &Bound<'_, PyAny>, n: usize) -> PyResult<Vec<u64>> {
+    let len_err = || {
+        pyo3::exceptions::PyValueError::new_err("all mask lengths must match vector length")
+    };
+    if let Ok(vb) = mask.extract::<PyRef<VectorBool>>() {
+        if vb.len_internal() != n {
+            return Err(len_err());
+        }
+        return Ok(vb.words().to_vec());
+    }
+    if let Some(r) = float_mask_words(mask, n) {
+        return r;
+    }
+    if let Ok(npb) = crate::np_guard::extract_np::<numpy::PyReadonlyArrayDyn<bool>>(mask) {
+        if let Ok(slice) = npb.as_slice() {
+            if slice.len() != n {
+                return Err(len_err());
+            }
+            return Ok(VectorBool::from_bools(slice).into_words());
+        }
+    }
+    let bools: Vec<bool> = mask.extract()?;
+    if bools.len() != n {
+        return Err(len_err());
+    }
+    Ok(VectorBool::from_bools(&bools).into_words())
+}
+
+/// AND of all masks as one set of bit words.
+fn combined_mask_words(masks: &[Bound<'_, PyAny>], n: usize) -> PyResult<Vec<u64>> {
+    let mut acc = mask_words(&masks[0], n)?;
+    for m in &masks[1..] {
+        let w = mask_words(m, n)?;
+        for (a, b) in acc.iter_mut().zip(w.iter()) {
+            *a &= *b;
+        }
+    }
+    Ok(acc)
+}
+
 #[pymethods]
 impl Vector {
     /// Return elements greater than threshold.
@@ -1199,6 +1280,13 @@ impl Vector {
                 ));
             }
             let words = vb.words().to_vec();
+            return self.with_slice(|s1| {
+                other.with_slice(|s2| Ok(Vector::new(select_bits_f64(s1, s2, &words, n))))
+            });
+        }
+        // Vector / Vector32 mask (non-zero means True)
+        if let Some(w) = float_mask_words(mask, n) {
+            let words = w?;
             return self.with_slice(|s1| {
                 other.with_slice(|s2| Ok(Vector::new(select_bits_f64(s1, s2, &words, n))))
             });
@@ -1333,49 +1421,14 @@ impl Vector {
     ///     >>> m2 = Vector([1, 1, 0, 0, 1])
     ///     >>> v.filter_by_masks([m1, m2])
     ///     Vector([1.0, 5.0])
-    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<PyRef<Vector>>) -> PyResult<Vector> {
+    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<Bound<'_, PyAny>>) -> PyResult<Vector> {
         let n = self.len_internal();
         if masks.is_empty() {
             return Ok(self.clone());
         }
-        for mask in &masks {
-            if mask.len_internal() != n {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "all mask lengths must match vector length",
-                ));
-            }
-        }
-        // Clone Arc-backed vectors (O(1) per clone — just Arc refcount bump)
+        let words = combined_mask_words(&masks, n)?;
         let this = self.clone();
-        let owned_masks: Vec<Vector> = masks.iter().map(|m| (*m).clone()).collect();
-
-        py.allow_threads(move || {
-            Ok(this.with_slice(|s| {
-                if n >= PAR_THRESHOLD {
-                    let num_threads = rayon::current_num_threads();
-                    let chunk = (n + num_threads - 1) / num_threads;
-                    let data: Vec<f64> = (0..n).into_par_iter()
-                        .chunks(chunk.max(1))
-                        .flat_map_iter(|idx_chunk| {
-                            idx_chunk.into_iter().filter_map(|i| {
-                                if owned_masks.iter().all(|m| m.get_internal(i) != 0.0) {
-                                    Some(s[i])
-                                } else {
-                                    None
-                                }
-                            })
-                        })
-                        .collect();
-                    Vector::new(data)
-                } else {
-                    let data: Vec<f64> = (0..n)
-                        .filter(|&i| owned_masks.iter().all(|m| m.get_internal(i) != 0.0))
-                        .map(|i| s[i])
-                        .collect();
-                    Vector::new(data)
-                }
-            }))
-        })
+        py.allow_threads(move || Ok(this.with_slice(|s| Vector::new(fast_filter_f64_bits(s, &words, n)))))
     }
 
     /// Fully fused conditional filter — zero mask allocations.
@@ -1613,30 +1666,14 @@ impl Vector32 {
     /// Filter this vector keeping only indices where ALL supplied f32 masks are non-zero.
     ///
     /// Each mask must have the same length as self. 1.0 = keep, 0.0 = discard.
-    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<PyRef<Vector32>>) -> PyResult<Vector32> {
+    pub fn filter_by_masks(&self, py: Python<'_>, masks: Vec<Bound<'_, PyAny>>) -> PyResult<Vector32> {
         let n = self.len_internal();
         if masks.is_empty() {
             return Ok(self.clone());
         }
-        for mask in &masks {
-            if mask.len_internal() != n {
-                return Err(pyo3::exceptions::PyValueError::new_err(
-                    "all mask lengths must match vector length",
-                ));
-            }
-        }
+        let words = combined_mask_words(&masks, n)?;
         let this = self.clone();
-        let owned_masks: Vec<Vector32> = masks.iter().map(|m| (*m).clone()).collect();
-
-        py.allow_threads(move || {
-            Ok(this.with_slice(|s| {
-                let data: Vec<f32> = (0..n)
-                    .filter(|&i| owned_masks.iter().all(|m| m.with_slice(|s2| s2[i] != 0.0)))
-                    .map(|i| s[i])
-                    .collect();
-                Vector32::new(data)
-            }))
-        })
+        py.allow_threads(move || Ok(this.with_slice(|s| Vector32::new(fast_filter_f32_bits(s, &words, n)))))
     }
 
     /// Fully-fused conditional filter — no intermediate mask allocations.
@@ -1865,6 +1902,12 @@ impl Vector32 {
                 return Err(pyo3::exceptions::PyValueError::new_err("lengths must match"));
             }
             let words = vb.words().to_vec();
+            return self.with_slice(|s1| {
+                other.with_slice(|s2| Ok(Vector32::new(select_bits_f32(s1, s2, &words, n))))
+            });
+        }
+        if let Some(w) = float_mask_words(mask, n) {
+            let words = w?;
             return self.with_slice(|s1| {
                 other.with_slice(|s2| Ok(Vector32::new(select_bits_f32(s1, s2, &words, n))))
             });
@@ -2517,3 +2560,57 @@ impl VectorInt32 {
     }
 }
 
+
+// ── nbytes / nonzero ──────────────────────────────────────────────────────
+
+#[pymethods]
+impl Vector {
+    /// Logical size in bytes (`len * 8`).
+    #[getter]
+    fn nbytes(&self) -> usize {
+        self.len_internal() * 8
+    }
+
+    /// Indices of the non-zero elements, as a `VectorInt`.
+    pub fn nonzero(&self) -> VectorInt {
+        let idx: Vec<i64> = self.with_slice(|s| {
+            s.iter().enumerate().filter(|(_, &x)| x != 0.0).map(|(i, _)| i as i64).collect()
+        });
+        VectorInt::new(idx)
+    }
+}
+
+#[pymethods]
+impl Vector32 {
+    /// Logical size in bytes (`len * 4`).
+    #[getter]
+    fn nbytes(&self) -> usize {
+        self.len_internal() * 4
+    }
+
+    /// Indices of the non-zero elements, as a `VectorInt`.
+    pub fn nonzero(&self) -> VectorInt {
+        let idx: Vec<i64> = self.with_slice(|s| {
+            s.iter().enumerate().filter(|(_, &x)| x != 0.0).map(|(i, _)| i as i64).collect()
+        });
+        VectorInt::new(idx)
+    }
+}
+
+#[pymethods]
+impl VectorInt {
+    /// Logical size in bytes (`len * 8`).
+    #[getter]
+    fn nbytes(&self) -> usize {
+        self.len_internal() * 8
+    }
+}
+
+#[pymethods]
+impl VectorInt32 {
+    /// Logical size in bytes (`len * 4`).
+    #[getter]
+    fn nbytes(&self) -> usize {
+        self.len_internal() * 4
+    }
+}

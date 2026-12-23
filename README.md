@@ -69,7 +69,7 @@ Over the 64-case Vector/Array suite on the 2-core VM (measured before the 0.2.0 
 | Module | What it gives you |
 |---|---|
 | `rmath.Vector` / `VectorInt` / `VectorBool` | 1-D parallel engine: math, reductions, sorting, filtering, complex numbers, 150+ methods |
-| `rmath.Array` / `ArrayBool` | N-D arrays with stack / heap / memory-mapped storage tiers, broadcasting, `axis=` and `dim=` reductions, bit-packed boolean masks |
+| `rmath.Array` / `rmath.array.ArrayBool` | N-D arrays with stack / heap / memory-mapped storage tiers, broadcasting, `axis=` and `dim=` reductions; `ArrayBool` and `VectorBool` hold bit-packed boolean masks (`Array(...)` of Python bools is float64) |
 | `rmath.array.Generator` | Reproducible random streams: results depend on `(seed, n)`, never on thread count |
 | `rmath.Tensor` | Reverse-mode autodiff with gradient tracking |
 | `rmath.calculus` | Forward-mode `Dual` numbers, numerical integration, root finding |
