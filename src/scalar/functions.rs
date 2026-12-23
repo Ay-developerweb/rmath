@@ -188,13 +188,28 @@ pub fn logsumexp2(x: f64, y: f64) -> f64 {
 // ── Trig ────────────────────────────────────────────────────────────────────
 
 #[pyfunction]
-pub fn sin(x: f64) -> f64 { x.sin() }
+pub fn sin(x: f64) -> PyResult<f64> {
+    if x.is_infinite() {
+        return Err(pyo3::exceptions::PyValueError::new_err("sin: input must be finite"));
+    }
+    Ok(x.sin())
+}
 
 #[pyfunction]
-pub fn cos(x: f64) -> f64 { x.cos() }
+pub fn cos(x: f64) -> PyResult<f64> {
+    if x.is_infinite() {
+        return Err(pyo3::exceptions::PyValueError::new_err("cos: input must be finite"));
+    }
+    Ok(x.cos())
+}
 
 #[pyfunction]
-pub fn tan(x: f64) -> f64 { x.tan() }
+pub fn tan(x: f64) -> PyResult<f64> {
+    if x.is_infinite() {
+        return Err(pyo3::exceptions::PyValueError::new_err("tan: input must be finite"));
+    }
+    Ok(x.tan())
+}
 
 #[pyfunction]
 pub fn asin(x: f64) -> PyResult<f64> {
