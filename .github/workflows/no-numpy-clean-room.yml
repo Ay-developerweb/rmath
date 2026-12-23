@@ -14,30 +14,34 @@ jobs:
   no-numpy:
     name: Linux x64 / Python 3.14 / no NumPy
     runs-on: ubuntu-22.04
+    container:
+      image: quay.io/pypa/manylinux2014_x86_64
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Build the portable wheel
+      - name: Install Rust toolchain
         run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build the manylinux2014 wheel
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export PATH="/opt/python/cp314-cp314/bin:$PATH"
           rm -f .cargo/config.toml
           python -m pip install --upgrade maturin
           maturin build --release --manylinux 2014 --out dist
 
       - name: Install wheel into a clean environment
         run: |
+          export PATH="/opt/python/cp314-cp314/bin:$PATH"
           python -m venv "$RUNNER_TEMP/no-numpy"
           "$RUNNER_TEMP/no-numpy/bin/python" -m pip install --no-index --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
           "$RUNNER_TEMP/no-numpy/bin/python" -m pip list
 
       - name: Verify core vectors and arrays without NumPy
-        working-directory: \${{ runner.temp }}
+        working-directory: ${{ runner.temp }}
         run: |
           "$RUNNER_TEMP/no-numpy/bin/python" - <<'PY'
           import importlib.util
@@ -63,7 +67,7 @@ jobs:
           PY
 
       - name: Verify NumPy-only input fails safely, not with SIGABRT
-        working-directory: \${{ runner.temp }}
+        working-directory: ${{ runner.temp }}
         run: |
           "$RUNNER_TEMP/no-numpy/bin/python" - <<'PY'
           import subprocess
