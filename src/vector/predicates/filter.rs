@@ -706,6 +706,135 @@ where
             }
         }
     }
+
+    acc
+}
+
+/// Build one 64-element predicate word using AVX2 comparisons when available.
+/// The scalar tail preserves Rust's exact comparison semantics, including NaN
+/// being false for ordered comparisons and true for !=.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn cmp_word_f64_avx2<const OP: i32>(
+    data: &[f64],
+    threshold: f64,
+    start: usize,
+    end: usize,
+) -> u64 {
+    use std::arch::x86_64::*;
+    let tv = _mm256_set1_pd(threshold);
+    let simd_end = start + ((end - start) / 4) * 4;
+    let mut word = 0u64;
+    let mut i = start;
+    while i < simd_end {
+        let values = _mm256_loadu_pd(data.as_ptr().add(i));
+        let bits = _mm256_movemask_pd(_mm256_cmp_pd::<OP>(values, tv)) as u64;
+        word |= bits << (i - start);
+        i += 4;
+    }
+    for i in simd_end..end {
+        let value = *data.get_unchecked(i);
+        let keep = match OP {
+            _CMP_LT_OQ => value < threshold,
+            _CMP_GT_OQ => value > threshold,
+            _CMP_LE_OQ => value <= threshold,
+            _CMP_GE_OQ => value >= threshold,
+            _CMP_EQ_OQ => value == threshold,
+            _CMP_NEQ_UQ => value != threshold,
+            _ => unreachable!(),
+        };
+        word |= (keep as u64) << (i - start);
+    }
+    word
+}
+
+#[inline]
+fn cond_word_f64(
+    data: &[f64],
+    op: u8,
+    threshold: f64,
+    start: usize,
+    end: usize,
+    avx2: bool,
+) -> u64 {
+    #[cfg(target_arch = "x86_64")]
+    if avx2 {
+        use std::arch::x86_64::*;
+        // Dispatch once per 64-element word rather than once per element.
+        return unsafe {
+            match op {
+                0 => cmp_word_f64_avx2::<_CMP_LT_OQ>(data, threshold, start, end),
+                1 => cmp_word_f64_avx2::<_CMP_GT_OQ>(data, threshold, start, end),
+                2 => cmp_word_f64_avx2::<_CMP_LE_OQ>(data, threshold, start, end),
+                3 => cmp_word_f64_avx2::<_CMP_GE_OQ>(data, threshold, start, end),
+                4 => cmp_word_f64_avx2::<_CMP_EQ_OQ>(data, threshold, start, end),
+                5 => cmp_word_f64_avx2::<_CMP_NEQ_UQ>(data, threshold, start, end),
+                _ => unreachable!(),
+            }
+        };
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = avx2;
+
+    let mut word = 0u64;
+    for i in start..end {
+        let value = data[i];
+        let keep = match op {
+            0 => value < threshold,
+            1 => value > threshold,
+            2 => value <= threshold,
+            3 => value >= threshold,
+            4 => value == threshold,
+            5 => value != threshold,
+            _ => unreachable!(),
+        };
+        word |= (keep as u64) << (i - start);
+    }
+    word
+}
+
+/// f64-specialized condition-mask builder. SIMD comparison + movemask avoids
+/// the per-element runtime operator dispatch in the generic integer/f32 path.
+fn cond_words_f64(
+    n: usize,
+    conds: &[(Arc<Vec<f64>>, u8, f64)],
+    use_any: bool,
+) -> U64Scratch {
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = false;
+
+    let mut acc = U64Scratch::take(n.div_ceil(64));
+    let build_word = |word_index: usize| -> u64 {
+        let start = word_index << 6;
+        let end = (start + 64).min(n);
+        let mut combined = 0u64;
+        for (ci, (data, op, threshold)) in conds.iter().enumerate() {
+            let next = cond_word_f64(data, *op, *threshold, start, end, avx2);
+            if ci == 0 {
+                combined = next;
+            } else if use_any {
+                combined |= next;
+            } else {
+                combined &= next;
+            }
+        }
+        combined
+    };
+
+    // Schedule the word range once, then combine all conditions locally for
+    // each word. The previous condition-outer loop entered Rayon once per
+    // condition and revisited the accumulator for every predicate.
+    if n >= 250_000 && rayon::current_num_threads() > 1 {
+        acc.par_iter_mut()
+            .enumerate()
+            .for_each(|(index, word)| *word = build_word(index));
+    } else {
+        for (index, word) in acc.iter_mut().enumerate() {
+            *word = build_word(index);
+        }
+    }
     acc
 }
 
@@ -1431,10 +1560,10 @@ impl Vector {
         py.allow_threads(move || Ok(this.with_slice(|s| Vector::new(fast_filter_f64_bits(s, &words, n)))))
     }
 
-    /// Fully fused conditional filter — zero mask allocations.
+    /// Conditional filter using a packed predicate mask and a single gather pass.
     ///
-    /// Checks conditions directly on source vectors per-element without
-    /// materializing any intermediate mask vector.
+    /// Conditions are combined into a compact bitmask before matching values
+    /// are gathered. This avoids intermediate filtered vectors between conditions.
     ///
     /// Each condition is a tuple of (Vector, operator_string, threshold).
     /// Supported operators: "lt" (<), "gt" (>), "le" (<=), "ge" (>=), "eq" (==), "ne" (!=).
@@ -1495,24 +1624,22 @@ impl Vector {
         let this = self.clone();
 
         py.allow_threads(move || {
-            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
-                0 => v < t,
-                1 => v > t,
-                2 => v <= t,
-                3 => v >= t,
-                4 => v == t,
-                5 => v != t,
-                _ => unreachable!(),
-            });
-            Ok(this.with_slice(|s| Vector::new(fast_filter_f64_bits(s, &words, n))))
+            Ok(this.with_slice(|s| {
+                // Build one packed predicate mask, then gather matching values.
+                // Benchmarks show a size-dependent crossover: direct filter chains
+                // can win on smaller inputs, while this path benefits large inputs
+                // with multiple conditions. Mask building and gathering use Rayon
+                // above their respective size thresholds.
+                let words = cond_words_f64(n, &parsed, use_any);
+                Vector::new(fast_filter_f64_bits(s, &words, n))
+            }))
         })
     }
 
-    /// Filter multiple vectors by the same conditions in a single pass.
+    /// Filter multiple vectors using one shared packed predicate mask.
     ///
-    /// Checks conditions ONCE per element, then gathers from ALL data vectors
-    /// simultaneously. This is 4× faster than calling `filter_where` separately
-    /// on each vector when they share the same conditions.
+    /// Conditions are evaluated once to build the mask, which is then reused
+    /// to gather matching values from every data vector.
     ///
     /// Parallelized and GIL-releasing.
     ///
@@ -1592,15 +1719,7 @@ impl Vector {
             .collect();
 
         py.allow_threads(move || {
-            let words = cond_words(n, &parsed, use_any, |op, v, t| match op {
-                0 => v < t,
-                1 => v > t,
-                2 => v <= t,
-                3 => v >= t,
-                4 => v == t,
-                5 => v != t,
-                _ => unreachable!(),
-            });
+            let words = cond_words_f64(n, &parsed, use_any);
             let cnt = popcount_words(&words);
             // Dense + small: per-column kernels measured faster (4 x 512KB
             // windows thrash L2; mask re-read is negligible at 125KB).

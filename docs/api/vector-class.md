@@ -222,7 +222,7 @@ v.append(6.0).to_list()   # [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
 | `filter_by_masks` | `(masks) -> Vector` | Keep where all masks True |
 | `filter_gt` | `(val) -> Vector` | Keep elements > val |
 | `filter_lt` | `(val) -> Vector` | Keep elements < val |
-| `filter_where` | `(conditions, mode="all") -> Vector` | Fused filter from `(vector, op, value)` tuples |
+| `filter_where` | `(conditions, mode="all") -> Vector` | Combine conditions from `(vector, op, value)` tuples, then gather matching values |
 | `multi_filter_where` | `(vecs, conditions) -> list[Vector]` | Filter multiple vectors by conditions |
 | `where_` | `(mask, other) -> Vector` | Element-wise: self where True, other where False |
 
@@ -232,11 +232,16 @@ v.filter_by_mask([True, False, True, False, True]).to_list()  # [1.0, 3.0, 5.0]
 v.filter_gt(3.0).to_list()   # [4.0, 5.0]
 v.filter_lt(3.0).to_list()   # [1.0, 2.0]
 
-# filter_where: fused conditions, no intermediate masks
+# filter_where: combine conditions before gathering; avoids intermediate filtered vectors
 # operators: "lt", "gt", "le", "ge", "eq", "ne"
 v.filter_where([(v, "gt", 2.0)]).to_list()                  # [3.0, 4.0, 5.0]
 v.filter_where([(v, "gt", 2.0), (v, "lt", 5.0)]).to_list()  # [3.0, 4.0]
 v.filter_where([(v, "lt", 2.0), (v, "gt", 4.0)], "any").to_list()  # [1.0, 5.0]
+
+# Performance note: when every condition compares this same vector to a scalar,
+# direct filter_gt/filter_lt chains can be faster for small and medium vectors.
+# filter_where is more useful when conditions come from separate vectors or when
+# combining multiple predicates avoids repeatedly filtering/copying large inputs.
 
 # multi_filter_where: filter multiple vectors together
 # takes (list_of_vectors, list_of_conditions)
