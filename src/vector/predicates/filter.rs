@@ -973,7 +973,7 @@ fn fused_filter_where_f64(
         } else {
             conds.iter().all(predicate)
         } {
-            out.push(value);
+            out.push(src[i]);
         }
     }
     out
