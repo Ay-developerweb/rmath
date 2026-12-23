@@ -434,6 +434,7 @@ impl Array {
     }
 
     pub fn det_internal(&self) -> PyResult<f64> {
+        self.assert_square("det")?;
         // Derive det from the same LU factorization as slogdet. Running two
         // independent pivoting implementations can choose different pivots
         // in the numerically singular regime, producing contradictory signs.
