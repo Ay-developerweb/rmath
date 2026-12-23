@@ -1,6 +1,8 @@
 name: Clean-room no-NumPy verification
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches:
       - verify/no-numpy-clean-room
