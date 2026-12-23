@@ -806,40 +806,33 @@ fn cond_words_f64(
     let avx2 = false;
 
     let mut acc = U64Scratch::take(n.div_ceil(64));
-    for (ci, (data, op, threshold)) in conds.iter().enumerate() {
-        let is_first = ci == 0;
-        let op = *op;
-        let threshold = *threshold;
-        let word_at = |word_index: usize| -> u64 {
-            let start = word_index << 6;
-            let end = (start + 64).min(n);
-            cond_word_f64(data, op, threshold, start, end, avx2)
-        };
-
-        if n >= 250_000 && rayon::current_num_threads() > 1 {
-            acc.par_chunks_mut(64).enumerate().for_each(|(chunk, words)| {
-                for (offset, word) in words.iter_mut().enumerate() {
-                    let next = word_at(chunk * 64 + offset);
-                    if is_first {
-                        *word = next;
-                    } else if use_any {
-                        *word |= next;
-                    } else {
-                        *word &= next;
-                    }
-                }
-            });
-        } else {
-            for (index, word) in acc.iter_mut().enumerate() {
-                let next = word_at(index);
-                if is_first {
-                    *word = next;
-                } else if use_any {
-                    *word |= next;
-                } else {
-                    *word &= next;
-                }
+    let build_word = |word_index: usize| -> u64 {
+        let start = word_index << 6;
+        let end = (start + 64).min(n);
+        let mut combined = 0u64;
+        for (ci, (data, op, threshold)) in conds.iter().enumerate() {
+            let next = cond_word_f64(data, *op, *threshold, start, end, avx2);
+            if ci == 0 {
+                combined = next;
+            } else if use_any {
+                combined |= next;
+            } else {
+                combined &= next;
             }
+        }
+        combined
+    };
+
+    // Schedule the word range once, then combine all conditions locally for
+    // each word. The previous condition-outer loop entered Rayon once per
+    // condition and revisited the accumulator for every predicate.
+    if n >= 250_000 && rayon::current_num_threads() > 1 {
+        acc.par_iter_mut()
+            .enumerate()
+            .for_each(|(index, word)| *word = build_word(index));
+    } else {
+        for (index, word) in acc.iter_mut().enumerate() {
+            *word = build_word(index);
         }
     }
     acc
