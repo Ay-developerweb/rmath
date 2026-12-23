@@ -558,6 +558,41 @@ def test_cross_entropy_accepts_native_label_and_soft_target_containers():
         array_logits.cross_entropy_loss([1.5, 1.0, 0.0])
 
 
+def test_soft_cross_entropy_propagates_gradients_to_target_tensor():
+    from rmath.array import Tensor
+
+    logits_values = [[1.0, 2.0], [3.0, 1.0]]
+    target_values = [[0.25, 0.75], [0.8, 0.2]]
+
+    # Mean reduction scales each row's target gradient by 1 / batch size.
+    logits = Tensor(logits_values, requires_grad=True)
+    target = Tensor(target_values, requires_grad=True)
+    logits.cross_entropy_loss(target).backward()
+
+    expected_mean_grad = []
+    for row in logits_values:
+        maximum = max(row)
+        log_sum_exp = maximum + __import__("math").log(
+            sum(__import__("math").exp(value - maximum) for value in row)
+        )
+        expected_mean_grad.extend([-(log_sum_exp - value) / len(logits_values) for value in row])
+    assert target.grad.to_flat_list() == pytest.approx(expected_mean_grad)
+
+    # A per-row loss followed by sum must use each row's upstream gradient.
+    logits_none = Tensor(logits_values, requires_grad=True)
+    target_none = Tensor(target_values, requires_grad=True)
+    logits_none.cross_entropy_loss(target_none, reduction="none").sum().backward()
+
+    expected_sum_grad = []
+    for row in logits_values:
+        maximum = max(row)
+        log_sum_exp = maximum + __import__("math").log(
+            sum(__import__("math").exp(value - maximum) for value in row)
+        )
+        expected_sum_grad.extend([-(log_sum_exp - value) for value in row])
+    assert target_none.grad.to_flat_list() == pytest.approx(expected_sum_grad)
+
+
 def test_loss_kl_div():
     import math
     import rmath.array as ra
