@@ -89,6 +89,13 @@ def main() -> None:
                 return result
 
             for mode in ("all", "any"):
+                expected = numpy_filter(mode)
+                actual = np.asarray(vector.filter_where(conditions, mode=mode).to_list())
+                if actual.shape != expected.shape or not np.array_equal(actual, expected):
+                    raise AssertionError(
+                        f"filter_where mismatch at N={size}, conditions={count}, mode={mode}"
+                    )
+
                 fused_ms = median_ms(
                     lambda mode=mode: vector.filter_where(conditions, mode=mode)
                 )
