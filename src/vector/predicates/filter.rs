@@ -955,7 +955,7 @@ fn fused_filter_where_f64(
     }
 
     let mut out = Vec::with_capacity(src.len());
-    for (i, &value) in src.iter().enumerate() {
+    for i in 0..src.len() {
         let predicate = |(data, op, threshold): &(Arc<Vec<f64>>, u8, f64)| {
             let candidate = data[i];
             match *op {
