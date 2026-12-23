@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.1] - 2026-12-24
 
 ### Added
+- `rmath.signal`: `window`, `rfftfreq`, `spectrogram`, `periodogram` and `welch`
 - `ComplexVector` can now be read: indexing and slicing, iteration, `repr`, `to_list()`, `to_numpy()`, `.real`, `.imag` and `ComplexVector.from_complex(...)`
 - `Tensor.backward(retain_graph=False)`
 - `Vector`/`Vector32`/`VectorInt`/`VectorInt32` gain `nbytes`; `Vector`/`Vector32` gain `nonzero()`; `VectorBool.to_list()` (alias of `tolist()`)
