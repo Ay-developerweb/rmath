@@ -5,9 +5,11 @@ name: Build wheel
 #
 #   - Runs automatically on every push to main that touches Rust or packaging
 #     files, and can also be started by hand from the Actions tab.
-#   - The artifact is called "rmath-wheel-windows-x64" and is kept for 30 days.
-#   - Download it from the run page, unzip, then:
-#         pip install --force-reinstall path\to\rmath_py-*.whl
+#   - Artifacts: "rmath-wheel-windows-x64" and "rmath-wheel-linux-x64", kept for 30 days.
+#   - Started by hand, `platform` picks what to build, so a Linux machine does not have to wait
+#     for a Windows build (scripts/ci.sh does this).
+#   - Download one from the run page, unzip, then:
+#         pip install --force-reinstall path/to/rmath_py-*.whl
 #
 # Release wheels are built without .cargo/config.toml, because that file sets
 # `-C target-cpu=native`. The wheel must run on other machines, so it uses the
@@ -15,6 +17,12 @@ name: Build wheel
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: 'What to build'
+        type: choice
+        options: [all, linux, windows]
+        default: all
   push:
     branches: [main]
     paths:
@@ -39,6 +47,7 @@ env:
 jobs:
   windows:
     name: Windows x64
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -75,6 +84,49 @@ jobs:
 
       # Run outside the repo root: ./rmath contains a local rmath package that
       # would shadow the installed wheel.
+      - name: Import check
+        working-directory: ${{ runner.temp }}
+        run: python -c "import rmath; print(rmath.__file__)"
+
+      - name: Test the wheel
+        working-directory: ${{ runner.temp }}
+        run: pytest "${{ github.workspace }}/py_test" -q -ra -p no:cacheprovider
+
+  linux:
+    name: Linux x64
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Drop target-cpu=native for a portable wheel
+        run: rm -f .cargo/config.toml
+
+      - name: Build wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: x86_64
+          manylinux: auto
+          args: --release --out dist
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rmath-wheel-linux-x64
+          path: dist/*.whl
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Install the built wheel
+        run: |
+          pip install pytest numpy
+          pip install --no-index --find-links dist --only-binary=:all: rmath-py
+
       - name: Import check
         working-directory: ${{ runner.temp }}
         run: python -c "import rmath; print(rmath.__file__)"

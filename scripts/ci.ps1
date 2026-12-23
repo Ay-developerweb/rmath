@@ -65,9 +65,9 @@ if ($localSha -and $localSha.Trim() -ne $remoteSha.Trim()) {
 Log "commit: $($remoteSha.Trim())  $((git log -1 --format=%s "origin/$Branch"))"
 
 # ---- dispatch a workflow and wait for its run ----------------------------------------------------
-function Start-Workflow([string]$wf) {
+function Start-Workflow([string]$wf, [string[]]$extra = @()) {
   $t0 = (Get-Date).ToUniversalTime().AddSeconds(-5)
-  gh workflow run $wf --ref $Branch | Out-Null
+  gh workflow run $wf --ref $Branch @extra | Out-Null
   if ($LASTEXITCODE -ne 0) { Fail "Could not dispatch $wf on '$Branch' (is the workflow on that branch / default branch?)." }
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep -Seconds 3
@@ -160,14 +160,16 @@ if (-not $whl) {
     if ($runs) {
       # match on what goes into the wheel, not on the commit id: merging a docs/script-only PR makes a
       # new commit but the same wheel
+      # (and it must include the Windows job: a Linux-only run has no Windows wheel)
       $hit = $runs | ConvertFrom-Json | Where-Object {
         ($_.status -ne "completed" -or $_.conclusion -eq "success") -and
-        ((Get-Fingerprint $_.headSha) -eq $fp)
+        ((Get-Fingerprint $_.headSha) -eq $fp) -and
+        ((gh run view $_.databaseId --json jobs --jq '.jobs[] | select(.name=="Windows x64" and .conclusion!="skipped") | .name' 2>$null) -eq "Windows x64")
       } | Select-Object -First 1
       if ($hit) { $wheelRun = $hit.databaseId; Log "reusing existing wheel build with identical contents: run $wheelRun" }
     }
   }
-  if (-not $wheelRun) { $wheelRun = Start-Workflow "wheel.yml" }
+  if (-not $wheelRun) { $wheelRun = Start-Workflow "wheel.yml" @("-f", "platform=windows") }
 }
 $testRun = $null
 if ($FullCI) { $testRun = Start-Workflow "test.yml" }
