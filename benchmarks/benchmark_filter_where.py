@@ -5,8 +5,9 @@ Run after building the extension in release mode:
     python benchmarks/benchmark_filter_where.py
 
 The benchmark includes Python-call overhead and result materialization for every
-implementation. It compares fused filtering with chained filter_gt/filter_lt
-calls and NumPy boolean indexing over a small-to-large size sweep.
+implementation. It compares predicate-mask filtering with chained filter_gt/filter_lt
+calls and NumPy boolean indexing over a small-to-large size sweep. The chain
+comparison is equivalent because every benchmark condition uses the source vector.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ def main() -> None:
     print(
         f"{'N':>11} {'conds':>5} {'mode':>5} "
         f"{'filter_where ms':>17} {'chain ms':>12} {'numpy ms':>12} "
-        f"{'fused/chain':>12}"
+        f"{'where/chain':>12}"
     )
 
     for size in args.sizes:
@@ -96,7 +97,7 @@ def main() -> None:
                         f"filter_where mismatch at N={size}, conditions={count}, mode={mode}"
                     )
 
-                fused_ms = median_ms(
+                where_ms = median_ms(
                     lambda mode=mode: vector.filter_where(conditions, mode=mode)
                 )
                 numpy_ms = median_ms(lambda mode=mode: numpy_filter(mode))
