@@ -102,12 +102,12 @@ def main() -> None:
                 )
                 numpy_ms = median_ms(lambda mode=mode: numpy_filter(mode))
                 chain_ms = median_ms(chain_filter) if mode == "all" else float("nan")
-                ratio = fused_ms / chain_ms if mode == "all" and chain_ms else float("nan")
+                ratio = where_ms / chain_ms if mode == "all" and chain_ms else float("nan")
                 chain_text = f"{chain_ms:12.4f}" if mode == "all" else f"{'—':>12}"
                 ratio_text = f"{ratio:12.2f}x" if mode == "all" else f"{'—':>12}"
                 print(
                     f"{size:11,d} {count:5d} {mode:>5} "
-                    f"{fused_ms:17.4f} {chain_text} {numpy_ms:12.4f} {ratio_text}"
+                    f"{where_ms:17.4f} {chain_text} {numpy_ms:12.4f} {ratio_text}"
                 )
 
 
