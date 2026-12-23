@@ -1766,18 +1766,12 @@ impl Vector {
 
         py.allow_threads(move || {
             Ok(this.with_slice(|s| {
-                // The fused single-threaded path wins on smaller inputs. For
-                // larger vectors, build SIMD predicate words and use the
-                // density-adaptive, parallel compaction kernel. Keeping the
-                // large-input path parallel avoids the serial bottleneck seen
-                // in the 1M–10M crossover benchmark.
-                let filtered = if n >= 250_000 {
-                    let words = cond_words_f64(n, &parsed, use_any);
-                    fast_filter_f64_bits(s, &words, n)
-                } else {
-                    fused_filter_where_f64(s, &parsed, use_any)
-                };
-                Vector::new(filtered)
+                // Predicate-word construction avoids the per-four-element
+                // compress/store overhead of the fused path. Benchmarking
+                // shows this path scales better across the full size range;
+                // its builder and compactor switch to Rayon for large inputs.
+                let words = cond_words_f64(n, &parsed, use_any);
+                Vector::new(fast_filter_f64_bits(s, &words, n))
             }))
         })
     }
