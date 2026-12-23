@@ -240,20 +240,24 @@ impl Array {
 
 // ── Functional API ───────────────────────────────────────────────────────────
 
+/// Compute the inverse of a square, non-singular matrix. Returns an Array with the same shape as the input.
 #[pyfunction]
 #[pyo3(name = "inv")]
 pub fn inv(py: Python<'_>, a: &Array) -> PyResult<Array> { py.allow_threads(|| a.inv_internal()) }
 
+/// Compute the determinant of a square matrix and return it as a float.
 #[pyfunction]
 #[pyo3(name = "det")]
 pub fn det(py: Python<'_>, a: &Array) -> PyResult<f64> { py.allow_threads(|| a.det_internal()) }
 
+/// Return `(sign, logabsdet)` for a square matrix, avoiding direct determinant overflow or underflow.
 #[pyfunction]
 #[pyo3(name = "slogdet")]
 pub fn slogdet(py: Python<'_>, a: &Array) -> PyResult<(f64, f64)> {
     py.allow_threads(|| a.slogdet_internal())
 }
 
+/// Solve the linear system `A x = b`. `A` must be square; `b` may be a supported Array or Tensor right-hand side.
 #[pyfunction]
 #[pyo3(name = "solve")]
 pub fn solve<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
@@ -284,18 +288,22 @@ fn solve_dispatch<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
     ))
 }
 
+/// Estimate the numerical rank of a matrix using its singular values.
 #[pyfunction]
 #[pyo3(name = "rank")]
 pub fn rank(py: Python<'_>, a: &Array) -> usize { py.allow_threads(|| a.rank_internal()) }
 
+/// Return the matrix transpose. One-dimensional inputs are returned unchanged.
 #[pyfunction]
 #[pyo3(name = "transpose")]
 pub fn transpose(a: &Array) -> Array { a.transpose_full_internal() }
 
+/// Compute a QR decomposition. Returns `(Q, R)`; `mode` may be `reduced` or `complete`.
 #[pyfunction(signature = (a, mode = "reduced"))]
 #[pyo3(name = "qr")]
 pub fn qr(py: Python<'_>, a: &Array, mode: &str) -> PyResult<(Array, Array)> { py.allow_threads(|| a.qr_opts_internal(mode)) }
 
+/// Compute the singular value decomposition. Returns `(U, S, Vt)`, or only `S` when `compute_uv=False`. `full_matrices` selects full or reduced factors.
 #[pyfunction(signature = (a, full_matrices = false, compute_uv = true))]
 #[pyo3(name = "svd")]
 pub fn svd(
@@ -312,14 +320,17 @@ pub fn svd(
     Ok((u, s, vt).into_pyobject(py)?.into_any().unbind())
 }
 
+/// Compute eigenvalues and eigenvectors of a symmetric matrix. Returns `(values, vectors)`.
 #[pyfunction]
 #[pyo3(name = "eigh")]
 pub fn eigh(py: Python<'_>, a: &Array) -> PyResult<(Vector, Array)> { py.allow_threads(|| a.eigh_internal()) }
 
+/// Compute the lower-triangular Cholesky factor `L` such that `A = L @ L.T`; the input must be positive definite.
 #[pyfunction]
 #[pyo3(name = "cholesky")]
 pub fn cholesky(py: Python<'_>, a: &Array) -> PyResult<Array> { py.allow_threads(|| a.cholesky_internal()) }
 
+/// Compute the Moore-Penrose pseudo-inverse of a matrix using singular value decomposition.
 #[pyfunction]
 #[pyo3(name = "pseudo_inv")]
 pub fn pseudo_inv(py: Python<'_>, a: &Array) -> PyResult<Array> { py.allow_threads(|| a.pseudo_inv_internal()) }
