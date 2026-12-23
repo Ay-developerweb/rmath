@@ -50,6 +50,12 @@ pub(crate) fn normalize_cross_entropy_target(
         })?
     };
 
+    // Prefer an exact logits-shape match for soft targets. This resolves the
+    // (N, 1) ambiguity when logits have one class; 1-D targets remain labels.
+    if target_array.shape.as_slice() == logits_shape {
+        return Ok(CrossEntropyTarget::Soft(target_array));
+    }
+
     let is_label_shape = target_array.shape.len() == 1
         || (target_array.shape.len() == 2 && target_array.shape[1] == 1);
 
@@ -70,10 +76,6 @@ pub(crate) fn normalize_cross_entropy_target(
             labels.push(value as i64);
         }
         return Ok(CrossEntropyTarget::Labels(labels));
-    }
-
-    if target_array.shape.as_slice() == logits_shape {
-        return Ok(CrossEntropyTarget::Soft(target_array));
     }
 
     Err(pyo3::exceptions::PyValueError::new_err(
