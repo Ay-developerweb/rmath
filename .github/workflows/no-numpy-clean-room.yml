@@ -1,0 +1,165 @@
+name: Clean-room no-NumPy verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'Cargo.*'
+      - '.github/workflows/no-numpy-clean-room.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  no-numpy:
+    name: Linux x64 / Python 3.14 / no NumPy
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Keep GitHub Actions and Node-based cleanup on the Ubuntu host.
+      # Only the wheel build and Python checks run inside manylinux2014.
+      - name: Build portable wheel and verify without NumPy
+        run: |
+          cat > "$RUNNER_TEMP/verify-no-numpy.sh" <<'SCRIPT'
+          set -euxo pipefail
+          export PATH="/opt/python/cp314-cp314/bin:$PATH"
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rm -f .cargo/config.toml
+          python -m pip install --upgrade maturin
+          maturin build --release --manylinux 2014 --out dist
+
+          python -m venv /tmp/no-numpy
+          /tmp/no-numpy/bin/python -m pip install --no-index --no-deps dist/*.whl
+          /tmp/no-numpy/bin/python -m pip list
+
+          cd /tmp
+          /tmp/no-numpy/bin/python - <<'PY'
+          import importlib.util
+          import rmath as rm
+
+          assert importlib.util.find_spec("numpy") is None, "NumPy unexpectedly exists"
+
+          # Match Issue #51's original public-API reproduction exactly.
+          vector = rm.Vector([1.0, 2.0, 3.0])
+          assert vector.sum() == 6.0
+          assert (vector * 2.0).to_list() == [2.0, 4.0, 6.0]
+
+          array = rm.Array([[1.0, 2.0], [3.0, 4.0]])
+          assert array.sum() == 10.0
+
+          print("rmath:", rm.__file__)
+          print("Vector sum:", vector.sum())
+          print("Vector arithmetic:", (vector * 2.0).to_list())
+          print("Array sum:", array.sum())
+          print("PASS: public Vector and Array APIs work with no NumPy installed")
+          PY
+
+          /tmp/no-numpy/bin/python - <<'PY'
+          import importlib.util
+          import math
+          import rmath as rm
+          import rmath.array as ra
+
+          assert importlib.util.find_spec("numpy") is None
+
+          # Broader native-only API coverage.
+          v32 = rm.Vector32([1.0, 2.0, 3.0])
+          assert abs(v32.sum() - 6.0) < 1e-6
+          vint = rm.VectorInt([1, 2, 3])
+          assert vint.tolist() == [1, 2, 3]
+          vbool = rm.VectorBool([True, False, True])
+          assert vbool.tolist() == [True, False, True]
+
+          a = rm.Array([[4.0, 2.0], [1.0, 3.0]])
+          b = rm.Array([[1.0], [2.0]])
+          x = rm.linalg.solve(a, b)
+          assert a.matmul(x).sub(b).norm_frobenius() < 1e-10
+
+          tensor = rm.Tensor([1.0, 2.0, 3.0], requires_grad=True)
+          loss = (tensor * tensor).sum()
+          loss.backward()
+          assert tensor.grad.to_flat_list() == [2.0, 4.0, 6.0]
+
+          assert math.isfinite(rm.stats.skewness(rm.Vector([1.0, 2.0, 4.0, 8.0])))
+          generator = ra.Generator(seed=7)
+          assert len(generator.randn(3)) == 3
+
+          # Explicit NumPy interoperability must fail safely, not panic.
+          def expect_numpy_import_error(label, operation):
+              try:
+                  operation()
+              except ImportError as exc:
+                  assert "NumPy" in str(exc), f"{label}: unexpected message: {exc}"
+              else:
+                  raise AssertionError(f"{label}: expected ImportError without NumPy")
+
+          vector = rm.Vector([1.0, 2.0, 3.0])
+          vector32 = rm.Vector32([1.0, 2.0, 3.0])
+          mask = rm.VectorBool([True, False, True])
+          array = rm.Array([float(i) for i in range(40)])
+          bool_array = ra.ArrayBool([True, False, True])
+
+          expect_numpy_import_error("Vector.to_numpy", vector.to_numpy)
+          expect_numpy_import_error("Vector.__array__", vector.__array__)
+          expect_numpy_import_error("Vector32.to_numpy", vector32.to_numpy)
+          expect_numpy_import_error("VectorBool.to_numpy", mask.to_numpy)
+          expect_numpy_import_error("Array.to_numpy", array.to_numpy)
+          expect_numpy_import_error("Array.__array__", array.__array__)
+          expect_numpy_import_error("Array.to_numpy_zc", array.to_numpy_zc)
+          expect_numpy_import_error("ArrayBool.to_numpy", bool_array.to_numpy)
+          expect_numpy_import_error("Array.from_numpy", lambda: rm.Array.from_numpy([]))
+          expect_numpy_import_error("Vector32.from_numpy", lambda: rm.Vector32.from_numpy([]))
+          expect_numpy_import_error("VectorInt.from_numpy", lambda: rm.VectorInt.from_numpy([]))
+          expect_numpy_import_error("VectorInt32.from_numpy", lambda: rm.VectorInt32.from_numpy([]))
+
+          # Preserve the existing convenience behaviour: Vector.from_numpy
+          # accepts ordinary Python sequences even without NumPy.
+          assert rm.Vector.from_numpy([1.0, 2.0]).to_list() == [1.0, 2.0]
+
+          # Failed zero-copy export must not consume or mutate the Array.
+          assert array.to_flat_list() == [float(i) for i in range(40)]
+          print("PASS: native APIs work and NumPy interop raises clean ImportError")
+          PY
+
+          # Run the original Vector construction in a child process so a Rust
+          # panic/SIGABRT is reported as a test failure, not a lost CI process.
+          /tmp/no-numpy/bin/python - <<'PY'
+          import subprocess
+          import sys
+
+          code = """
+          import importlib.util
+          import rmath as rm
+
+          assert importlib.util.find_spec("numpy") is None
+          vector = rm.Vector([1.0, 2.0, 3.0])
+          assert vector.sum() == 6.0
+          print("VECTOR_CONSTRUCTION_OK")
+          """
+
+          result = subprocess.run(
+              [sys.executable, "-u", "-c", code],
+              capture_output=True,
+              text=True,
+              timeout=30,
+          )
+          assert result.returncode == 0, (
+              f"Vector construction subprocess exited {result.returncode}; "
+              f"stdout={result.stdout!r}; stderr={result.stderr!r}"
+          )
+          assert "VECTOR_CONSTRUCTION_OK" in result.stdout, result.stdout
+          print("PASS: Issue #51 reproduction completes without SIGABRT")
+          PY
+          SCRIPT
+
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/io" \
+            -v "$RUNNER_TEMP/verify-no-numpy.sh:/tmp/verify-no-numpy.sh:ro" \
+            -w /io \
+            quay.io/pypa/manylinux2014_x86_64 \
+            bash /tmp/verify-no-numpy.sh

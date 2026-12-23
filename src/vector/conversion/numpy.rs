@@ -70,6 +70,7 @@ impl Vector {
 impl Vector {
     /// Export directly to a 1D NumPy ndarray (fast native memcpy).
     pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::np_guard::require_numpy(py)?;
         self.with_slice(|s| {
             let py_arr = PyArray1::from_slice(py, s);
             Ok(py_arr.into_any())
@@ -131,8 +132,9 @@ impl Vector32 {
 
 #[pymethods]
 impl Vector32 {
-    pub fn to_numpy<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f32>> {
-        self.with_slice(|s| PyArray1::from_slice(py, s))
+    pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f32>>> {
+        crate::np_guard::require_numpy(py)?;
+        Ok(self.with_slice(|s| PyArray1::from_slice(py, s)))
     }
 
     #[pyo3(signature = (dtype=None, copy=None))]
@@ -142,7 +144,7 @@ impl Vector32 {
         dtype: Option<Bound<'py, PyAny>>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let arr = self.to_numpy(py);
+        let arr = self.to_numpy(py)?;
         if let Some(dt) = dtype {
             let kwargs = pyo3::types::PyDict::new(py);
             kwargs.set_item("dtype", dt)?;
@@ -164,6 +166,7 @@ impl Vector32 {
 
     #[staticmethod]
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
+        crate::np_guard::require_numpy(arr.py())?;
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f32>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 return Ok(Vector32::from_slice(slice));
@@ -213,6 +216,7 @@ impl VectorInt {
     /// Create a VectorInt directly from a NumPy ndarray without Python iteration.
     #[staticmethod]
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
+        crate::np_guard::require_numpy(arr.py())?;
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i64>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 return Ok(VectorInt::from_slice(slice));
@@ -261,6 +265,7 @@ impl VectorInt32 {
     /// Create a VectorInt32 directly from a NumPy ndarray without Python iteration.
     #[staticmethod]
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
+        crate::np_guard::require_numpy(arr.py())?;
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i32>>(&arr) {
             if let Ok(slice) = np_arr.as_slice() {
                 return Ok(VectorInt32::from_slice(slice));

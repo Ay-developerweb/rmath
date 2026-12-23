@@ -35,6 +35,7 @@ impl Array {
     ///     <class 'numpy.ndarray'>
     #[pyo3(signature = (copy=true))]
     pub fn to_numpy<'py>(&self, py: Python<'py>, copy: bool) -> PyResult<Bound<'py, PyAny>> {
+        crate::np_guard::require_numpy(py)?;
         if !copy && self.is_contiguous() {
             match &self.storage {
                 crate::array::core::ArrayStorage::Heap(arc) => {
@@ -152,6 +153,7 @@ impl Array {
     /// sole owner. Shared heap storage and inline storage require one copy.
     /// The Array is left empty after the operation.
     pub fn to_numpy_zc<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::np_guard::require_numpy(py)?;
         let is_f32 = self.is_f32();
         let shape = self.shape.clone();
         let len = self.len();
@@ -251,6 +253,7 @@ impl Array {
     /// Import from numpy ndarray (optimized)
     #[staticmethod]
     pub fn from_numpy<'py>(arr: &Bound<'py, PyAny>) -> PyResult<Array> {
+        crate::np_guard::require_numpy(arr.py())?;
         // Check numpy dtype using Python attribute introspection
         let is_f32 = arr
             .getattr("dtype")

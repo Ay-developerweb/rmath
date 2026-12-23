@@ -736,6 +736,7 @@ impl ArrayBool {
     }
 
     pub fn to_numpy(&self, py: Python<'_>) -> PyResult<PyObject> {
+        crate::np_guard::require_numpy(py)?;
         let bits = self.to_bool_vec();
         let arr = PyArray1::from_vec(py, bits);
         let reshaped = arr.reshape(numpy::ndarray::IxDyn(&self.shape))?;

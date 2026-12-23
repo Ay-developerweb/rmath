@@ -1829,9 +1829,10 @@ impl VectorBool {
     // ── numpy / display interop ───────────────────────────────────────────
 
     /// numpy.bool_ 1-D copy of this mask.
-    pub fn to_numpy<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<bool>> {
+    pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<bool>>> {
+        crate::np_guard::require_numpy(py)?;
         let bits = self.to_bool_vec();
-        PyArray1::from_slice(py, &bits)
+        Ok(PyArray1::from_slice(py, &bits))
     }
 
     /// __array__ protocol — np.array(mask) / np.asarray(mask) work directly.
@@ -1842,7 +1843,7 @@ impl VectorBool {
         dtype: Option<Bound<'py, PyAny>>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let arr = self.to_numpy(py).into_any();
+        let arr = self.to_numpy(py)?.into_any();
         if let Some(dt) = dtype {
             let kwargs = pyo3::types::PyDict::new(py);
             kwargs.set_item("dtype", dt)?;
