@@ -3,10 +3,11 @@ name: Clean-room no-NumPy verification
 on:
   pull_request:
     branches: [main]
-  push:
-    branches:
-      - verify/no-numpy-clean-room
-      - fix/no-numpy-interop-guards
+    paths:
+      - 'src/**'
+      - 'Cargo.*'
+      - '.github/workflows/no-numpy-clean-room.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
