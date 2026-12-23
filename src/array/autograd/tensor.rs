@@ -351,24 +351,32 @@ impl Tensor {
             }
         }
 
-        // Ensure root gradient is 1.0
-        {
-            let mut g = self.grad.lock().unwrap();
-            if g.is_none() {
-                let d = self.data_ptr.read().unwrap();
-                let shape = d.shape.clone();
-                let is_f32 = d.is_f32();
-                drop(d);
-                *g = Some(if is_f32 {
-                    Array::full_internal_f32(&shape, 1.0)
-                } else {
-                    Array::full_internal(&shape, 1.0)
-                });
+        // Build the graph once for this backward pass. When retain_graph=True,
+        // intermediate gradient buffers must be reset before replaying the graph:
+        // only leaf gradients are persistent accumulators. Otherwise a second pass
+        // propagates the previous pass's intermediate gradients again (e.g. 3x
+        // instead of 2x for (x * x).sum()).
+        let topo = self.build_topo();
+        for tensor in &topo {
+            if tensor.node.is_some() {
+                *tensor.grad.lock().unwrap() = None;
             }
         }
-        
-        // Traverse in reverse topological order (sink to sources)
-        let topo = self.build_topo();
+
+        // Seed this pass with d(output)/d(output) = 1.0.
+        {
+            let d = self.data_ptr.read().unwrap();
+            let shape = d.shape.clone();
+            let is_f32 = d.is_f32();
+            drop(d);
+            *self.grad.lock().unwrap() = Some(if is_f32 {
+                Array::full_internal_f32(&shape, 1.0)
+            } else {
+                Array::full_internal(&shape, 1.0)
+            });
+        }
+
+        // Traverse in reverse topological order (sink to sources).
         for tensor in topo.iter().rev() {
             tensor.backward_step();
         }
