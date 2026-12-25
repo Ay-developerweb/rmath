@@ -561,29 +561,26 @@ type tuple
 ### anova_oneway
 
 ```text
-rs.anova_oneway(groups, return_pvalue=False) -> tuple
+rs.anova_oneway(groups) -> AnovaResult
 ```
 
 One-way ANOVA.
 
 - **Args:**
     - `groups` (list[list[float]]): List of samples.
-    - `return_pvalue` (bool): Also compute the p-value.
 
 - **Returns:**
-    - `tuple`: (F_statistic, df_between, df_within).
-    - With `return_pvalue=True`: (F_statistic, p_value, (df_between, df_within)).
+    - `AnovaResult`: unpacks as `(statistic, df_between, df_within)`.
+    - `.statistic`, `.pvalue`, `.df_between`, `.df_within` are also available by name.
 
 - **Example:**
 
 ```python
 import rmath.stats as rs
 
-rs.anova_oneway([[1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0]])
-# (1.25, 1.0, 8.0)          F, df_between, df_within
-
-rs.anova_oneway([[1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0]], return_pvalue=True)
-# (1.25, 0.295999..., (1.0, 8.0))
+result = rs.anova_oneway([[1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0]])
+f, df_between, df_within = result    # 1.25, 1.0, 8.0
+print(result.pvalue)                 # 0.295999...
 ```
 
 ---

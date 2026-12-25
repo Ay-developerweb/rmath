@@ -10,7 +10,7 @@ Numerical stability is maintained via Welford's online algorithm for
 moments and Kahan summation for accumulators.
 """
 
-from typing import List, Sequence, Union, Tuple, Dict, Any, Optional, Literal, overload
+from typing import List, Sequence, Union, Tuple, Dict, Any, Optional
 from rmath.vector import Vector, Vector32
 from rmath.array import Array
 
@@ -119,16 +119,18 @@ def spearman_correlation(x: DataVector, y: DataVector) -> float:
     """Calculate the Spearman rank correlation coefficient."""
     ...
 
-@overload
-def anova_oneway(groups: Sequence[DataVector], return_pvalue: Literal[False] = ...) -> Tuple[float, float, float]: ...
-@overload
-def anova_oneway(groups: Sequence[DataVector], return_pvalue: Literal[True]) -> Tuple[float, float, Tuple[float, float]]: ...
-@overload
-def anova_oneway(groups: Sequence[DataVector], return_pvalue: bool) -> Tuple:
+class AnovaResult(Tuple[float, float, float]):
+    """Unpacks as (statistic, df_between, df_within); see also `pvalue`."""
+    statistic: float
+    df_between: float
+    df_within: float
+    pvalue: float
+
+def anova_oneway(groups: Sequence[DataVector]) -> AnovaResult:
     """Perform a One-Way ANOVA across multiple groups.
     
     Returns:
-        (f_statistic, df_between, df_within)
+        (f_statistic, df_between, df_within), with the p-value as `.pvalue`.
     """
     ...
 

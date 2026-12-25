@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `anova_oneway(..., return_pvalue=True)` returns `(F, p, (df_between, df_within))`. The default return value is unchanged (#100)
+- `anova_oneway` results now have a `.pvalue` attribute, plus `.statistic`, `.df_between` and `.df_within`. Unpacking into three values works as before (#100)
 
 ### Fixed
 - `t_test_independent` (`t_test`) returned p-values up to 3.4 times too large; the t statistic was already correct (#99)

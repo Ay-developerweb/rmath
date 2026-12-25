@@ -1,4 +1,5 @@
 import math
+import pickle
 
 import pytest
 
@@ -25,8 +26,13 @@ def test_t_test_undefined_inputs_are_nan():
     ([[1, 2, 3], [4, 5, 6], [7, 9, 11]], 18.5, 0.00271674192209, (2, 6)),
 ])
 def test_anova_p_value(groups, f, p, df):
-    got_f, got_p, got_df = rs.anova_oneway(groups, return_pvalue=True)
-    assert got_f == pytest.approx(f)
-    assert got_p == pytest.approx(p, rel=1e-8)
-    assert got_df == df
-    assert rs.anova_oneway(groups) == (got_f, *got_df)
+    result = rs.anova_oneway(groups)
+    assert result.statistic == pytest.approx(f)
+    assert result.pvalue == pytest.approx(p, rel=1e-8)
+    assert (result.df_between, result.df_within) == df
+
+    statistic, df_between, df_within = result
+    assert (statistic, df_between, df_within) == result == (result.statistic, *df)
+
+    copy = pickle.loads(pickle.dumps(result))
+    assert copy == result and copy.pvalue == result.pvalue

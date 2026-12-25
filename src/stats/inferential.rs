@@ -334,22 +334,12 @@ pub fn spearman_correlation(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResul
 
 /// Perform a One-Way analysis of variance (ANOVA).
 ///
-/// Returns a tuple of (F-Statistic, Degrees of Freedom Between, Degrees of Freedom Within),
-/// or (F-Statistic, P-Value, (df_between, df_within)) with `return_pvalue=True`.
+/// Returns (F-Statistic, df_between, df_within, P-Value). `rmath.stats` wraps
+/// this in `AnovaResult`, which unpacks as the first three.
 /// Used to determine whether there are any statistically significant 
 /// differences between the means of three or more independent groups.
-///
-/// Examples:
-///     >>> from rmath.stats import anova_oneway
-///     >>> f, dfb, dfw = anova_oneway([[1, 2, 3], [4, 5, 6], [1, 2, 1]])
-///     >>> f, p, df = anova_oneway([[1, 2, 3], [4, 5, 6]], return_pvalue=True)
 #[pyfunction]
-#[pyo3(signature = (groups, return_pvalue = false))]
-pub fn anova_oneway(
-    py: Python<'_>,
-    groups: Vec<Bound<'_, PyAny>>,
-    return_pvalue: bool,
-) -> PyResult<Py<PyAny>> {
+pub fn anova_oneway(groups: Vec<Bound<'_, PyAny>>) -> PyResult<(f64, f64, f64, f64)> {
     let mut n_total = 0.0;
     let mut sum_total = 0.0;
     let mut group_stats = Vec::new();
@@ -375,11 +365,6 @@ pub fn anova_oneway(
     let ms_between = ss_between / df_between;
     let ms_within = ss_within / df_within;
     let f_stat = ms_between / ms_within;
-    let out = if return_pvalue {
-        let p = f_upper_tail(f_stat, df_between, df_within);
-        (f_stat, p, (df_between, df_within)).into_pyobject(py)?.into_any()
-    } else {
-        (f_stat, df_between, df_within).into_pyobject(py)?.into_any()
-    };
-    Ok(out.unbind())
+    let p = f_upper_tail(f_stat, df_between, df_within);
+    Ok((f_stat, df_between, df_within, p))
 }
