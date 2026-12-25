@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Indexing a `Tensor` (`t[0]`, `t[1:3]`, `t[mask]`) now returns a `Tensor` that stays in the autograd graph, not an `Array` or `float`. Use `t[0].item()` or `t[i].data` where the raw value is needed. One-element tensors support `float()`, `int()`, `bool()` and format specs (#92)
+
 ### Added
 - `anova_oneway` results now have a `.pvalue` attribute, plus `.statistic`, `.df_between` and `.df_within`. Unpacking into three values works as before (#100)
 
