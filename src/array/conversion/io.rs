@@ -162,30 +162,18 @@ impl Array {
 
     /// Save array to a safetensors file with a specific key (dtype-aware: F32 or F64)
     pub fn save_safetensors(&self, path: &str, key: &str) -> PyResult<()> {
-        let mut tensors = std::collections::HashMap::new();
-        if self.is_f32() {
-            let d = self.to_vec_f32();
-            let bytes: &[u8] = unsafe {
-                std::slice::from_raw_parts(d.as_ptr() as *const u8, d.len() * 4)
-            };
-            let view = safetensors::tensor::TensorView::new(
-                safetensors::Dtype::F32,
-                self.shape.clone(),
-                bytes
-            ).map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-            tensors.insert(key.to_string(), view);
+        // `bytes` owns the data and must outlive the view until the file is written.
+        let (dtype, bytes): (safetensors::Dtype, Vec<u8>) = if self.is_f32() {
+            let data = self.to_vec_f32();
+            (safetensors::Dtype::F32, data.iter().flat_map(|x| x.to_le_bytes()).collect())
         } else {
-            let d = self.to_vec_f64();
-            let bytes: &[u8] = unsafe {
-                std::slice::from_raw_parts(d.as_ptr() as *const u8, d.len() * 8)
-            };
-            let view = safetensors::tensor::TensorView::new(
-                safetensors::Dtype::F64,
-                self.shape.clone(),
-                bytes
-            ).map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-            tensors.insert(key.to_string(), view);
-        }
+            let data = self.to_vec_f64();
+            (safetensors::Dtype::F64, data.iter().flat_map(|x| x.to_le_bytes()).collect())
+        };
+        let view = safetensors::tensor::TensorView::new(dtype, self.shape.clone(), &bytes)
+            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
+        let mut tensors = std::collections::HashMap::new();
+        tensors.insert(key.to_string(), view);
         safetensors::tensor::serialize_to_file(tensors, &None, std::path::Path::new(path))
             .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
         Ok(())
@@ -210,13 +198,17 @@ impl Array {
                 }).collect();
                 Ok(Self::from_flat_f32(data, shape))
             }
-            _ => {
+            safetensors::Dtype::F64 => {
                 let n = data_bytes.len() / 8;
                 let data: Vec<f64> = (0..n).map(|i| {
                     f64::from_le_bytes(data_bytes[i*8..(i+1)*8].try_into().unwrap())
                 }).collect();
                 Ok(Self::from_flat(data, shape))
             }
+            other => Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "Unsupported safetensors dtype {:?}; only F32 and F64 can be loaded",
+                other
+            ))),
         }
     }
 

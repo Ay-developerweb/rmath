@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `Array.save_safetensors` wrote corrupted files because the data was freed before it was written. Files saved with 0.2.1 or earlier may be damaged and cannot be repaired by loading them again; save them again from the original data (#88)
+- `Array.load_safetensors` now raises `ValueError` for dtypes other than F32 and F64 instead of reading their bytes as F64
+
 ## [0.2.1] - 2026-12-24
 
 ### Added
