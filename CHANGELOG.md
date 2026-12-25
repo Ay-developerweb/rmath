@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `anova_oneway` results now have a `.pvalue` attribute, plus `.statistic`, `.df_between` and `.df_within`. Unpacking into three values works as before (#100)
 
 ### Fixed
+- `Tensor` `neg`, `rsqrt`, `sign`, `fmod`, `remainder`, `clamp_min`, `clamp_max`, `reciprocal`, `absolute`, `log2` and `.T` on 3-D or higher input dropped out of the autograd graph, and `clone_tensor` and `astype` never passed a gradient back to their source (#92)
 - Inside `no_grad()`, operation results still reported `requires_grad=True`, and `backward()` on them silently did nothing. They now report `False` and `backward()` raises (#95)
 - `max_pool2d` and `avg_pool2d` pooled the first two axes of N-D input, such as the batch and channel axes of NCHW. They now pool the last two and keep the others (#93)
 - `max_pool2d(0)` and `avg_pool2d(0)` now raise `ValueError` instead of crashing the interpreter
