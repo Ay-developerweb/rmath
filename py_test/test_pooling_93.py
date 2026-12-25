@@ -16,7 +16,9 @@ def test_pools_last_two_axes(name, reduce, dtype, shape):
     x = np.random.default_rng(0).standard_normal(shape).astype(dtype)
     out = getattr(Array(x.tolist()).astype(dtype), name)(2).to_numpy()
     assert out.dtype == x.dtype
-    np.testing.assert_allclose(out, pooled(x, 2, reduce), rtol=1e-6)
+    # rmath sums in float64, so build the reference that way and round once.
+    expected = pooled(x.astype("float64"), 2, reduce).astype(dtype)
+    np.testing.assert_allclose(out, expected, rtol=1e-6)
 
 
 @pytest.mark.parametrize("name", ["max_pool2d", "avg_pool2d"])
