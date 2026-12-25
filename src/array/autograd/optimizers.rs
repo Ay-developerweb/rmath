@@ -65,6 +65,7 @@ impl SGD {
             let grad_opt = param.grad();
             if let Some(grad) = grad_opt {
                 let mut p_lock = param.data_ptr.write().unwrap();
+                param.bump_version();
                 let is_f32 = p_lock.is_f32();
                 if is_f32 {
                     let g_data = grad.to_vec_f32();
@@ -199,6 +200,7 @@ impl Adam {
             let grad_opt = param.grad();
             if let Some(grad) = grad_opt {
                 let mut p_lock = param.data_ptr.write().unwrap();
+                param.bump_version();
                 let is_f32 = p_lock.is_f32();
                 if is_f32 {
                     let g_data = grad.to_vec_f32();
