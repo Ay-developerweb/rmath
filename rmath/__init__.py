@@ -74,6 +74,7 @@ from . import special
 from . import signal
 from . import constants
 from . import diagnostics
+from . import _results  # adds result types to rmath.stats
 
 # Standard __all__ for clean exports
 __all__ = [
