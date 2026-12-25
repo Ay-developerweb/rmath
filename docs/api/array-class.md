@@ -40,7 +40,7 @@ Static methods on `Array`:
 | `from_list` | `(list) -> Array` | From Python list |
 | `load` | `(path) -> Array` | Load from file |
 | `load_csv` | `(path) -> Array` | Load CSV |
-| `load_safetensors` | `(path) -> Array` | Load safetensors |
+| `load_safetensors` | `(path, key) -> Array` | Load safetensors |
 
 ```python
 import rmath as rm
@@ -488,8 +488,8 @@ loaded = rm.Array.load_csv("model.csv")
 # loaded, columns = rm.Array.load_csv_with_header("data.csv")
 
 # safetensors
-a.save_safetensors("weight", "model.safetensors")
-loaded = rm.Array.load_safetensors("weight", "model.safetensors")
+a.save_safetensors("model.safetensors", "weight")
+loaded = rm.Array.load_safetensors("model.safetensors", "weight")
 
 # NumPy .npy / .npz
 a.save_npy("model.npy")
@@ -505,14 +505,14 @@ loaded = rm.Array.load_npz("model.npz")["weight"]
 | `save_csv` | `(path)` | Save CSV |
 | `save_npy` | `(path)` | Save NumPy `.npy` |
 | `save_npz` | `(path, arrays)` | Save NumPy `.npz` archive |
-| `save_safetensors` | `(key, path)` | Save safetensors (needs key) |
+| `save_safetensors` | `(path, key)` | Save safetensors (needs key) |
 | `load` | `(path) -> Array` | Load .rmath (static) |
 | `load_bin` | `(path, rows, cols, dtype="float64") -> Array` | Load raw binary (static) |
 | `load_csv` | `(path) -> Array` | Load CSV (static) |
 | `load_csv_with_header` | `(path) -> (Array, list[str])` | Load CSV with header (static) |
 | `load_npy` | `(path) -> Array` | Load NumPy `.npy` (static) |
 | `load_npz` | `(path) -> dict` | Load NumPy `.npz` (static) |
-| `load_safetensors` | `(key, path) -> Array` | Load safetensors (static) |
+| `load_safetensors` | `(path, key) -> Array` | Load safetensors (static) |
 
 ## Misc
 
