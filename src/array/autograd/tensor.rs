@@ -84,6 +84,13 @@ pub enum OpType {
     Pow(f64),
     /// base ** x for a scalar base.
     RPow(f64),
+    /// Gradient passes through unchanged, cast back to the input dtype.
+    Identity,
+    /// Piecewise-constant ops: the gradient is zero everywhere it exists.
+    ZeroGrad,
+    Log2,
+    /// Full axis reversal (`.T` on 3-D and higher).
+    ReverseAxes,
     None, // For leaf nodes
 }
 
@@ -220,12 +227,10 @@ impl Tensor {
 
     /// Deep clone of tensor data and graph
     pub fn clone_tensor(&self) -> Self {
-        Tensor {
-            data_ptr: Arc::new(RwLock::new(self.data_ptr.read().unwrap().clone())),
-            grad: Arc::new(Mutex::new(self.grad.lock().unwrap().clone())),
-            requires_grad: self.requires_grad && is_grad_enabled_internal(),
-            node: self.node.as_ref().filter(|_| is_grad_enabled_internal()).map(|n| Arc::new(GraphNode { op: n.op.clone(), inputs: n.inputs.clone(), consumed: Default::default() })),
-        }
+        let data = self.data_ptr.read().unwrap().clone();
+        let out = self.record(data, OpType::Identity);
+        *out.grad.lock().unwrap() = self.grad.lock().unwrap().clone();
+        out
     }
 
     /// Set requires_grad in place (Torch alias). Bare call defaults to True.
@@ -255,7 +260,7 @@ impl Tensor {
     /// Cast this Tensor to another dtype ("float32" / "float64").
     pub fn astype(&self, dtype: &str) -> PyResult<Self> {
         let arr = self.data_ptr.read().unwrap().cast_numeric(dtype)?;
-        Ok(Tensor::from_op(arr, self.requires_grad))
+        Ok(self.record(arr, OpType::Identity))
     }
 
     /// Convert Tensor to 32-bit single precision.
@@ -1531,50 +1536,38 @@ impl Tensor {
 
     /// Clamp values to minimum.
     pub fn clamp_min(&self, min: f64) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let result = d.clamp(min, f64::INFINITY);
-        drop(d);
-        Tensor::from_op(result, false)
+        let result = self.data_ptr.read().unwrap().clamp(min, f64::INFINITY);
+        self.record(result, OpType::Clamp(min, f64::INFINITY))
     }
 
     /// Clamp values to maximum.
     pub fn clamp_max(&self, max: f64) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let result = d.clamp(f64::NEG_INFINITY, max);
-        drop(d);
-        Tensor::from_op(result, false)
+        let result = self.data_ptr.read().unwrap().clamp(f64::NEG_INFINITY, max);
+        self.record(result, OpType::Clamp(f64::NEG_INFINITY, max))
     }
 
     /// Sign of each element (-1, 0, 1).
     pub fn sign(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let signed = d.map_elements(|x| x.signum());
-        drop(d);
-        Tensor::from_op(signed, false)
+        let signed = self.data_ptr.read().unwrap().map_elements(|x| x.signum());
+        self.record(signed, OpType::ZeroGrad)
     }
 
     /// Negate all elements.
     pub fn neg(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let negated = d.map_elements(|x| -x);
-        drop(d);
-        Tensor::from_op(negated, false)
+        self.__neg__()
     }
 
     /// Reciprocal square root (1/sqrt(x)).
     pub fn rsqrt(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let result = d.map_elements(|x| 1.0 / x.sqrt());
-        drop(d);
-        Tensor::from_op(result, false)
+        let result = self.data_ptr.read().unwrap().map_elements(|x| 1.0 / x.sqrt());
+        self.record(result, OpType::Pow(-0.5))
     }
 
     /// Elementwise remainder (fmod).
     pub fn fmod(&self, divisor: f64) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let result = d.map_elements(|x| x % divisor);
-        drop(d);
-        Tensor::from_op(result, false)
+        // d(x % c)/dx = 1 between the jumps.
+        let result = self.data_ptr.read().unwrap().map_elements(|x| x % divisor);
+        self.record(result, OpType::Identity)
     }
 
     /// Elementwise remainder (alias for fmod).
@@ -1747,7 +1740,8 @@ impl Tensor {
 
     /// Element-wise base-2 logarithm.
     pub fn log2(&self) -> Self {
-        Tensor::from_op(self.data_ptr.read().unwrap().log2(), false)
+        let result = self.data_ptr.read().unwrap().log2();
+        self.record(result, OpType::Log2)
     }
 
     /// Matrix inverse (releases the GIL while computing).
@@ -2110,6 +2104,44 @@ impl Tensor {
                     let neg_sin = sin_x.map_elements(|x| -x);
                     let ig = grad.mul_array_elementwise(&neg_sin).unwrap();
                     input.accumulate_grad(&ig);
+                }
+            }
+            OpType::Identity => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let (dtype, is_f32) = {
+                        let d = input.data_ptr.read().unwrap();
+                        (d.dtype.clone(), d.is_f32())
+                    };
+                    if grad.is_f32() == is_f32 {
+                        input.accumulate_grad(&grad);
+                    } else {
+                        input.accumulate_grad(&grad.cast_numeric(&dtype).unwrap());
+                    }
+                }
+            }
+            OpType::ZeroGrad => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let zeros = input.data_ptr.read().unwrap().map_elements(|_| 0.0);
+                    input.accumulate_grad(&zeros);
+                }
+            }
+            OpType::Log2 => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let x = input.data_ptr.read().unwrap().clone();
+                    let local = x.map_elements(|v| 1.0 / (v * std::f64::consts::LN_2));
+                    if let Ok(ig) = grad.mul_array_elementwise(&local) {
+                        let ig = if x.is_f32() { ig.to_f32().unwrap_or(ig) } else { ig };
+                        input.accumulate_grad(&ig);
+                    }
+                }
+            }
+            OpType::ReverseAxes => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    input.accumulate_grad(&grad.transpose_full_internal().to_contiguous());
                 }
             }
             OpType::Neg => {
@@ -2551,6 +2583,15 @@ impl Tensor {
         Tensor::from_array(arr, requires_grad && is_grad_enabled_internal())
     }
 
+    /// Result of a single-input operation, linked into the graph when needed.
+    fn record(&self, out: Array, op: OpType) -> Self {
+        let mut res = Tensor::from_op(out, self.requires_grad);
+        if res.requires_grad {
+            res.node = Some(Arc::new(GraphNode { op, inputs: vec![self.clone()], consumed: Default::default() }));
+        }
+        res
+    }
+
     fn is_f32_data(&self) -> bool {
         self.data_ptr.read().unwrap().is_f32()
     }
@@ -2697,18 +2738,13 @@ impl Tensor {
 
     /// Alias of `recip` (the name used by Array/Vector).
     pub fn reciprocal(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let r = d.recip();
-        drop(d);
-        Tensor::from_op(r, false)
+        let result = self.data_ptr.read().unwrap().recip();
+        self.record(result, OpType::Pow(-1.0))
     }
 
     /// Alias of `abs` (the name used by Array/Vector).
     pub fn absolute(&self) -> Self {
-        let d = self.data_ptr.read().unwrap();
-        let a = d.abs();
-        drop(d);
-        Tensor::from_op(a, false)
+        self.abs()
     }
 
     /// Alias of `sign`.
@@ -2722,7 +2758,7 @@ impl Tensor {
     }
 
     /// Full transpose: reverses all axes (numpy `.T` rule). Grad-tracked
-    /// for ≤2-D (same semantics as `t()`); higher-D drops the graph link.
+    /// at any rank.
     #[getter]
     #[pyo3(name = "T")]
     pub fn get_t(&self) -> PyResult<Self> {
@@ -2731,6 +2767,6 @@ impl Tensor {
             return Ok(self.transpose());
         }
         let t = self.data_ptr.read().unwrap().transpose_full_internal();
-        Ok(Tensor::from_op(t, false))
+        Ok(self.record(t, OpType::ReverseAxes))
     }
 }
