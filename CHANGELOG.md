@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `anova_oneway` results now have a `.pvalue` attribute, plus `.statistic`, `.df_between` and `.df_within`. Unpacking into three values works as before (#100)
 
 ### Fixed
+- `max_pool2d` and `avg_pool2d` pooled the first two axes of N-D input, such as the batch and channel axes of NCHW. They now pool the last two and keep the others (#93)
+- `max_pool2d(0)` and `avg_pool2d(0)` now raise `ValueError` instead of crashing the interpreter
 - `t_test_independent` (`t_test`) returned p-values up to 3.4 times too large; the t statistic was already correct (#99)
 - The `anova_oneway` documentation described its second value as a p-value; it is the between-groups degrees of freedom (#100)
 - Broadcasting a one-element 1-D array against a longer one, such as `Array([2.0]) * Array([1.0, 2.0, 3.0])`, used only the first element for every position. This also made the gradients of `mse_loss`, `mae_loss`, `huber_loss` and `binary_cross_entropy_with_logits` wrong for 1-D predictions (#89)

@@ -1995,14 +1995,14 @@ class Array:
         """
         ...
     def max_pool2d(self, kernel_size: int) -> "Array":
-        """2D max pooling.
+        """2D max pooling over the last two axes (NCHW supported).
 
         Args:
             kernel_size: Size of the pooling window.
         """
         ...
     def avg_pool2d(self, kernel_size: int) -> "Array":
-        """2D average pooling.
+        """2D average pooling over the last two axes (NCHW supported).
 
         Args:
             kernel_size: Size of the pooling window.

@@ -1016,61 +1016,22 @@ impl Array {
         if self.is_f32() { res.to_f32().unwrap() } else { res }
     }
 
-    // ── Pooling (for 2-D feature maps) ────────────────────────────────────
+    // ── Pooling (over the last two axes) ────────────────────────────────
 
-    /// Perform 2D Max Pooling.
+    /// Perform 2D Max Pooling over the last two axes, stride = kernel_size.
+    /// Leading axes are kept, so NCHW input gives (N, C, H/k, W/k).
     ///
     /// Args:
     ///     kernel_size: Size of the square pooling window.
     pub fn max_pool2d(&self, kernel_size: usize) -> PyResult<Self> {
-        let (r, c) = (self.nrows(), self.ncols());
-        if r % kernel_size != 0 || c % kernel_size != 0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "rows and cols must be divisible by kernel_size"));
-        }
-        let out_r = r / kernel_size;
-        let out_c = c / kernel_size;
-        let d = self.to_vec_f64();
-        let out: Vec<f64> = (0..out_r).into_par_iter().map(|oi| {
-            let mut row = Vec::with_capacity(out_c);
-            for oj in 0..out_c {
-                let mut m = f64::NEG_INFINITY;
-                for ki in 0..kernel_size { for kj in 0..kernel_size {
-                    let v = d[(oi*kernel_size+ki)*c + (oj*kernel_size+kj)];
-                    if v > m { m = v; }
-                }}
-                row.push(m);
-            }
-            row
-        }).flatten().collect();
-        let res = Self::from_flat(out, vec![out_r, out_c]);
-        if self.is_f32() { Ok(res.to_f32().unwrap()) } else { Ok(res) }
+        self.pool2d(kernel_size, "max_pool2d", f64::NEG_INFINITY, |m, v| if v > m { v } else { m }, |m| m)
     }
 
-    /// Average pooling with kernel_size × kernel_size, stride = kernel_size
+    /// Average pooling over the last two axes with a kernel_size × kernel_size
+    /// window, stride = kernel_size. Leading axes are kept (NCHW supported).
     pub fn avg_pool2d(&self, kernel_size: usize) -> PyResult<Self> {
-        let (r, c) = (self.nrows(), self.ncols());
-        if r % kernel_size != 0 || c % kernel_size != 0 {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "rows and cols must be divisible by kernel_size"));
-        }
-        let out_r = r / kernel_size;
-        let out_c = c / kernel_size;
-        let k2 = (kernel_size * kernel_size) as f64;
-        let d = self.to_vec_f64();
-        let out: Vec<f64> = (0..out_r).into_par_iter().map(|oi| {
-            let mut row = Vec::with_capacity(out_c);
-            for oj in 0..out_c {
-                let mut s = 0.0;
-                for ki in 0..kernel_size { for kj in 0..kernel_size {
-                    s += d[(oi*kernel_size+ki)*c + (oj*kernel_size+kj)];
-                }}
-                row.push(s / k2);
-            }
-            row
-        }).flatten().collect();
-        let res = Self::from_flat(out, vec![out_r, out_c]);
-        if self.is_f32() { Ok(res.to_f32().unwrap()) } else { Ok(res) }
+        let area = (kernel_size * kernel_size) as f64;
+        self.pool2d(kernel_size, "avg_pool2d", 0.0, |sum, v| sum + v, move |sum| sum / area)
     }
 
     // ── Gradient helpers ─────────────────────────────────────────────────
@@ -1360,6 +1321,41 @@ pub fn layer_norm(a: &Array, eps: f64) -> Array { a.layer_norm(eps) }
 pub fn dropout(a: &Array, p: f64) -> PyResult<Array> { a.dropout(p) }
 
 impl Array {
+    /// Reduce each `k` x `k` window of the last two axes, keeping the leading
+    /// axes. Reads the input in its own dtype and allocates only the output.
+    fn pool2d(
+        &self,
+        k: usize,
+        name: &str,
+        init: f64,
+        step: impl Fn(f64, f64) -> f64 + Sync + Send,
+        finish: impl Fn(f64) -> f64 + Sync + Send,
+    ) -> PyResult<Self> {
+        let err = |msg: String| Err(pyo3::exceptions::PyValueError::new_err(msg));
+        let ndim = self.shape.len();
+        if ndim < 2 {
+            return err(format!("{name} needs at least 2 dimensions, got {ndim}"));
+        }
+        let (h, w) = (self.shape[ndim - 2], self.shape[ndim - 1]);
+        if k == 0 || h % k != 0 || w % k != 0 {
+            return err(format!(
+                "{name} pools the last two axes: ({h}, {w}) is not divisible by kernel_size {k}"
+            ));
+        }
+        let mut shape = self.shape.clone();
+        shape[ndim - 2] = h / k;
+        shape[ndim - 1] = w / k;
+
+        let contig = self.to_contiguous();
+        Ok(if contig.is_f32() {
+            let out = pool_windows(contig.data_f32(), &shape, (h, w), k, init, step, |a| finish(a) as f32);
+            Self::from_flat_f32(out, shape)
+        } else {
+            let out = pool_windows(contig.data(), &shape, (h, w), k, init, step, finish);
+            Self::from_flat(out, shape)
+        })
+    }
+
     /// Apply a per-row gradient rule, rows being the last dimension (a 1-D array
     /// is one row). `prepare` reduces a row and returns the element-wise rule.
     /// f64 inputs are borrowed, so the output is the only allocation.
@@ -1399,4 +1395,47 @@ impl Array {
         }
         Self::from_flat(out, self.shape.clone())
     }
+}
+
+/// Kernel behind `max_pool2d` / `avg_pool2d`; `shape` is the output shape.
+fn pool_windows<T, O>(
+    data: &[T],
+    shape: &[usize],
+    (h, w): (usize, usize),
+    k: usize,
+    init: f64,
+    step: impl Fn(f64, f64) -> f64 + Sync + Send,
+    finish: impl Fn(f64) -> O + Sync + Send,
+) -> Vec<O>
+where
+    T: Copy + Into<f64> + Sync,
+    O: Clone + Default + Send,
+{
+    let (out_h, out_w) = (shape[shape.len() - 2], shape[shape.len() - 1]);
+    let mut out = vec![O::default(); shape.iter().product()];
+    if out.is_empty() {
+        return out;
+    }
+    let row = |(i, out_row): (usize, &mut [O])| {
+        let base = (i / out_h) * h * w + (i % out_h) * k * w;
+        for (j, o) in out_row.iter_mut().enumerate() {
+            let mut acc = init;
+            for ki in 0..k {
+                for &v in &data[base + ki * w + j * k..][..k] {
+                    acc = step(acc, v.into());
+                }
+            }
+            *o = finish(acc);
+        }
+    };
+    let threshold = crate::vector::kernels::PAR_THRESHOLD;
+    if data.len() >= threshold {
+        out.par_chunks_mut(out_w)
+            .enumerate()
+            .with_min_len((threshold / (w * k)).max(1))
+            .for_each(row);
+    } else {
+        out.chunks_mut(out_w).enumerate().for_each(row);
+    }
+    out
 }

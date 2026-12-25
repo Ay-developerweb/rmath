@@ -387,8 +387,11 @@ result = A.matmul_trans(v)  # [6.0, 8.0]
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `max_pool2d` | `(kernel, stride) -> Array` | 2D max pooling |
-| `avg_pool2d` | `(kernel, stride) -> Array` | 2D average pooling |
+| `max_pool2d` | `(kernel_size) -> Array` | Max pooling over the last two axes |
+| `avg_pool2d` | `(kernel_size) -> Array` | Average pooling over the last two axes |
+
+The stride equals `kernel_size`. Leading axes are kept, so NCHW input of shape
+`(N, C, H, W)` gives `(N, C, H/k, W/k)`. Both sizes pooled must be divisible by `kernel_size`.
 
 ## Interop
 
