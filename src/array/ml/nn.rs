@@ -340,32 +340,29 @@ impl Array {
         })
     }
 
-    /// Softmax Jacobian-vector product: grad - sum(grad * softmax, dim=-1) * softmax
+    /// Softmax Jacobian-vector product: (grad - sum(grad * softmax, dim=-1)) * softmax
     pub fn softmax_jvp(&self, grad: &Self) -> Self {
-        let (r, c) = (self.nrows(), self.ncols());
+        // Rows are the last dimension, so a 1-D array is a single row.
+        let c = self.shape.last().copied().unwrap_or(1).max(1);
         let sm = self.to_vec_f64();
         let g = grad.to_vec_f64();
-        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
-            let row_sm = &sm[i*c..(i+1)*c];
-            let row_g = &g[i*c..(i+1)*c];
-            let dot: f64 = row_sm.iter().zip(row_g.iter()).map(|(s, gi)| s * gi).sum();
-            row_sm.iter().zip(row_g.iter()).map(|(s, gi)| s * (gi - dot)).collect::<Vec<f64>>()
-        }).flatten().collect();
-        Self::from_flat(out, vec![r, c])
+        let out: Vec<f64> = sm.par_chunks(c).zip(g.par_chunks(c)).flat_map_iter(|(row_sm, row_g)| {
+            let dot: f64 = row_sm.iter().zip(row_g).map(|(s, gi)| s * gi).sum();
+            row_sm.iter().zip(row_g).map(move |(s, gi)| s * (gi - dot))
+        }).collect();
+        Self::from_flat(out, self.shape.clone())
     }
 
     /// Derivative of log_softmax: grad - exp(log_softmax) * sum(grad, dim=-1)
     pub fn log_softmax_deriv(&self, grad: &Self) -> Self {
-        let (r, c) = (self.nrows(), self.ncols());
+        let c = self.shape.last().copied().unwrap_or(1).max(1);
         let ls = self.to_vec_f64();
         let g = grad.to_vec_f64();
-        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
-            let row_ls = &ls[i*c..(i+1)*c];
-            let row_g = &g[i*c..(i+1)*c];
+        let out: Vec<f64> = ls.par_chunks(c).zip(g.par_chunks(c)).flat_map_iter(|(row_ls, row_g)| {
             let sum_g: f64 = row_g.iter().sum();
-            row_ls.iter().zip(row_g.iter()).map(|(l, gi)| gi - l.exp() * sum_g).collect::<Vec<f64>>()
-        }).flatten().collect();
-        Self::from_flat(out, vec![r, c])
+            row_ls.iter().zip(row_g).map(move |(l, gi)| gi - l.exp() * sum_g)
+        }).collect();
+        Self::from_flat(out, self.shape.clone())
     }
 
     pub fn mish(&self) -> Self {

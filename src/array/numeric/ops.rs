@@ -3809,9 +3809,12 @@ impl Array {
                 }
                 let (r1, c1) = get_rc(&self.shape);
                 let (r2, c2) = get_rc(&other.shape);
-                let rout = res_shape[0];
-                let cout = if res_shape.len() > 1 { res_shape[1] } else { 1 };
+                // A 1-D result is one row, the same way get_rc reads the operands.
+                let (rout, cout) = get_rc(&res_shape);
                 let total = rout * cout;
+                if total == 0 {
+                    return Ok(Self::from_flat_f32(Vec::new(), res_shape));
+                }
 
                 let d1 = &s_data;
                 let d2 = &o_data;
@@ -3975,12 +3978,15 @@ impl Array {
             }
             let (r1, c1) = get_rc(&self.shape);
             let (r2, c2) = get_rc(&other.shape);
-            let rout = res_shape[0];
-            let cout = if res_shape.len() > 1 { res_shape[1] } else { 1 };
+            // A 1-D result is one row, the same way get_rc reads the operands.
+            let (rout, cout) = get_rc(&res_shape);
 
             let d1 = &s_data;
             let d2 = &o_data;
             let total = rout * cout;
+            if total == 0 {
+                return Ok(Self::from_flat(Vec::new(), res_shape));
+            }
 
             let mut out: Vec<f64> = Vec::with_capacity(total);
             unsafe { out.set_len(total); }

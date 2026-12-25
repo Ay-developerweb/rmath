@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Broadcasting a one-element 1-D array against a longer one, such as `Array([2.0]) * Array([1.0, 2.0, 3.0])`, used only the first element for every position. This also made the gradients of `mse_loss`, `mae_loss`, `huber_loss` and `binary_cross_entropy_with_logits` wrong for 1-D predictions (#89)
+- `Tensor.softmax` and `Tensor.log_softmax` computed wrong gradients for 1-D input and for input with more than 2 dimensions (#90)
 - The `Array` methods `sum_axis0`, `mean_axis1`, `max_axis0` and the other `*_axis0` / `*_axis1` reductions returned wrong values on arrays with more than 2 dimensions; they now raise `ValueError`. Use `sum(axis=k)` and the like (#87)
 - `Tensor.argmax` and `Tensor.argmin` with an axis now work on arrays with more than 2 dimensions (#87)
 - `Array.save_safetensors` wrote corrupted files because the data was freed before it was written. Files saved with 0.2.1 or earlier may be damaged and cannot be repaired by loading them again; save them again from the original data (#88)
