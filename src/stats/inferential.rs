@@ -1,17 +1,25 @@
 use pyo3::prelude::*;
 use rayon::prelude::*;
+use statrs::function::beta::beta_reg;
 use crate::vector::Vector;
 use crate::array::core::Array;
 
-/// Student's T-Distribution CDF approximation
-fn t_cdf_approx(t: f64, df: f64) -> f64 {
-    let x = df / (df + t * t);
-    // Rough approximation for p-value logic
-    if t > 0.0 {
-        1.0 - 0.5 * x.powf(df / 2.0)
-    } else {
-        0.5 * x.powf(df / 2.0)
+/// Two-sided p-value of a t statistic: I_{df/(df+t^2)}(df/2, 1/2).
+/// Computed as a tail directly, so very small p-values keep their precision.
+fn t_two_sided_p(t: f64, df: f64) -> f64 {
+    // `beta_reg` panics outside its domain, which would abort the interpreter.
+    if t.is_nan() || !df.is_finite() || df <= 0.0 {
+        return f64::NAN;
     }
+    beta_reg(df / 2.0, 0.5, (df / (df + t * t)).clamp(0.0, 1.0))
+}
+
+/// Upper tail P(F > f) of the F-distribution with (d1, d2) degrees of freedom.
+fn f_upper_tail(f: f64, d1: f64, d2: f64) -> f64 {
+    if f.is_nan() || d1 <= 0.0 || d2 <= 0.0 {
+        return f64::NAN;
+    }
+    beta_reg(d2 / 2.0, d1 / 2.0, (d2 / (d2 + d1 * f)).clamp(0.0, 1.0))
 }
 
 /// Calculate the Pearson correlation coefficient between two variables.
@@ -267,8 +275,14 @@ pub fn t_test_independent(a: Bound<'_, PyAny>, b: Bound<'_, PyAny>) -> PyResult<
     let va = super::extract_to_vector(&a)?;
     let vb = super::extract_to_vector(&b)?;
     
-    let (m1, v1, n1) = (va.mean(), va.variance(), va.len_internal() as f64);
-    let (m2, v2, n2) = (vb.mean(), vb.variance(), vb.len_internal() as f64);
+    // One pass per sample for both mean and variance.
+    let (m1, ss1, n1) = va.welford();
+    let (m2, ss2, n2) = vb.welford();
+    if n1 == 0 || n2 == 0 {
+        return Ok((f64::NAN, f64::NAN));
+    }
+    let (n1, n2) = (n1 as f64, n2 as f64);
+    let (v1, v2) = (ss1 / (n1 - 1.0), ss2 / (n2 - 1.0));
     
     let t_stat = (m1 - m2) / (v1/n1 + v2/n2).sqrt();
     
@@ -277,10 +291,7 @@ pub fn t_test_independent(a: Bound<'_, PyAny>, b: Bound<'_, PyAny>) -> PyResult<
     let df_den = (v1/n1).powi(2)/(n1-1.0) + (v2/n2).powi(2)/(n2-1.0);
     let df = df_num / df_den;
     
-    // P-value approximation
-    let p_val = 2.0 * (1.0 - t_cdf_approx(t_stat.abs(), df));
-    
-    Ok((t_stat, p_val))
+    Ok((t_stat, t_two_sided_p(t_stat, df)))
 }
 
 /// Calculate the Spearman rank correlation coefficient.
@@ -323,15 +334,22 @@ pub fn spearman_correlation(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResul
 
 /// Perform a One-Way analysis of variance (ANOVA).
 ///
-/// Returns a tuple of (F-Statistic, Degrees of Freedom Between, Degrees of Freedom Within).
+/// Returns a tuple of (F-Statistic, Degrees of Freedom Between, Degrees of Freedom Within),
+/// or (F-Statistic, P-Value, (df_between, df_within)) with `return_pvalue=True`.
 /// Used to determine whether there are any statistically significant 
 /// differences between the means of three or more independent groups.
 ///
 /// Examples:
 ///     >>> from rmath.stats import anova_oneway
 ///     >>> f, dfb, dfw = anova_oneway([[1, 2, 3], [4, 5, 6], [1, 2, 1]])
+///     >>> f, p, df = anova_oneway([[1, 2, 3], [4, 5, 6]], return_pvalue=True)
 #[pyfunction]
-pub fn anova_oneway(groups: Vec<Bound<'_, PyAny>>) -> PyResult<(f64, f64, f64)> {
+#[pyo3(signature = (groups, return_pvalue = false))]
+pub fn anova_oneway(
+    py: Python<'_>,
+    groups: Vec<Bound<'_, PyAny>>,
+    return_pvalue: bool,
+) -> PyResult<Py<PyAny>> {
     let mut n_total = 0.0;
     let mut sum_total = 0.0;
     let mut group_stats = Vec::new();
@@ -357,5 +375,11 @@ pub fn anova_oneway(groups: Vec<Bound<'_, PyAny>>) -> PyResult<(f64, f64, f64)> 
     let ms_between = ss_between / df_between;
     let ms_within = ss_within / df_within;
     let f_stat = ms_between / ms_within;
-    Ok((f_stat, df_between, df_within))
+    let out = if return_pvalue {
+        let p = f_upper_tail(f_stat, df_between, df_within);
+        (f_stat, p, (df_between, df_within)).into_pyobject(py)?.into_any()
+    } else {
+        (f_stat, df_between, df_within).into_pyobject(py)?.into_any()
+    };
+    Ok(out.unbind())
 }

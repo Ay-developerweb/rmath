@@ -555,22 +555,24 @@ print(r)
 
 ```
 type tuple
-(0.12960411692693663, 0.9916475213653)
+(0.12960411692693663, 0.900877335636)
 ```
 
 ### anova_oneway
 
 ```text
-rs.anova_oneway(groups) -> tuple
+rs.anova_oneway(groups, return_pvalue=False) -> tuple
 ```
 
 One-way ANOVA.
 
 - **Args:**
     - `groups` (list[list[float]]): List of samples.
+    - `return_pvalue` (bool): Also compute the p-value.
 
 - **Returns:**
-    - `tuple`: (F_statistic, p_value, df).
+    - `tuple`: (F_statistic, df_between, df_within).
+    - With `return_pvalue=True`: (F_statistic, p_value, (df_between, df_within)).
 
 - **Example:**
 
@@ -578,7 +580,10 @@ One-way ANOVA.
 import rmath.stats as rs
 
 rs.anova_oneway([[1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0]])
-# (1.25, 1.0, 8.0)
+# (1.25, 1.0, 8.0)          F, df_between, df_within
+
+rs.anova_oneway([[1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 5.0, 4.0, 5.0]], return_pvalue=True)
+# (1.25, 0.295999..., (1.0, 8.0))
 ```
 
 ---
