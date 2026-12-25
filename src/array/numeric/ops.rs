@@ -1554,9 +1554,23 @@ impl Array {
         }
     }
 
+    /// The `*_axis0` / `*_axis1` methods read the array as rows x columns.
+    fn require_at_most_2d(&self, method: &str, instead: &str) -> PyResult<()> {
+        if self.ndim() > 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "{} supports at most 2 dimensions, got {}; use {} instead",
+                method,
+                self.ndim(),
+                instead
+            )));
+        }
+        Ok(())
+    }
+
     /// Sum of each column (axis=0 reduction). Returns a Vector of
     /// length ncols. Used by `sum` and by Tensor dim reductions.
     pub fn sum_axis0(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("sum_axis0", "sum(axis=0)")?;
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
         Ok(Vector::new(compute_sum_axis0(&contig, r, c)))
@@ -1565,6 +1579,7 @@ impl Array {
     /// Sum of each row (axis=1 reduction). Returns a Vector of length
     /// nrows. Used by `sum` and by Tensor dim reductions.
     pub fn sum_axis1(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("sum_axis1", "sum(axis=1)")?;
         let (r, c) = (self.nrows(), self.ncols());
         let sums: Vec<f64> = self.with_slice_f64(|d| {
             // Gate matches compute_sum_axis0: below 16k elements (or
@@ -1642,6 +1657,7 @@ impl Array {
     }
 
     pub fn mean_axis0(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("mean_axis0", "mean(axis=0)")?;
         let (r, c) = (self.nrows(), self.ncols());
         if r == 0 {
             return Err(pyo3::exceptions::PyValueError::new_err("Empty array"));
@@ -1656,6 +1672,7 @@ impl Array {
     }
 
     pub fn mean_axis1(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("mean_axis1", "mean(axis=1)")?;
         let (r, c) = (self.nrows(), self.ncols());
         if c == 0 {
             return Err(pyo3::exceptions::PyValueError::new_err("Empty array"));
@@ -1678,6 +1695,7 @@ impl Array {
     }
 
     pub fn std_axis0(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("std_axis0", "std(axis=0)")?;
         let (r, c) = (self.nrows(), self.ncols());
         if r < 2 {
             return Err(pyo3::exceptions::PyValueError::new_err(
@@ -1748,6 +1766,7 @@ impl Array {
     }
 
     pub fn var_axis0(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("var_axis0", "var(axis=0)")?;
         let (r, c) = (self.nrows(), self.ncols());
         if r < 2 {
             return Err(pyo3::exceptions::PyValueError::new_err(
@@ -1817,6 +1836,7 @@ impl Array {
     // â”€â”€ axis1 variants for variance / std_dev â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub fn std_axis1(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("std_axis1", "std(axis=1)")?;
         let (_r, c) = (self.nrows(), self.ncols());
         if c < 2 {
             return Err(pyo3::exceptions::PyValueError::new_err(
@@ -1860,6 +1880,7 @@ impl Array {
     }
 
     pub fn var_axis1(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("var_axis1", "var(axis=1)")?;
         let (_r, c) = (self.nrows(), self.ncols());
         if c < 2 {
             return Err(pyo3::exceptions::PyValueError::new_err(
@@ -1905,6 +1926,7 @@ impl Array {
     // â”€â”€ axis variants for max / min â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub fn max_axis0(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("max_axis0", "max(axis=0)")?;
         let (r, c) = (self.nrows(), self.ncols());
         // f32 storage cannot be viewed via data(); the else-branch converts it.
         if self.is_contiguous() && !self.is_f32() {
@@ -1997,6 +2019,7 @@ impl Array {
     }
 
     pub fn max_axis1(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("max_axis1", "max(axis=1)")?;
         let (_r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
         let out: Vec<f64> = if contig.is_f32() {
@@ -2024,6 +2047,7 @@ impl Array {
     }
 
     pub fn min_axis0(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("min_axis0", "min(axis=0)")?;
         let (r, c) = (self.nrows(), self.ncols());
         // f32 storage cannot be viewed via data(); the else-branch converts it.
         if self.is_contiguous() && !self.is_f32() {
@@ -2116,6 +2140,7 @@ impl Array {
     }
 
     pub fn min_axis1(&self) -> PyResult<Vector> {
+        self.require_at_most_2d("min_axis1", "min(axis=1)")?;
         let (_r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
         let out: Vec<f64> = if contig.is_f32() {
@@ -2145,6 +2170,7 @@ impl Array {
     // â”€â”€ axis variants for argmax / argmin â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     pub fn argmax_axis0(&self) -> PyResult<VectorInt> {
+        self.require_at_most_2d("argmax_axis0", "argmax(axis=0)")?;
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
         // Strided column scan, no per-column temp Vec. Rayon gate
@@ -2175,6 +2201,7 @@ impl Array {
     }
 
     pub fn argmax_axis1(&self) -> PyResult<VectorInt> {
+        self.require_at_most_2d("argmax_axis1", "argmax(axis=1)")?;
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
         // Rows are contiguous slices -- no gather needed. Same rayon
@@ -2209,6 +2236,7 @@ impl Array {
     }
 
     pub fn argmin_axis0(&self) -> PyResult<VectorInt> {
+        self.require_at_most_2d("argmin_axis0", "argmin(axis=0)")?;
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
         // Strided column scan, no per-column temp Vec; rayon gate
@@ -2237,6 +2265,7 @@ impl Array {
     }
 
     pub fn argmin_axis1(&self) -> PyResult<VectorInt> {
+        self.require_at_most_2d("argmin_axis1", "argmin(axis=1)")?;
         let (r, c) = (self.nrows(), self.ncols());
         let contig = self.to_contiguous();
         // Rows are contiguous; same rayon gate as axis0 (was

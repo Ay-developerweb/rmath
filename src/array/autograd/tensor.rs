@@ -1433,6 +1433,10 @@ impl Tensor {
                     return Err(pyo3::exceptions::PyValueError::new_err("argmax: cannot operate on empty array"));
                 }
                 let resolved = resolve_axis(Some(axis), d.ndim())?;
+                if let Some(axis_index) = resolved.filter(|_| d.ndim() > 2) {
+                    let arr = reduce_nd_axis(&d, axis_index, keepdims, 6)?;
+                    return Ok(Tensor::from_array(arr, false));
+                }
                 let vec_result = match resolved {
                     Some(0) => d.argmax_axis0()?,
                     Some(1) => d.argmax_axis1()?,
@@ -1465,6 +1469,10 @@ impl Tensor {
                     return Err(pyo3::exceptions::PyValueError::new_err("argmin: cannot operate on empty array"));
                 }
                 let resolved = resolve_axis(Some(axis), d.ndim())?;
+                if let Some(axis_index) = resolved.filter(|_| d.ndim() > 2) {
+                    let arr = reduce_nd_axis(&d, axis_index, keepdims, 7)?;
+                    return Ok(Tensor::from_array(arr, false));
+                }
                 let vec_result = match resolved {
                     Some(0) => d.argmin_axis0()?,
                     Some(1) => d.argmin_axis1()?,
