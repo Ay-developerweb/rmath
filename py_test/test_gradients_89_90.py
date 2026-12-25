@@ -54,3 +54,19 @@ def test_softmax_gradients(op, shape):
     # Unequal weights: with plain sum() the softmax gradient is zero everywhere.
     weights = Array(rng.standard_normal(shape).tolist())
     check_gradient(lambda t: (getattr(t, op)() * Tensor(weights)).sum(), x)
+
+
+@pytest.mark.parametrize("shape", [(50_000,), (2, 40_000), (20_000, 3)])
+@pytest.mark.parametrize("op", ["softmax", "log_softmax"])
+def test_large_softmax_gradients(op, shape):
+    rng = np.random.default_rng(0)
+    x, w = rng.standard_normal(shape), rng.standard_normal(shape)
+    t = Tensor(Array(x.tolist()), requires_grad=True)
+    (getattr(t, op)() * Tensor(Array(w.tolist()))).sum().backward()
+    p = np.exp(x - x.max(-1, keepdims=True))
+    p /= p.sum(-1, keepdims=True)
+    if op == "softmax":
+        expected = p * (w - (w * p).sum(-1, keepdims=True))
+    else:
+        expected = w - p * w.sum(-1, keepdims=True)
+    np.testing.assert_allclose(t.grad.to_numpy(), expected, rtol=1e-6, atol=1e-9)
