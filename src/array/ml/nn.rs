@@ -340,32 +340,24 @@ impl Array {
         })
     }
 
-    /// Softmax Jacobian-vector product: grad - sum(grad * softmax, dim=-1) * softmax
+    /// Softmax Jacobian-vector product: (grad - sum(grad * softmax, dim=-1)) * softmax
     pub fn softmax_jvp(&self, grad: &Self) -> Self {
-        let (r, c) = (self.nrows(), self.ncols());
-        let sm = self.to_vec_f64();
-        let g = grad.to_vec_f64();
-        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
-            let row_sm = &sm[i*c..(i+1)*c];
-            let row_g = &g[i*c..(i+1)*c];
-            let dot: f64 = row_sm.iter().zip(row_g.iter()).map(|(s, gi)| s * gi).sum();
-            row_sm.iter().zip(row_g.iter()).map(|(s, gi)| s * (gi - dot)).collect::<Vec<f64>>()
-        }).flatten().collect();
-        Self::from_flat(out, vec![r, c])
+        self.map_grad_rows(grad, |sm, g, par| {
+            let dot: f64 = if par {
+                sm.par_iter().zip(g.par_iter()).map(|(s, gi)| s * gi).sum()
+            } else {
+                sm.iter().zip(g).map(|(s, gi)| s * gi).sum()
+            };
+            move |s: f64, gi: f64| s * (gi - dot)
+        })
     }
 
     /// Derivative of log_softmax: grad - exp(log_softmax) * sum(grad, dim=-1)
     pub fn log_softmax_deriv(&self, grad: &Self) -> Self {
-        let (r, c) = (self.nrows(), self.ncols());
-        let ls = self.to_vec_f64();
-        let g = grad.to_vec_f64();
-        let out: Vec<f64> = (0..r).into_par_iter().map(|i| {
-            let row_ls = &ls[i*c..(i+1)*c];
-            let row_g = &g[i*c..(i+1)*c];
-            let sum_g: f64 = row_g.iter().sum();
-            row_ls.iter().zip(row_g.iter()).map(|(l, gi)| gi - l.exp() * sum_g).collect::<Vec<f64>>()
-        }).flatten().collect();
-        Self::from_flat(out, vec![r, c])
+        self.map_grad_rows(grad, |_, g, par| {
+            let sum_g: f64 = if par { g.par_iter().sum() } else { g.iter().sum() };
+            move |l: f64, gi: f64| gi - l.exp() * sum_g
+        })
     }
 
     pub fn mish(&self) -> Self {
@@ -1365,4 +1357,46 @@ pub fn layer_norm(a: &Array, eps: f64) -> Array { a.layer_norm(eps) }
 
 /// Apply inverted dropout during training, zeroing elements with probability `p` and scaling retained values by `1 / (1 - p)`. Requires `0 <= p < 1`.
 #[pyfunction]
-pub fn dropout(a: &Array, p: f64) -> PyResult<Array> { a.dropout(p) }
+pub fn dropout(a: &Array, p: f64) -> PyResult<Array> { a.dropout(p) }
+
+impl Array {
+    /// Apply a per-row gradient rule, rows being the last dimension (a 1-D array
+    /// is one row). `prepare` reduces a row and returns the element-wise rule.
+    /// f64 inputs are borrowed, so the output is the only allocation.
+    fn map_grad_rows<P, F>(&self, grad: &Self, prepare: P) -> Self
+    where
+        P: Fn(&[f64], &[f64], bool) -> F + Sync,
+        F: Fn(f64, f64) -> f64 + Sync + Send,
+    {
+        let threshold = crate::vector::kernels::PAR_THRESHOLD;
+        let c = self.shape.last().copied().unwrap_or(1).max(1);
+        let a = self.flat_f64();
+        let g = grad.flat_f64();
+        let mut out = vec![0.0; a.len()];
+        // A long row is split across threads; short rows are split between threads.
+        let split_row = c >= threshold;
+        let row = |o: &mut [f64], a: &[f64], g: &[f64]| {
+            let rule = prepare(a, g, split_row);
+            if split_row {
+                o.par_iter_mut()
+                    .zip(a.par_iter().zip(g.par_iter()))
+                    .for_each(|(o, (&x, &y))| *o = rule(x, y));
+            } else {
+                for (o, (&x, &y)) in o.iter_mut().zip(a.iter().zip(g)) {
+                    *o = rule(x, y);
+                }
+            }
+        };
+        if !split_row && out.len() >= threshold {
+            out.par_chunks_mut(c)
+                .zip(a.par_chunks(c).zip(g.par_chunks(c)))
+                .with_min_len((threshold / c).max(1))
+                .for_each(|(o, (a, g))| row(o, a, g));
+        } else {
+            for ((o, a), g) in out.chunks_mut(c).zip(a.chunks(c)).zip(g.chunks(c)) {
+                row(o, a, g);
+            }
+        }
+        Self::from_flat(out, self.shape.clone())
+    }
+}

@@ -3765,6 +3765,30 @@ macro_rules! binary_elem_op {
 
 // â”€â”€ Internal non-pymethods â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+/// Element-wise op for a one-row result, where each operand holds either `n`
+/// values or a single value that repeats. Splits the row itself across threads
+/// (the 2-D tier only splits between rows) and allocates just the output.
+fn broadcast_row<T: Copy + Send + Sync>(
+    a: &[T],
+    b: &[T],
+    n: usize,
+    f: impl Fn(T, T) -> T + Sync + Send,
+) -> Vec<T> {
+    if n < crate::vector::kernels::PAR_THRESHOLD {
+        match (a.len() == n, b.len() == n) {
+            (true, true) => a.iter().zip(b).map(|(&x, &y)| f(x, y)).collect(),
+            (true, false) => a.iter().map(|&x| f(x, b[0])).collect(),
+            _ => b.iter().map(|&y| f(a[0], y)).collect(),
+        }
+    } else {
+        match (a.len() == n, b.len() == n) {
+            (true, true) => a.par_iter().zip(b.par_iter()).map(|(&x, &y)| f(x, y)).collect(),
+            (true, false) => a.par_iter().map(|&x| f(x, b[0])).collect(),
+            _ => b.par_iter().map(|&y| f(a[0], y)).collect(),
+        }
+    }
+}
+
 impl Array {
     pub(crate) fn broadcast_op(
         &self,
@@ -3809,9 +3833,16 @@ impl Array {
                 }
                 let (r1, c1) = get_rc(&self.shape);
                 let (r2, c2) = get_rc(&other.shape);
-                let rout = res_shape[0];
-                let cout = if res_shape.len() > 1 { res_shape[1] } else { 1 };
+                // A 1-D result is one row, the same way get_rc reads the operands.
+                let (rout, cout) = get_rc(&res_shape);
                 let total = rout * cout;
+                if total == 0 {
+                    return Ok(Self::from_flat_f32(Vec::new(), res_shape));
+                }
+                if rout == 1 {
+                    let out = broadcast_row(s_data, o_data, total, |a: f32, b: f32| f(a as f64, b as f64) as f32);
+                    return Ok(Self::from_flat_f32(out, res_shape));
+                }
 
                 let d1 = &s_data;
                 let d2 = &o_data;
@@ -3975,12 +4006,18 @@ impl Array {
             }
             let (r1, c1) = get_rc(&self.shape);
             let (r2, c2) = get_rc(&other.shape);
-            let rout = res_shape[0];
-            let cout = if res_shape.len() > 1 { res_shape[1] } else { 1 };
+            // A 1-D result is one row, the same way get_rc reads the operands.
+            let (rout, cout) = get_rc(&res_shape);
 
             let d1 = &s_data;
             let d2 = &o_data;
             let total = rout * cout;
+            if total == 0 {
+                return Ok(Self::from_flat(Vec::new(), res_shape));
+            }
+            if rout == 1 {
+                return Ok(Self::from_flat(broadcast_row(s_data, o_data, total, f), res_shape));
+            }
 
             let mut out: Vec<f64> = Vec::with_capacity(total);
             unsafe { out.set_len(total); }
