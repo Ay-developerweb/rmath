@@ -119,11 +119,18 @@ def spearman_correlation(x: DataVector, y: DataVector) -> float:
     """Calculate the Spearman rank correlation coefficient."""
     ...
 
-def anova_oneway(groups: Sequence[DataVector]) -> Tuple[float, float, float]:
+class AnovaResult(Tuple[float, float, float]):
+    """Unpacks as (statistic, df_between, df_within); see also `pvalue`."""
+    statistic: float
+    df_between: float
+    df_within: float
+    pvalue: float
+
+def anova_oneway(groups: Sequence[DataVector]) -> AnovaResult:
     """Perform a One-Way ANOVA across multiple groups.
     
     Returns:
-        (f_statistic, df_between, df_within)
+        (f_statistic, df_between, df_within), with the p-value as `.pvalue`.
     """
     ...
 
