@@ -18,7 +18,7 @@ def test_gamma_away_from_poles_is_unchanged(x):
 
 
 def test_nan_data_gives_nan_shape_statistics():
-    data = [1.0, float("nan"), 3.0]
+    data = [1.0, float("nan"), 3.0, 4.0]  # kurtosis needs four values
     summary = rs.describe(data)
     for key in ("mean", "variance", "std", "skewness", "kurtosis"):
         assert math.isnan(summary[key]), key
