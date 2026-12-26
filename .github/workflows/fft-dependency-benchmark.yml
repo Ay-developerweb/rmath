@@ -90,13 +90,12 @@ jobs:
                   for n in target:
                       target[n].append(data[n]["median_ns"])
           with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("## FFT comparison: 6 alternating rounds (informational)\\n\\n")
-              out.write("| FFT length | Base median ns | Candidate median ns | Candidate / base |\\n|---|---:|---:|---:|\\n")
+              out.write("## FFT comparison: 6 alternating rounds (informational)\n\n")
+              out.write("| FFT length | Base median ns | Candidate median ns | Candidate / base |\n|---|---:|---:|---:|\n")
               for n in a:
                   x, y = statistics.median(a[n]), statistics.median(b[n])
-                  out.write(f"| {n} | {x:.0f} | {y:.0f} | {y/x:.3f} |\\n")
-              out.write("\\nSingle-run cold build metrics (not a statistical comparison):\\n\\n")
-              out.write("\nCold build metrics (wall time and peak build memory):\n\n")
+                  out.write(f"| {n} | {x:.0f} | {y:.0f} | {y/x:.3f} |\n")
+              out.write("\nSingle-run cold build metrics (not a statistical comparison):\n\n")
               for label in ("base", "candidate"):
                   out.write(f"- {label}: {(p/(label+'-build.txt')).read_text().strip()}\n")
           PY
