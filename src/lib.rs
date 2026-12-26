@@ -12,6 +12,7 @@ mod vector;
 mod geometry;
 mod special;
 mod signal;
+mod slicing;
 mod calculus;
 mod rng;
 

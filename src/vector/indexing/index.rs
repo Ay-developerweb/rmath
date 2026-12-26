@@ -2,6 +2,7 @@
 
 use pyo3::prelude::*;
 use pyo3::types::PySlice;
+use crate::slicing::slice_positions;
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -121,23 +122,20 @@ impl Vector {
             if let Ok(sl) = index.downcast::<PySlice>() {
                 let len = self.len_internal();
                 let indices = sl.indices(len as isize)?;
-                let start = indices.start as usize;
-                let stop = indices.stop as usize;
-                let step = indices.step as usize;
-                let diff = indices.stop - indices.start;
-                let count = if diff <= 0 { 0 } else { (diff + indices.step - 1) / indices.step } as usize;
+                let count = indices.slicelength as usize;
 
                 if count > SAFE_ALLOC_LIMIT {
                     let this = self.clone();
+                    let (start, step) = (indices.start, indices.step);
                     return Ok(Vector {
                         storage: VectorStorage::Projected {
-                            mapping: Arc::new(move |i| this.get_internal(start + i * step)),
+                            mapping: Arc::new(move |i| this.get_internal((start + i as isize * step) as usize)),
                             count,
                         },
                     }.into_pyobject(py)?.into_any().unbind());
                 }
 
-                let data: Vec<f64> = (start..stop).step_by(step.max(1)).map(|i| self.get_internal(i)).collect();
+                let data: Vec<f64> = slice_positions(&indices).into_iter().map(|i| self.get_internal(i)).collect();
                 return Ok(Vector::new(data).into_pyobject(py)?.into_any().unbind());
             }
             // Mask gather: VectorBool / numpy bool / list of bools / numeric
@@ -313,18 +311,14 @@ impl Vector32 {
             if let Ok(sl) = key.downcast::<PySlice>() {
                 let len = self.len_internal();
                 let indices = sl.indices(len as isize)?;
-                let start = indices.start;
-                let stop = indices.stop;
-                let step = indices.step as usize;
-                let diff = indices.stop - indices.start;
-                let count = if diff <= 0 { 0 } else { (diff + indices.step - 1) / indices.step } as usize;
+                let count = indices.slicelength as usize;
                 if count > SAFE_ALLOC_LIMIT {
                     return Err(pyo3::exceptions::PyMemoryError::new_err(format!(
                         "MEMORY PROTECTION: slice of {} elements too large for RAM.", count
                     )));
                 }
                 return self.with_slice(|s| {
-                    let out: Vec<f32> = (start..stop).step_by(step.max(1)).map(|i| s[i as usize]).collect();
+                    let out: Vec<f32> = slice_positions(&indices).into_iter().map(|i| s[i]).collect();
                     Ok(Vector32::new(out).into_pyobject(py)?.into_any().unbind())
                 });
             }
@@ -599,14 +593,8 @@ impl VectorInt {
             if let Ok(slice) = key.downcast::<pyo3::types::PySlice>() {
                 let len = self.len_internal();
                 let indices = slice.indices(len as isize)?;
-                let start = indices.start.max(0) as usize;
-                let stop = (indices.stop.max(0) as usize).min(len);
-                let step = indices.step as usize;
-                if step == 0 {
-                    return Err(pyo3::exceptions::PyValueError::new_err("Slice step cannot be zero"));
-                }
                 return self.with_slice(|s| {
-                    let out: Vec<i64> = (start..stop).step_by(step).map(|i| s[i]).collect();
+                    let out: Vec<i64> = slice_positions(&indices).into_iter().map(|i| s[i]).collect();
                     Ok(VectorInt::new(out).into_py(py))
                 });
             }
@@ -633,14 +621,8 @@ impl VectorInt32 {
             if let Ok(slice) = key.downcast::<pyo3::types::PySlice>() {
                 let len = self.len_internal();
                 let indices = slice.indices(len as isize)?;
-                let start = indices.start.max(0) as usize;
-                let stop = (indices.stop.max(0) as usize).min(len);
-                let step = indices.step as usize;
-                if step == 0 {
-                    return Err(pyo3::exceptions::PyValueError::new_err("Slice step cannot be zero"));
-                }
                 return self.with_slice(|s| {
-                    let out: Vec<i32> = (start..stop).step_by(step).map(|i| s[i]).collect();
+                    let out: Vec<i32> = slice_positions(&indices).into_iter().map(|i| s[i]).collect();
                     Ok(VectorInt32::new(out).into_py(py))
                 });
             }
