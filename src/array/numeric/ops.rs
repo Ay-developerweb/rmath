@@ -2618,7 +2618,18 @@ impl Array {
     /// to `where_bool` — the scalar-broadcast AVX2 blend. No `Vec<bool>`, no
     /// `to_vec_*` copy of the source.
     pub fn where_scalar(&self, mask: &ArrayBool, other: f64) -> PyResult<Self> {
-        self.where_bool(mask, other)
+        if mask.len() != self.len() {
+            return Err(pyo3::exceptions::PyValueError::new_err("Mask len mismatch"));
+        }
+        let n = self.len();
+        let contig = self.to_contiguous();
+        if self.is_f32() {
+            let out = select_bits_f32_scalar(contig.data_f32(), other as f32, &mask.words, n);
+            Ok(Self::from_flat_f32(out, self.shape.clone()))
+        } else {
+            let out = select_bits_f64_scalar(contig.data(), other, &mask.words, n);
+            Ok(self.same_dtype(Self::from_flat(out, self.shape.clone())))
+        }
     }
 
     /// Bit-packed where: keep elements where `mask` (ArrayBool) is set, else `other`.
@@ -2627,10 +2638,27 @@ impl Array {
     /// broadcast scalar, never a materialized n-element buffer. The blend reads
     /// the packed words directly (branch-free): no `trailing_zeros` scatter, no
     /// `Vec<bool>`, no per-element branch mispredicts at ~50% density.
-    pub fn where_bool(&self, mask: &ArrayBool, other: f64) -> PyResult<Self> {
+    pub fn where_bool<'py>(&self, mask: &ArrayBool, other: &Bound<'py, PyAny>) -> PyResult<Self> {
         if mask.len() != self.len() {
             return Err(pyo3::exceptions::PyValueError::new_err("Mask len mismatch"));
         }
+        if let Ok(other_array) = other.extract::<PyRef<Array>>() {
+            if other_array.shape != self.shape {
+                return Err(pyo3::exceptions::PyValueError::new_err(
+                    "where_bool Array operand must have the same shape",
+                ));
+            }
+            let lhs = self.to_vec_f64();
+            let rhs = other_array.to_vec_f64();
+            let bits = mask.to_bool_vec();
+            let result: Vec<f64> = lhs.iter().zip(rhs.iter()).zip(bits.iter())
+                .map(|((&a, &b), &take_a)| if take_a { a } else { b })
+                .collect();
+            return Ok(self.same_dtype(Self::from_flat(result, self.shape.clone())));
+        }
+        let other: f64 = other.extract().map_err(|_| {
+            pyo3::exceptions::PyTypeError::new_err("where_bool expects a scalar or Array")
+        })?;
         let n = self.len();
         let contig = self.to_contiguous();
         if self.is_f32() {
