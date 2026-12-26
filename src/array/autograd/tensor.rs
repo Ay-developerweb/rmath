@@ -298,12 +298,18 @@ impl Tensor {
     }
 
     /// Return the scalar value of a single-element Tensor (like PyTorch's `.item()`).
-    pub fn item(&self) -> f64 {
-        self.data_ptr.read().unwrap().to_vec_f64()[0]
+    pub fn item(&self) -> PyResult<f64> {
+        let data = self.data_ptr.read().unwrap();
+        if data.len() != 1 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "only a one-element Tensor can be converted to a scalar",
+            ));
+        }
+        Ok(data.to_vec_f64()[0])
     }
 
     /// Support float(tensor) for single-element tensors.
-    pub fn __float__(&self) -> f64 {
+    pub fn __float__(&self) -> PyResult<f64> {
         self.item()
     }
 
@@ -348,7 +354,7 @@ impl Tensor {
             return Err(pyo3::exceptions::PyTypeError::new_err(
                 "only a one-element Tensor can be converted to int"));
         }
-        Ok(pyo3::types::PyFloat::new(py, self.item()).call_method0("__int__")?.unbind())
+        Ok(pyo3::types::PyFloat::new(py, self.item()?).call_method0("__int__")?.unbind())
     }
 
     /// Lets f-strings format a one-element Tensor, e.g. `f"{t[0]:.3f}"`.
