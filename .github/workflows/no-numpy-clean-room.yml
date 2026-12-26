@@ -28,7 +28,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: dist
-          key: wheel-manylinux-release-${{ hashFiles('src/**', 'rmath/**', 'Cargo.toml', 'Cargo.lock', 'pyproject.toml', '.cargo/**', '.github/workflows/no-numpy-clean-room.yml') }}
+          key: wheel-manylinux-release-${{ hashFiles('src/**', 'rmath/**', 'Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'rust-toolchain.toml', '.cargo/**', '.github/workflows/no-numpy-clean-room.yml') }}
 
       # Keep GitHub Actions and Node-based cleanup on the Ubuntu host.
       # Only the wheel build and Python checks run inside manylinux2014.

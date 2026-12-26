@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: dist
-          key: wheel-linux-fast-${{ hashFiles('src/**', 'rmath/**', 'Cargo.toml', 'Cargo.lock', 'pyproject.toml', '.cargo/**', '.github/workflows/test.yml') }}
+          key: wheel-linux-fast-${{ hashFiles('src/**', 'rmath/**', 'Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'rust-toolchain.toml', '.cargo/**', '.github/workflows/test.yml') }}
 
       - uses: dtolnay/rust-toolchain@stable
         if: steps.wheel.outputs.cache-hit != 'true'
