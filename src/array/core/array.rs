@@ -3,6 +3,7 @@ use crate::array::core::array_bool::ArrayBool;
 use faer::Mat;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PySlice, PyTuple};
+use crate::slicing::slice_positions;
 use rand::prelude::*;
 use rand_distr::StandardNormal;
 use rayon::prelude::*;
@@ -1951,18 +1952,12 @@ impl Array {
                     // D1d: (slice, ...) — row slicing with ellipsis (m[1:3, ...] == m[1:3])
                     if let Ok(row_slice) = first.downcast::<PySlice>() {
                         let si = row_slice.indices(self.nrows() as isize)?;
-                        let start = si.start as usize;
-                        let stop = si.stop as usize;
-                        let step = si.step.max(1) as usize;
+                        let picked = slice_positions(&si);
 
-                        let nrows_out = if stop > start {
-                            ((stop - start) as f64 / step as f64).ceil() as usize
-                        } else {
-                            0
-                        };
+                        let nrows_out = picked.len();
 
                         let mut data = Vec::with_capacity(nrows_out * self.ncols());
-                        for i in (start..stop).step_by(step) {
+                        for &i in &picked {
                             for j in 0..self.ncols() {
                                 data.push(self.get(&[i, j]));
                             }
@@ -1975,12 +1970,12 @@ impl Array {
                 let is_row_slice = first.downcast::<PySlice>().is_ok() || first_is_ellipsis;
                 if is_row_slice && !second_is_ellipsis {
                     // Resolve row range
-                    let row_range = || -> PyResult<(usize, usize, usize)> {
+                    let row_range = || -> PyResult<Vec<usize>> {
                         if let Ok(slice) = first.downcast::<PySlice>() {
                             let si = slice.indices(self.nrows() as isize)?;
-                            Ok((si.start as usize, si.stop as usize, si.step as usize))
+                            Ok(slice_positions(&si))
                         } else {
-                            Ok((0, self.nrows(), 1))
+                            Ok((0..self.nrows()).collect())
                         }
                     };
 
@@ -2004,15 +1999,11 @@ impl Array {
                                 .filter(|(_, &b)| b)
                                 .map(|(i, _)| i)
                                 .collect();
-                            let (row_start, row_stop, row_step) = row_range()?;
-                            let nrows_out = if row_stop > row_start {
-                                ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
-                            } else {
-                                0
-                            };
+                            let rows = row_range()?;
+                            let nrows_out = rows.len();
                             let ncols_out = col_indices.len();
                             let mut data = Vec::with_capacity(nrows_out * ncols_out);
-                            for i in (row_start..row_stop).step_by(row_step) {
+                            for &i in &rows {
                                 for &j in &col_indices {
                                     data.push(self.get(&[i, j]));
                                 }
@@ -2033,15 +2024,11 @@ impl Array {
                                     ));
                                 }
                             }
-                            let (row_start, row_stop, row_step) = row_range()?;
-                            let nrows_out = if row_stop > row_start {
-                                ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
-                            } else {
-                                0
-                            };
+                            let rows = row_range()?;
+                            let nrows_out = rows.len();
                             let ncols_out = col_indices.len();
                             let mut data = Vec::with_capacity(nrows_out * ncols_out);
-                            for i in (row_start..row_stop).step_by(row_step) {
+                            for &i in &rows {
                                 for &j in &col_indices {
                                     data.push(self.get(&[i, j]));
                                 }
@@ -2062,15 +2049,11 @@ impl Array {
                                     .filter(|(_, &v)| v == 1.0)
                                     .map(|(i, _)| i)
                                     .collect();
-                                let (row_start, row_stop, row_step) = row_range()?;
-                                let nrows_out = if row_stop > row_start {
-                                    ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
-                                } else {
-                                    0
-                                };
+                                let rows = row_range()?;
+                                let nrows_out = rows.len();
                                 let ncols_out = col_indices.len();
                                 let mut data_out = Vec::with_capacity(nrows_out * ncols_out);
-                                for i in (row_start..row_stop).step_by(row_step) {
+                                for &i in &rows {
                                     for &j in &col_indices {
                                         data_out.push(self.get(&[i, j]));
                                     }
@@ -2091,15 +2074,11 @@ impl Array {
                                     }
                                 })
                                 .collect::<PyResult<Vec<usize>>>()?;
-                            let (row_start, row_stop, row_step) = row_range()?;
-                            let nrows_out = if row_stop > row_start {
-                                ((row_stop - row_start) as f64 / row_step as f64).ceil() as usize
-                            } else {
-                                0
-                            };
+                            let rows = row_range()?;
+                            let nrows_out = rows.len();
                             let ncols_out = col_indices.len();
                             let mut data_out = Vec::with_capacity(nrows_out * ncols_out);
-                            for i in (row_start..row_stop).step_by(row_step) {
+                            for &i in &rows {
                                 for &j in &col_indices {
                                     data_out.push(self.get(&[i, j]));
                                 }
@@ -2137,19 +2116,13 @@ impl Array {
                 if first_is_ellipsis {
                     if let Ok(col_slice) = second.downcast::<PySlice>() {
                         let si = col_slice.indices(self.ncols() as isize)?;
-                        let start = si.start as usize;
-                        let stop = si.stop as usize;
-                        let step = si.step.max(1) as usize;
+                        let picked = slice_positions(&si);
                         
-                        let ncols_out = if stop > start {
-                            ((stop - start) as f64 / step as f64).ceil() as usize
-                        } else {
-                            0
-                        };
+                        let ncols_out = picked.len();
                         
                         let mut data = Vec::with_capacity(self.nrows() * ncols_out);
                         for i in 0..self.nrows() {
-                            for j in (start..stop).step_by(step) {
+                            for &j in &picked {
                                 data.push(self.get(&[i, j]));
                             }
                         }
@@ -2237,22 +2210,16 @@ impl Array {
                     if let Ok(row_slice) = first.downcast::<PySlice>() {
                         if let Ok(col_idx) = third.extract::<isize>() {
                             let si = row_slice.indices(self.nrows() as isize)?;
-                            let start = si.start as usize;
-                            let stop = si.stop as usize;
-                            let step = si.step.max(1) as usize;
+                            let picked = slice_positions(&si);
                             let ncols = self.ncols() as isize;
                             let j = if col_idx < 0 { col_idx + ncols } else { col_idx };
                             if j < 0 || j >= ncols {
                                 return Err(pyo3::exceptions::PyIndexError::new_err("Column index out of bounds"));
                             }
                             let j = j as usize;
-                            let nrows_out = if stop > start {
-                                ((stop - start) as f64 / step as f64).ceil() as usize
-                            } else {
-                                0
-                            };
+                            let nrows_out = picked.len();
                             let mut data = Vec::with_capacity(nrows_out);
-                            for i in (start..stop).step_by(step) {
+                            for &i in &picked {
                                 data.push(self.get(&[i, j]));
                             }
                             return Ok(Array::from_flat(data, vec![nrows_out]).into_pyobject(py)?.into_any().unbind());
@@ -2292,10 +2259,10 @@ impl Array {
                             let col_indices: Vec<usize> = mask.iter()
                                 .enumerate().filter(|(_, &b)| b).map(|(i, _)| i).collect();
                             let si = row_slice.indices(self.nrows() as isize)?;
-                            let (start, stop, step) = (si.start as usize, si.stop as usize, si.step.max(1) as usize);
-                            let nrows_out = if stop > start { ((stop - start) as f64 / step as f64).ceil() as usize } else { 0 };
+                            let picked = slice_positions(&si);
+                            let nrows_out = picked.len();
                             let mut data = Vec::with_capacity(nrows_out * col_indices.len());
-                            for i in (start..stop).step_by(step) {
+                            for &i in &picked {
                                 for &j in &col_indices { data.push(self.get(&[i, j])); }
                             }
                             return Ok(Array::from_flat(data, vec![nrows_out, col_indices.len()]).into_pyobject(py)?.into_any().unbind());
@@ -2308,10 +2275,10 @@ impl Array {
                                 }
                             }
                             let si = row_slice.indices(self.nrows() as isize)?;
-                            let (start, stop, step) = (si.start as usize, si.stop as usize, si.step.max(1) as usize);
-                            let nrows_out = if stop > start { ((stop - start) as f64 / step as f64).ceil() as usize } else { 0 };
+                            let picked = slice_positions(&si);
+                            let nrows_out = picked.len();
                             let mut data = Vec::with_capacity(nrows_out * col_indices.len());
-                            for i in (start..stop).step_by(step) {
+                            for &i in &picked {
                                 for &j in &col_indices { data.push(self.get(&[i, j])); }
                             }
                             return Ok(Array::from_flat(data, vec![nrows_out, col_indices.len()]).into_pyobject(py)?.into_any().unbind());
@@ -2487,14 +2454,7 @@ impl Array {
                 resolved.push(fancy_indices.clone());
             } else if let Ok(slice) = item.downcast::<PySlice>() {
                 let s = slice.indices(dim_size as isize)?;
-                let (start, stop, step) = (s.start as usize, s.stop as usize, s.step.max(1) as usize);
-                let mut indices = Vec::new();
-                let mut j = start;
-                while j < stop {
-                    indices.push(j);
-                    j += step;
-                }
-                resolved.push(indices);
+                resolved.push(slice_positions(&s));
             } else {
                 let mut idx_val = item.extract::<isize>().map_err(|_| {
                     let ty = item.get_type().name().map(|s| s.to_string()).unwrap_or_default();
@@ -2522,7 +2482,9 @@ impl Array {
             return Ok(self.get(&final_indices).into_pyobject(py)?.into_any().unbind());
         }
 
-        if !has_any_fancy {
+        // Reversed and empty selections are copied; the rest are views.
+        let reversed = !has_any_fancy && resolved.iter().any(|v| v.windows(2).any(|w| w[1] < w[0]));
+        if !has_any_fancy && !reversed && out_shape.iter().all(|&n| n > 0) {
             // Pure int/slice → view-based with int squeeze
             let mut new_shape = Vec::new();
             let mut new_strides = Vec::new();
@@ -2530,16 +2492,6 @@ impl Array {
 
             for i in 0..self.ndim() {
                 let dim_idx = &resolved[i];
-                if dim_idx.is_empty() {
-                    // Empty slice → return empty array
-                    return Ok(Array {
-                        storage: self.storage.clone(),
-                        shape: vec![0],
-                        strides: vec![1],
-                        offset: 0,
-                        dtype: self.dtype.clone(),
-                    }.into_pyobject(py)?.into_any().unbind());
-                }
                 let start = dim_idx[0];
                 let step = if dim_idx.len() > 1 { dim_idx[1].wrapping_sub(start) } else { 1 };
                 new_offset += (start as isize) * self.strides[i];
@@ -2559,7 +2511,7 @@ impl Array {
             }.into_pyobject(py)?.into_any().unbind());
         }
 
-        // Has fancy → copy-based Cartesian product, squeeze int dims
+        // Copy-based Cartesian product, squeeze int dims
         let out_size: usize = out_shape.iter().product();
         if self.is_f32() {
             let mut data = Vec::with_capacity(out_size);
