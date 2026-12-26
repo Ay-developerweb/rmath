@@ -1,0 +1,43 @@
+name: ML regression performance baseline
+
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/benchmark_ml_regression_ci.py'
+      - '.github/workflows/ml-regression-benchmark.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      RAYON_NUM_THREADS: '1'
+      RMATH_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build fresh wheel and install reference packages
+        run: |
+          rm -f .cargo/config.toml
+          python -m pip install maturin numpy scipy scikit-learn
+          maturin build --profile fast --out dist
+          python -m pip install --no-index --no-deps --force-reinstall dist/*.whl
+      - name: Benchmark from outside repository
+        working-directory: ${{ runner.temp }}
+        run: python "${{ github.workspace }}/benchmarks/benchmark_ml_regression_ci.py"
+      - name: Upload measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-regression-baseline
+          path: ${{ runner.temp }}/ml-regression-results.json
+          retention-days: 14
