@@ -10,12 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.2] - 2026-12-26
 
 ### Changed
+- `Array.is_prime()` returns an `ArrayBool` with the array's shape instead of a flat list. Negative and non-integer values are now `False`; they were rounded to an absolute integer before (#96)
+- `Tensor.item()` raises `ValueError` unless the tensor has exactly one element; it used to return the first element (#96)
+- On a `Tensor` that tracks gradients, `trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `svd`, `qr`, `cholesky`, `slogdet` and `eigh` now raise `NotImplementedError` instead of returning a result that silently drops out of the graph. Call them on `t.detach()` or inside `no_grad()` (#97)
 - Indexing a `Tensor` (`t[0]`, `t[1:3]`, `t[mask]`) now returns a `Tensor` that stays in the autograd graph, not an `Array` or `float`. Use `t[0].item()` or `t[i].data` where the raw value is needed. One-element tensors support `float()`, `int()`, `bool()` and format specs (#92)
 
 ### Added
 - `anova_oneway` results now have a `.pvalue` attribute, plus `.statistic`, `.df_between` and `.df_within`. Unpacking into three values works as before (#100)
 
 ### Fixed
+- `Array.gt`, `lt`, `ge`, `le`, `eq_scalar`, `ne_scalar` and `where_bool` accept an `Array` as well as a scalar (#94)
+- `Array.from_torch` and `Array.from_jax` raise `TypeError` for `None` and other invalid input (#96)
+- Adding a shape `(3,)` array or tensor to a `(1, 3)` one raised `ValueError` (#98)
 - `stats.kurtosis` and `describe()` used the population estimator for kurtosis but the bias-corrected one for skewness. Kurtosis is now bias-corrected too (G2), so its values differ from 0.2.1; it needs at least 4 values (#104, #106)
 - `correlation`, `spearman_correlation` and `correlation_matrix` returned `0.0` for constant input, where the correlation is undefined; they now return `nan` (#106)
 - `describe()` reports `nan` skewness below 3 values, and `stats.sum([])` returns `0.0` rather than `-0.0` (#106)
