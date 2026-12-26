@@ -44,45 +44,58 @@ jobs:
             python -m venv "$RUNNER_TEMP/rmath-comparison/$variant-venv"
             "$RUNNER_TEMP/rmath-comparison/$variant-venv/bin/python" -m pip install --no-index --no-deps dist/*.whl
             "$RUNNER_TEMP/rmath-comparison/$variant-venv/bin/python" -m pip install pytest numpy
-            cd "$RUNNER_TEMP"
-            "$RUNNER_TEMP/rmath-comparison/$variant-venv/bin/python" - "$variant" "$RUNNER_TEMP/rmath-comparison" <<'PY'
+            cd "$RUNNER_TEMP/rmath-comparison/$variant"
+            du -b dist/*.whl
+            cat "$RUNNER_TEMP/rmath-comparison/$variant-build.txt"
+          done
+          # Alternate execution order after both wheels are built to reduce
+          # drift from runner temperature, frequency scaling and time.
+          cd "$RUNNER_TEMP"
+          for round in 1 2 3 4 5 6; do
+            if [ $((round % 2)) -eq 0 ]; then order="candidate base"; else order="base candidate"; fi
+            for variant in $order; do
+              "$RUNNER_TEMP/rmath-comparison/$variant-venv/bin/python" - "$variant" "$round" "$RUNNER_TEMP/rmath-comparison" <<'PYBENCH'
           import json, math, pathlib, statistics, sys, time
           import rmath as rm
-          label, root = sys.argv[1:]
+          variant, round_id, root = sys.argv[1:]
           root = pathlib.Path(root)
           signal = [math.sin(i * 0.03) + math.cos(i * 0.017) for i in range(4096)]
           results = {}
           for n in (64, 1024, 4096):
               v = rm.Vector(signal[:n])
-              # Warm up planner and code before measuring.
-              for _ in range(12):
+              for _ in range(100):
                   rm.signal.fft(v)
-              timings = []
-              for _ in range(7):
-                  start = time.perf_counter_ns()
-                  for _ in range(100):
+              samples = []
+              for _ in range(15):
+                  t0 = time.perf_counter_ns()
+                  for _ in range(200):
                       rm.signal.fft(v)
-                  timings.append((time.perf_counter_ns() - start) / 100)
-              results[str(n)] = {"median_ns": statistics.median(timings), "samples_ns": timings}
-          (root / (label + "-fft.json")).write_text(json.dumps(results, indent=2))
-          print(label, results)
-          PY
-            cd "$RUNNER_TEMP/rmath-comparison/$variant"
-            du -b dist/*.whl
-            cat "$RUNNER_TEMP/rmath-comparison/$variant-build.txt"
+                  samples.append((time.perf_counter_ns() - t0) / 200)
+              results[str(n)] = {"median_ns": statistics.median(samples), "samples_ns": samples}
+          (root / f"{variant}-round-{round_id}.json").write_text(json.dumps(results, indent=2))
+          print(variant, round_id, {n: round(v["median_ns"], 2) for n, v in results.items()})
+          PYBENCH
+            done
           done
           cd "$GITHUB_WORKSPACE"
           python - <<'PY'
           import json, pathlib
           p = pathlib.Path(__import__("os").environ["RUNNER_TEMP"]) / "rmath-comparison"
-          a = json.loads((p/"base-fft.json").read_text())
-          b = json.loads((p/"candidate-fft.json").read_text())
+          import statistics
+          a = {n: [] for n in ("64", "1024", "4096")}
+          b = {n: [] for n in a}
+          for round_id in range(1, 7):
+              for variant, target in (("base", a), ("candidate", b)):
+                  data = json.loads((p/f"{variant}-round-{round_id}.json").read_text())
+                  for n in target:
+                      target[n].append(data[n]["median_ns"])
           with open(__import__("os").environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("## FFT baseline comparison (informational)\n\n")
-              out.write("| FFT length | Base median ns | Candidate median ns | Candidate / base |\n|---|---:|---:|---:|\n")
+              out.write("## FFT comparison: 6 alternating rounds (informational)\\n\\n")
+              out.write("| FFT length | Base median ns | Candidate median ns | Candidate / base |\\n|---|---:|---:|---:|\\n")
               for n in a:
-                  x, y = a[n]["median_ns"], b[n]["median_ns"]
-                  out.write(f"| {n} | {x:.0f} | {y:.0f} | {y/x:.3f} |\n")
+                  x, y = statistics.median(a[n]), statistics.median(b[n])
+                  out.write(f"| {n} | {x:.0f} | {y:.0f} | {y/x:.3f} |\\n")
+              out.write("\\nSingle-run cold build metrics (not a statistical comparison):\\n\\n")
               out.write("\nCold build metrics (wall time and peak build memory):\n\n")
               for label in ("base", "candidate"):
                   out.write(f"- {label}: {(p/(label+'-build.txt')).read_text().strip()}\n")
@@ -93,6 +106,6 @@ jobs:
         with:
           name: fft-dependency-comparison
           path: |
-            ${{ runner.temp }}/rmath-comparison/*-fft.json
+            ${{ runner.temp }}/rmath-comparison/*-round-*.json
             ${{ runner.temp }}/rmath-comparison/*-build.txt
           retention-days: 14
