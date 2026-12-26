@@ -3246,6 +3246,11 @@ class Tensor:
         Element-wise cosine with autograd support.
         """
         ...
+    def cholesky(self) -> "Array" | "Tensor":
+        """
+        Cholesky factor of a positive-definite matrix (differentiable).
+        """
+        ...
     def det(self) -> float | "Tensor":
         """
         Determinant of a square matrix (differentiable).

@@ -86,6 +86,22 @@ def test_singular_det_gradient_is_nan():
     assert np.isnan(a.grad.to_numpy()).all()
 
 
+@pytest.mark.parametrize("scale", [1.0, 1e-26])
+def test_cholesky_value_and_grad(scale):
+    spd = (A @ A.T) * scale
+    weights = W * np.sqrt(1.0 / scale)
+
+    def loss(x):
+        return (np.linalg.cholesky((x + x.T) / 2) * weights).sum()
+
+    a = tensor(spd)
+    out = a.cholesky()
+    np.testing.assert_allclose(out.to_numpy(), np.linalg.cholesky(spd), rtol=1e-10)
+    (out * Array(weights)).sum().backward()
+    expected = numeric_grad(loss, spd, eps=1e-6 * scale)
+    np.testing.assert_allclose(a.grad.to_numpy(), expected, rtol=1e-5)
+
+
 def test_plain_results_without_tracking():
     assert isinstance(tensor(A, grad=False).det(), float)
     assert isinstance(tensor(A, grad=False).inv(), Array)

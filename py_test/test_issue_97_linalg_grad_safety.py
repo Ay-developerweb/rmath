@@ -3,7 +3,7 @@ from rmath.array import Array, Tensor
 
 
 @pytest.mark.parametrize("method,args", [
-    ("cholesky", ()), ("qr", ()), ("svd", ()), ("eigh", ()),
+    ("qr", ()), ("svd", ()), ("eigh", ()),
 ])
 def test_linalg_rejects_silent_autograd_detachment(method, args):
     matrix = Tensor(Array([[4., 1.], [1., 3.]]), requires_grad=True)
