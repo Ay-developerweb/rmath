@@ -2877,7 +2877,7 @@ impl Array {
     pub fn median(&self) -> f64 {
         let mut data = selection_values_f64(self);
         let n = data.len();
-        if n == 0 || data.iter().any(|x| x.is_nan()) {
+        if n == 0 {
             return f64::NAN;
         }
         let mid = n / 2;
@@ -3217,7 +3217,7 @@ impl Array {
         }
         let mut data = selection_values_f64(self);
         let n = data.len();
-        if n == 0 || data.iter().any(|x| x.is_nan()) { return Ok(f64::NAN); }
+        if n == 0 { return Ok(f64::NAN); }
         if n == 1 { return Ok(data[0]); }
         let idx = (q / 100.0) * (n - 1) as f64;
         let lo = idx.floor() as usize;

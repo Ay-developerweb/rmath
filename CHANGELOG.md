@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `Array.floor`, `ceil`, `round` and `trunc` turned NaN into `0` and replaced infinities and large values with an integer limit
-- `Array.median`, `ptp` and `percentile` gave position-dependent results when the data held NaN; they now return NaN
+- `Array.ptp` gave a position-dependent result when the data held NaN; it now returns NaN
 - `Array.percentile` panicked for `q` above 100; `q` outside 0–100 now raises `ValueError`
 - Many `Array`-only methods on a gradient-tracking `Tensor` (`cumsum`, `prod`, `log1p`, `squeeze` and others), and the `linalg` functions, silently dropped the gradient. They now raise `NotImplementedError`; call `detach()` first
 - `inv` and `solve` reported well-conditioned matrices of very small values as singular

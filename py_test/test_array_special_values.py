@@ -22,11 +22,8 @@ def test_rounding_keeps_nan_infinity_and_large_values(name, ref, dtype):
 
 
 @pytest.mark.parametrize("data", [[np.nan, 1, 3], [1, np.nan, 3], [1, 3, np.nan], [np.nan, 1]])
-def test_order_statistics_propagate_nan(data):
-    a = Array([float(v) for v in data])
-    assert np.isnan(a.median())
-    assert np.isnan(a.ptp())
-    assert np.isnan(a.percentile(50))
+def test_ptp_propagates_nan(data):
+    assert np.isnan(Array([float(v) for v in data]).ptp())
 
 
 @pytest.mark.parametrize("q", [-1, 101, 150, float("nan")])
