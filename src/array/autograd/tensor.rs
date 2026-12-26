@@ -1816,8 +1816,9 @@ impl Tensor {
     }
 
     /// Frobenius norm: sqrt of the sum of squares of all elements.
-    pub fn norm_frobenius(&self) -> f64 {
-        self.data_ptr.read().unwrap().norm_frobenius()
+    pub fn norm_frobenius(&self) -> PyResult<f64> {
+        self.require_linalg_no_grad("norm_frobenius")?;
+        Ok(self.data_ptr.read().unwrap().norm_frobenius())
     }
 
     /// L2 norm of the flattened elements.
@@ -1852,6 +1853,7 @@ impl Tensor {
 
     /// Sign and natural log of the absolute value of the determinant.
     pub fn slogdet(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
+        self.require_linalg_no_grad("slogdet")?;
         let guard = self.data_ptr.read().unwrap();
         let a: &Array = &*guard;
         py.allow_threads(|| a.slogdet_internal())
@@ -1875,6 +1877,7 @@ impl Tensor {
 
     /// Eigenvalues/eigenvectors of a symmetric matrix.
     pub fn eigh(&self, py: Python<'_>) -> PyResult<(Vector, Array)> {
+        self.require_linalg_no_grad("eigh")?;
         let guard = self.data_ptr.read().unwrap();
         let a: &Array = &*guard;
         a.eigh(py)
