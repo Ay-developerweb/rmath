@@ -23,3 +23,11 @@ def test_rank_mismatch_tensor_forward_and_backward():
     loss.backward()
     np.testing.assert_allclose(a.grad.to_numpy(), [1., 1., 1.])
     np.testing.assert_allclose(b.grad.to_numpy(), [[1., 1., 1.]])
+
+def test_issue_98_exact_reported_reproduction():
+    a = Array([1., 2., 3.])
+    b = Array([[1., 1., 1.]])
+    np.testing.assert_allclose((a + b).to_numpy(), [[2., 3., 4.]])
+    ta = Tensor(a, requires_grad=True)
+    tb = Tensor(b, requires_grad=True)
+    np.testing.assert_allclose((ta + tb).data.to_numpy(), [[2., 3., 4.]])
