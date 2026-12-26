@@ -92,6 +92,8 @@ pub enum OpType {
     Log2,
     /// Full axis reversal (`.T` on 3-D and higher).
     ReverseAxes,
+    /// Indexing; holds the flat source position of each selected element.
+    Index(Arc<Vec<usize>>),
     None, // For leaf nodes
 }
 
@@ -305,8 +307,61 @@ impl Tensor {
         self.item()
     }
 
-    pub fn __getitem__(&self, py: Python<'_>, index: Bound<'_, PyAny>) -> PyResult<PyObject> {
-        self.data().__getitem__(py, index)
+    /// Index or slice like an Array. Always returns a Tensor that stays in
+    /// the autograd graph.
+    pub fn __getitem__(&self, py: Python<'_>, index: Bound<'_, PyAny>) -> PyResult<Self> {
+        let data = self.data();
+        let picked = data.__getitem__(py, index.clone())?;
+        let mut out = Tensor::extract_tensor(picked.bind(py))?.data();
+        if data.is_f32() && !out.is_f32() {
+            out = out.to_f32()?;
+        }
+        if !(self.requires_grad && is_grad_enabled_internal()) {
+            return Ok(Tensor::from_op(out, false));
+        }
+        // Apply the same index to an array of positions to learn where each
+        // value came from, whatever kind of index it is.
+        let positions = Array::from_flat((0..data.len()).map(|i| i as f64).collect(), data.shape.clone());
+        let picked = positions.__getitem__(py, index)?;
+        let positions = Tensor::extract_tensor(picked.bind(py))?
+            .data()
+            .to_vec_f64()
+            .into_iter()
+            .map(|p| p as usize)
+            .collect();
+        Ok(self.record(out, OpType::Index(Arc::new(positions))))
+    }
+
+    /// True if a one-element Tensor is nonzero; larger ones are true when non-empty.
+    pub fn __bool__(&self) -> bool {
+        let d = self.data_ptr.read().unwrap();
+        if d.len() == 1 {
+            d.to_vec_f64()[0] != 0.0
+        } else {
+            d.shape.first().is_some_and(|&n| n > 0)
+        }
+    }
+
+    /// `int(t)` for a one-element Tensor.
+    pub fn __int__(&self, py: Python<'_>) -> PyResult<PyObject> {
+        if self.data_ptr.read().unwrap().len() != 1 {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "only a one-element Tensor can be converted to int"));
+        }
+        Ok(pyo3::types::PyFloat::new(py, self.item()).call_method0("__int__")?.unbind())
+    }
+
+    /// Lets f-strings format a one-element Tensor, e.g. `f"{t[0]:.3f}"`.
+    pub fn __format__(&self, py: Python<'_>, spec: &str) -> PyResult<PyObject> {
+        if spec.is_empty() {
+            return Ok(pyo3::types::PyString::new(py, &self.__repr__()).into_any().unbind());
+        }
+        if self.data_ptr.read().unwrap().len() != 1 {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "only a one-element Tensor accepts a format spec"));
+        }
+        let value = pyo3::types::PyFloat::new(py, self.item());
+        Ok(value.call_method1("__format__", (spec,))?.unbind())
     }
 
     /// Topological sort to get all nodes in execution order
@@ -2141,6 +2196,23 @@ impl Tensor {
                     } else {
                         input.accumulate_grad(&grad.cast_numeric(&dtype).unwrap());
                     }
+                }
+            }
+            OpType::Index(ref positions) => {
+                let input = &node.inputs[0];
+                if input.requires_grad {
+                    let (shape, len, is_f32) = {
+                        let d = input.data_ptr.read().unwrap();
+                        (d.shape.clone(), d.len(), d.is_f32())
+                    };
+                    let mut full = vec![0.0; len];
+                    // `+=` because an index may select an element more than once.
+                    for (&p, g) in positions.iter().zip(grad.to_vec_f64()) {
+                        full[p] += g;
+                    }
+                    let full = Array::from_flat(full, shape);
+                    let full = if is_f32 { full.to_f32().unwrap_or(full) } else { full };
+                    input.accumulate_grad(&full);
                 }
             }
             OpType::ZeroGrad => {

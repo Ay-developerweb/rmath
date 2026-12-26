@@ -2803,7 +2803,7 @@ class Tensor:
 
     def __repr__(self) -> str:
         """String representation for debugging."""
-    def __getitem__(self, key: Any) -> Any:
+    def __getitem__(self, key: Any) -> "Tensor":
         """Index access: ``t[i]``.
 
         Args:
