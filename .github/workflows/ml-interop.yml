@@ -1,0 +1,38 @@
+name: ML interoperability validation
+
+on:
+  pull_request:
+    paths:
+      - 'py_test/test_sklearn_interop_optional.py'
+      - '.github/workflows/ml-interop.yml'
+      - 'src/**'
+      - 'rmath/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'pyproject.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sklearn:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and install current wheel
+        run: |
+          rm -f .cargo/config.toml
+          python -m pip install maturin pytest numpy scipy scikit-learn
+          maturin build --profile fast --out dist
+          python -m pip install --no-index --no-deps --force-reinstall dist/*.whl
+      - name: Verify installed wheel and scikit-learn interoperability
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -c "import rmath, sklearn; print('rmath:', rmath.__file__); print('sklearn:', sklearn.__version__)"
+          python -m pytest "${{ github.workspace }}/py_test/test_sklearn_interop_optional.py" -q -ra
