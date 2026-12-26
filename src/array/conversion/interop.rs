@@ -375,6 +375,11 @@ impl Array {
     /// Import from torch.Tensor -> Array
     #[staticmethod]
     pub fn from_torch<'py>(tensor: &Bound<'py, PyAny>) -> PyResult<Array> {
+        if tensor.is_none() || !tensor.hasattr("detach")? || !tensor.hasattr("shape")? {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "from_torch expects a torch.Tensor-like object",
+            ));
+        }
         // Extract shape and flat data via Python calls
         // This avoids the numpy Rust crate entirely, sidestepping version mismatches
         let shape_obj = tensor.getattr("shape")?;
@@ -414,6 +419,11 @@ impl Array {
     /// Import from jax array → Array
     #[staticmethod]
     pub fn from_jax<'py>(arr: &Bound<'py, PyAny>) -> PyResult<Array> {
+        if arr.is_none() {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "from_jax expects an array, not None",
+            ));
+        }
         let py = arr.py();
         let np = py.import("numpy")?;
         let np_arr = np.call_method1("asarray", (arr,))?;
