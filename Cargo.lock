@@ -969,7 +969,6 @@ dependencies = [
  "memmap2",
  "num-complex",
  "numpy",
- "once_cell",
  "pyo3",
  "rand",
  "rand_distr",
