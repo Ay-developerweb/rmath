@@ -92,6 +92,9 @@ rs.mode(data) -> float
 
 Mode (most frequent value).
 
+When several values are equally frequent, including when none repeats, the one
+that appears first is returned, as `statistics.mode` does.
+
 - **Args:**
     - `data` (list[float]): Input values.
 
@@ -197,13 +200,13 @@ For the same data the three means satisfy
 rs.variance(data) -> float
 ```
 
-Population variance.
+Sample variance.
 
 - **Args:**
     - `data` (list[float]): Input values.
 
 - **Returns:**
-    - `float`: Population variance (divides by N).
+    - `float`: Sample variance (divides by N-1).
 
 - **Example:**
 
@@ -220,13 +223,13 @@ rs.variance([1.0, 2.0, 3.0, 4.0, 5.0])
 rs.std_dev(data) -> float
 ```
 
-Population standard deviation.
+Sample standard deviation (divides by N-1).
 
 - **Args:**
     - `data` (list[float]): Input values.
 
 - **Returns:**
-    - `float`: Population standard deviation.
+    - `float`: Sample standard deviation.
 
 - **Example:**
 
@@ -299,7 +302,7 @@ Skewness (asymmetry of the distribution).
     - `data` (list[float]): Input values.
 
 - **Returns:**
-    - `float`: Skewness. Zero for symmetric data.
+    - `float`: Bias-corrected sample skewness (G1). Zero for symmetric or constant data. Needs at least 3 values.
 
 - **Example:**
 
@@ -322,7 +325,7 @@ Excess kurtosis (tailedness relative to normal).
     - `data` (list[float]): Input values.
 
 - **Returns:**
-    - `float`: Excess kurtosis. Zero for normal distribution.
+    - `float`: Bias-corrected sample excess kurtosis (G2). Near zero for normal data, zero for constant data. Needs at least 4 values.
 
 - **Example:**
 
@@ -330,7 +333,7 @@ Excess kurtosis (tailedness relative to normal).
 import rmath.stats as rs
 
 rs.kurtosis([1.0, 2.0, 3.0, 4.0, 5.0])
-# -1.3
+# -1.2
 ```
 
 ---
@@ -357,7 +360,7 @@ Full summary statistics.
 import rmath.stats as rs
 
 rs.describe([1.0, 2.0, 3.0, 4.0, 5.0])
-# {'count': 5.0, 'mean': 3.0, 'variance': 2.5, 'std': 1.5811, 'skewness': 0.0, 'kurtosis': -1.3}
+# {'count': 5.0, 'mean': 3.0, 'variance': 2.5, 'std': 1.5811, 'skewness': 0.0, 'kurtosis': -1.2}
 ```
 
 ### sum
@@ -400,7 +403,7 @@ Pearson correlation coefficient.
     - `y` (list[float]): Second variable.
 
 - **Returns:**
-    - `float`: Pearson r in [-1, 1].
+    - `float`: Pearson r in [-1, 1], or `nan` if either input is constant.
 
 - **Example:**
 
@@ -599,7 +602,7 @@ Standardized z-scores.
     - `data` (list[float]): Input values.
 
 - **Returns:**
-    - `list`: Z-scores (mean 0, std 1).
+    - `list`: Z-scores (mean 0, std 1). All zeros for constant input.
 
 - **Example:**
 

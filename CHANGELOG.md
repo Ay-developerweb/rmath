@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `anova_oneway` results now have a `.pvalue` attribute, plus `.statistic`, `.df_between` and `.df_within`. Unpacking into three values works as before (#100)
 
 ### Fixed
+- `stats.kurtosis` and `describe()` used the population estimator for kurtosis but the bias-corrected one for skewness. Kurtosis is now bias-corrected too (G2), so its values differ from 0.2.1; it needs at least 4 values (#104, #106)
+- `correlation`, `spearman_correlation` and `correlation_matrix` returned `0.0` for constant input, where the correlation is undefined; they now return `nan` (#106)
+- `describe()` reports `nan` skewness below 3 values, and `stats.sum([])` returns `0.0` rather than `-0.0` (#106)
+- `special.erf` is now accurate to about 1 ULP, up from an error of 5e-11 near 0.5, and `Normal.cdf` uses the matching `erfc` (#105)
+- The documentation called `variance` and `std_dev` population statistics; they are sample statistics (#103)
 - `special.gamma` and `special.ln_gamma` return `inf` at negative integers instead of huge meaningless numbers (#101)
 - `stats.describe` and `stats.kurtosis` returned `0.0` skewness and kurtosis for data containing NaN; they now return `nan` (#102)
 - Changing a `Tensor` in place (`add_`, `update_data`, an optimizer step) after building a graph from it silently produced wrong gradients. `backward()` now raises `RuntimeError` (#91)

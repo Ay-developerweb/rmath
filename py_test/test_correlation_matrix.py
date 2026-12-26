@@ -52,7 +52,7 @@ def test_zero_variables():
     assert got.shape == (0, 0)
 
 
-def test_constant_rows_have_zero_off_diagonal():
+def test_constant_rows_are_undefined():
     x = np.array(
         [
             [5.0, 5.0, 5.0, 5.0],
@@ -62,13 +62,10 @@ def test_constant_rows_have_zero_off_diagonal():
         ]
     )
     got = _corr(rm.Array(x.tolist()))
-    # Constant rows keep a unit diagonal but correlate 0 with everything else.
-    assert np.array_equal(np.diag(got), np.ones(4))
-    assert got[0, 1] == 0.0
-    assert got[0, 2] == 0.0
-    assert got[0, 3] == 0.0
-    assert got[2, 1] == 0.0
-    assert got[2, 3] == 0.0
+    # Correlation with a constant row is undefined, its diagonal included.
+    for i in (0, 2):
+        assert np.isnan(got[i]).all() and np.isnan(got[:, i]).all()
+    assert got[1, 1] == 1.0 and got[3, 3] == 1.0
     # The two perfectly correlated non-constant rows.
     assert got[1, 3] == pytest.approx(1.0)
     assert got[3, 1] == pytest.approx(1.0)
