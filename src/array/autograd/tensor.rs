@@ -366,7 +366,7 @@ impl Tensor {
             return Err(pyo3::exceptions::PyTypeError::new_err(
                 "only a one-element Tensor accepts a format spec"));
         }
-        let value = pyo3::types::PyFloat::new(py, self.item());
+        let value = pyo3::types::PyFloat::new(py, self.item()?);
         Ok(value.call_method1("__format__", (spec,))?.unbind())
     }
 
