@@ -103,6 +103,7 @@ pub enum OpType {
     Det,
     /// The log|det(A)| half of `slogdet`.
     LogAbsDet,
+    Cholesky,
     None, // For leaf nodes
 }
 
@@ -1946,11 +1947,17 @@ impl Tensor {
     }
 
     /// Cholesky decomposition of a positive-definite symmetric matrix.
-    pub fn cholesky(&self, py: Python<'_>) -> PyResult<Array> {
-        self.require_linalg_no_grad("cholesky")?;
-        let guard = self.data_ptr.read().unwrap();
-        let a: &Array = &*guard;
-        a.cholesky(py)
+    ///
+    /// An Array, or a differentiable Tensor when this Tensor tracks gradients.
+    /// Only the lower triangle of the input is read; its gradient is symmetric.
+    pub fn cholesky(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let a = self.data();
+        let out = py.allow_threads(|| a.cholesky_internal())?;
+        if self.tracks_grad() {
+            Ok(self.record(out, OpType::Cholesky).into_pyobject(py)?.into_any().unbind())
+        } else {
+            Ok(out.into_pyobject(py)?.into_any().unbind())
+        }
     }
 
     // ── Comparison operators → ArrayBool ─────────────────────────────────
@@ -2697,7 +2704,7 @@ impl Tensor {
                     let _ = input.reduce_backward(&grad, kind, axis);
                 }
             }
-            OpType::Trace | OpType::Norm | OpType::Inv | OpType::Solve | OpType::Det | OpType::LogAbsDet => {
+            OpType::Trace | OpType::Norm | OpType::Inv | OpType::Solve | OpType::Det | OpType::LogAbsDet | OpType::Cholesky => {
                 self.linalg_backward(node, &grad);
             }
             OpType::Reshape => {
@@ -2832,9 +2839,54 @@ impl Tensor {
                     Err(_) => a_tensor.accumulate_nan_grad(),
                 }
             }
+            OpType::Cholesky => {
+                // A = L L^T  =>  S = L^-T Phi(L^T G) L^-1,  dA = (S + S^T) / 2
+                // where Phi keeps the lower triangle and halves the diagonal.
+                let l = f64_copy(&self.data());
+                let n = l.shape[0];
+                let linv = Array::from_flat(lower_triangular_inverse(&l.to_vec_f64(), n), vec![n, n]);
+                let mut lower_g = g.to_vec_f64();
+                for i in 0..n {
+                    lower_g[i * n + i + 1..(i + 1) * n].fill(0.0);
+                }
+                let lower_g = Array::from_flat(lower_g, vec![n, n]);
+                let s = l.transpose_internal().matmul_array(&lower_g).and_then(|m| {
+                    let mut phi = f64_copy(&m).to_vec_f64();
+                    for i in 0..n {
+                        phi[i * n + i] *= 0.5;
+                        phi[i * n + i + 1..(i + 1) * n].fill(0.0);
+                    }
+                    f64_copy(&linv.transpose_internal())
+                        .matmul_array(&Array::from_flat(phi, vec![n, n]))?
+                        .matmul_array(&linv)
+                });
+                match s {
+                    Ok(s) => {
+                        let s = s.to_vec_f64();
+                        let sym = (0..n * n)
+                            .map(|k| 0.5 * (s[k] + s[(k % n) * n + k / n]))
+                            .collect();
+                        a_tensor.accumulate_f64_grad(Array::from_flat(sym, vec![n, n]));
+                    }
+                    Err(_) => a_tensor.accumulate_nan_grad(),
+                }
+            }
             _ => {}
         }
     }
+}
+
+/// Inverse of a row-major lower-triangular matrix with a non-zero diagonal.
+fn lower_triangular_inverse(l: &[f64], n: usize) -> Vec<f64> {
+    let mut inv = vec![0.0; n * n];
+    for col in 0..n {
+        inv[col * n + col] = 1.0 / l[col * n + col];
+        for row in col + 1..n {
+            let sum: f64 = (col..row).map(|k| l[row * n + k] * inv[k * n + col]).sum();
+            inv[row * n + col] = -sum / l[row * n + row];
+        }
+    }
+    inv
 }
 
 // ── API aliases & quality-of-life helpers ──────────────────────────────

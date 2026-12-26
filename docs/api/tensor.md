@@ -158,12 +158,12 @@ Otherwise they return the same plain values as `Array`.
 | Method | Result when tracking |
 |---|---|
 | `trace()`, `det()`, `norm()`, `norm_frobenius()` | one-element `Tensor` |
-| `inv()` | `Tensor` |
+| `inv()`, `cholesky()` | `Tensor` |
 | `solve(b)` | `Tensor`; gradients flow to both `A` and `b` |
 | `slogdet()` | `(sign, Tensor)` |
 
 The gradient of `det` and `slogdet` at a singular matrix is `nan`.
-`cholesky`, `qr`, `svd` and `eigh` are not differentiable yet and raise
+`qr`, `svd` and `eigh` are not differentiable yet and raise
 `NotImplementedError`; call `detach()` first.
 
 ```python
