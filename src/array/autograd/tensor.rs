@@ -94,6 +94,15 @@ pub enum OpType {
     ReverseAxes,
     /// Indexing; holds the flat source position of each selected element.
     Index(Arc<Vec<usize>>),
+    Trace,
+    /// L2 / Frobenius norm of all elements.
+    Norm,
+    Inv,
+    /// Inputs are (A, b) of the system A x = b.
+    Solve,
+    Det,
+    /// The log|det(A)| half of `slogdet`.
+    LogAbsDet,
     None, // For leaf nodes
 }
 
@@ -1798,9 +1807,21 @@ impl Tensor {
     }
 
     /// Trace of a square matrix (sum of diagonal elements).
-    pub fn trace(&self) -> PyResult<f64> {
-        self.require_linalg_no_grad("trace")?;
-        self.data_ptr.read().unwrap().trace()
+    ///
+    /// A float, or a differentiable one-element Tensor when this Tensor tracks gradients.
+    pub fn trace(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let value = self.data_ptr.read().unwrap().trace()?;
+        self.scalar_result(py, value, OpType::Trace)
+    }
+
+    /// Determinant of a square matrix.
+    ///
+    /// A float, or a differentiable one-element Tensor when this Tensor tracks gradients.
+    /// The gradient at a singular matrix is reported as NaN.
+    pub fn det(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let a = self.data();
+        let value = py.allow_threads(|| a.det_internal())?;
+        self.scalar_result(py, value, OpType::Det)
     }
 
     // Reject operations that currently return detached Array/scalar values.
@@ -1816,15 +1837,19 @@ impl Tensor {
     }
 
     /// Frobenius norm: sqrt of the sum of squares of all elements.
-    pub fn norm_frobenius(&self) -> PyResult<f64> {
-        self.require_linalg_no_grad("norm_frobenius")?;
-        Ok(self.data_ptr.read().unwrap().norm_frobenius())
+    ///
+    /// A float, or a differentiable one-element Tensor when this Tensor tracks gradients.
+    pub fn norm_frobenius(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let value = self.data_ptr.read().unwrap().norm_frobenius();
+        self.scalar_result(py, value, OpType::Norm)
     }
 
     /// L2 norm of the flattened elements.
-    pub fn norm(&self) -> PyResult<f64> {
-        self.require_linalg_no_grad("norm")?;
-        Ok(self.data_ptr.read().unwrap().norm())
+    ///
+    /// A float, or a differentiable one-element Tensor when this Tensor tracks gradients.
+    pub fn norm(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let value = self.data_ptr.read().unwrap().norm();
+        self.scalar_result(py, value, OpType::Norm)
     }
 
     /// Population standard deviation of all elements.
@@ -1844,26 +1869,54 @@ impl Tensor {
     }
 
     /// Matrix inverse (releases the GIL while computing).
-    pub fn inv(&self, py: Python<'_>) -> PyResult<Array> {
-        self.require_linalg_no_grad("inv")?;
-        let guard = self.data_ptr.read().unwrap();
-        let a: &Array = &*guard;
-        py.allow_threads(|| a.inv_internal())
+    ///
+    /// An Array, or a differentiable Tensor when this Tensor tracks gradients.
+    pub fn inv(&self, py: Python<'_>) -> PyResult<PyObject> {
+        let a = self.data();
+        let out = py.allow_threads(|| a.inv_internal())?;
+        if self.tracks_grad() {
+            Ok(self.record(out, OpType::Inv).into_pyobject(py)?.into_any().unbind())
+        } else {
+            Ok(out.into_pyobject(py)?.into_any().unbind())
+        }
     }
 
     /// Sign and natural log of the absolute value of the determinant.
-    pub fn slogdet(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
-        self.require_linalg_no_grad("slogdet")?;
-        let guard = self.data_ptr.read().unwrap();
-        let a: &Array = &*guard;
-        py.allow_threads(|| a.slogdet_internal())
+    ///
+    /// When this Tensor tracks gradients, the log is a differentiable Tensor.
+    pub fn slogdet(&self, py: Python<'_>) -> PyResult<(f64, PyObject)> {
+        let a = self.data();
+        let (sign, logabs) = py.allow_threads(|| a.slogdet_internal())?;
+        Ok((sign, self.scalar_result(py, logabs, OpType::LogAbsDet)?))
     }
 
     /// Solve the linear system Ax = b for x.
+    ///
+    /// Returns a differentiable Tensor when `self` or `b` tracks gradients.
     pub fn solve<'py>(&self, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        self.require_linalg_no_grad("solve")?;
-        let guard = self.data_ptr.read().unwrap();
-        guard.solve_py(b)
+        let py = b.py();
+        let b_tensor = b.extract::<PyRef<Tensor>>().ok().map(|t| t.clone());
+        let tracking = self.tracks_grad() || b_tensor.as_ref().is_some_and(Tensor::tracks_grad);
+        let a = self.data();
+        if !tracking {
+            return a.solve_py(b);
+        }
+        let rhs = match b_tensor {
+            Some(t) => t,
+            None => {
+                let arr = if let Ok(v) = b.extract::<PyRef<Vector>>() {
+                    Array::from_flat(v.copy_to_vec(), vec![v.len_internal()])
+                } else {
+                    crate::array::linalg::linalg::coerce_array(b)?
+                };
+                Tensor::from_op(arr, false)
+            }
+        };
+        let rhs_data = rhs.data();
+        let out = py.allow_threads(|| a.solve_internal(&rhs_data))?;
+        let mut res = Tensor::from_op(out, true);
+        res.node = Some(Arc::new(GraphNode::new(OpType::Solve, vec![self.clone(), rhs])));
+        Ok(res.into_pyobject(py)?.into_any())
     }
 
     /// Singular value decomposition.
@@ -2644,6 +2697,9 @@ impl Tensor {
                     let _ = input.reduce_backward(&grad, kind, axis);
                 }
             }
+            OpType::Trace | OpType::Norm | OpType::Inv | OpType::Solve | OpType::Det | OpType::LogAbsDet => {
+                self.linalg_backward(node, &grad);
+            }
             OpType::Reshape => {
                 // Shape-only backward: grad reshaped back to input shape.
                 let input = &node.inputs[0];
@@ -2670,6 +2726,113 @@ impl Tensor {
             existing.add_assign_array(&target_grad).unwrap();
         } else {
             *g = Some(target_grad);
+        }
+    }
+}
+
+// ── Linear algebra autograd ────────────────────────────────────────────
+
+impl Tensor {
+    fn tracks_grad(&self) -> bool {
+        self.requires_grad && is_grad_enabled_internal()
+    }
+
+    /// A float, or a recorded one-element Tensor when gradients are tracked.
+    fn scalar_result(&self, py: Python<'_>, value: f64, op: OpType) -> PyResult<PyObject> {
+        if self.tracks_grad() {
+            let out = scalar_out(value, self.is_f32_data());
+            Ok(self.record(out, op).into_pyobject(py)?.into_any().unbind())
+        } else {
+            Ok(value.into_pyobject(py)?.into_any().unbind())
+        }
+    }
+
+    /// Accumulate a gradient computed in float64, cast back to this Tensor's dtype.
+    fn accumulate_f64_grad(&self, grad: Array) {
+        let grad = if self.is_f32_data() { grad.to_f32().unwrap_or(grad) } else { grad };
+        self.accumulate_grad(&grad);
+    }
+
+    /// Report a gradient that does not exist (singular matrix) as NaN, never as zero.
+    fn accumulate_nan_grad(&self) {
+        let shape = self.data_ptr.read().unwrap().shape.clone();
+        self.accumulate_f64_grad(Array::full_internal(&shape, f64::NAN));
+    }
+
+    /// Backward of the linear algebra operations.
+    fn linalg_backward(&self, node: &GraphNode, grad: &Array) {
+        let f64_copy = |a: &Array| Array::from_flat(a.to_vec_f64(), a.shape.clone());
+        let g = f64_copy(grad);
+        let a_tensor = &node.inputs[0];
+        let a = f64_copy(&a_tensor.data());
+        // Scalar-valued ops have a one-element output gradient.
+        let g0 = g.to_vec_f64()[0];
+
+        match node.op {
+            OpType::Trace => {
+                let (rows, cols) = (a.shape[0], a.shape[1]);
+                let mut out = vec![0.0; rows * cols];
+                for i in 0..rows.min(cols) {
+                    out[i * cols + i] = g0;
+                }
+                a_tensor.accumulate_f64_grad(Array::from_flat(out, a.shape.clone()));
+            }
+            OpType::Norm => {
+                let norm = a.norm_frobenius();
+                // The norm is not differentiable at zero; use the zero subgradient.
+                let scale = if norm == 0.0 { 0.0 } else { g0 / norm };
+                a_tensor.accumulate_f64_grad(a.map_elements(|x| x * scale));
+            }
+            OpType::Inv => {
+                // B = A^-1  =>  dA = -B^T G B^T
+                let bt = f64_copy(&self.data()).transpose_internal();
+                match bt.matmul_array(&g).and_then(|m| m.matmul_array(&bt)) {
+                    Ok(m) => a_tensor.accumulate_f64_grad(f64_copy(&m).map_elements(|x| -x)),
+                    Err(_) => a_tensor.accumulate_nan_grad(),
+                }
+            }
+            OpType::Solve => {
+                // A x = b  =>  db = A^-T G,  dA = -db x^T
+                let b_tensor = &node.inputs[1];
+                let db = match a.transpose_internal().solve_internal(&g) {
+                    Ok(db) => db,
+                    Err(_) => {
+                        a_tensor.accumulate_nan_grad();
+                        b_tensor.accumulate_nan_grad();
+                        return;
+                    }
+                };
+                if a_tensor.requires_grad {
+                    let x = f64_copy(&self.data());
+                    let n = a.shape[0] as isize;
+                    let k = (x.len() / a.shape[0].max(1)) as isize;
+                    let da = db
+                        .reshape(vec![n, k])
+                        .and_then(|d| d.matmul_array(&x.reshape(vec![n, k])?.transpose_internal()));
+                    match da {
+                        Ok(m) => a_tensor.accumulate_f64_grad(f64_copy(&m).map_elements(|v| -v)),
+                        Err(_) => a_tensor.accumulate_nan_grad(),
+                    }
+                }
+                if b_tensor.requires_grad {
+                    b_tensor.accumulate_f64_grad(db);
+                }
+            }
+            OpType::Det | OpType::LogAbsDet => {
+                // d det = det(A) A^-T,  d log|det| = A^-T
+                let scale = match node.op {
+                    OpType::Det => g0 * self.data().to_vec_f64()[0],
+                    _ => g0,
+                };
+                match a.inv_internal() {
+                    Ok(inv) => {
+                        let inv_t = f64_copy(&inv.transpose_internal());
+                        a_tensor.accumulate_f64_grad(inv_t.map_elements(|x| x * scale));
+                    }
+                    Err(_) => a_tensor.accumulate_nan_grad(),
+                }
+            }
+            _ => {}
         }
     }
 }
