@@ -1991,6 +1991,12 @@ impl Tensor {
 
     /// Dynamic fallback to underlying Array for utilities, layout info, and interop methods
     pub fn __getattr__<'py>(&self, py: Python<'py>, name: &str) -> PyResult<PyObject> {
+        if self.tracks_grad() && DETACHING_ARRAY_METHODS.contains(&name) {
+            return Err(pyo3::exceptions::PyNotImplementedError::new_err(format!(
+                "Tensor.{name} does not support autograd and would silently drop the gradient; \
+                 call detach() first"
+            )));
+        }
         let arr = self.data();
         let py_arr = Bound::new(py, arr)?;
         py_arr.getattr(name).map(|attr| attr.into_any().unbind()).map_err(|_| {
@@ -2888,6 +2894,25 @@ fn lower_triangular_inverse(l: &[f64], n: usize) -> Vec<f64> {
     }
     inv
 }
+
+/// `Array` methods that compute new values from the data. Reached through
+/// `Tensor.__getattr__`, their results are not connected to the graph.
+const DETACHING_ARRAY_METHODS: &[&str] = &[
+    "acos", "add_array", "asin", "atan", "atan2_scalar", "avg_pool2d", "batch_norm",
+    "broadcast_to", "cbrt", "cdist", "copy", "correlation_matrix", "cosh", "covariance",
+    "cumprod", "cumsum", "diff", "distance", "div_array_elementwise", "dot", "dot_vec",
+    "dropout", "elu", "exp2", "expand_dims", "expm1", "fma", "fract", "get_col", "get_row",
+    "gram_matrix", "hardswish", "head", "hypot_scalar", "layer_norm", "lazy", "lerp_scalar",
+    "log10", "log1p", "mT", "matmul_trans", "max_axis0", "max_axis1", "max_no_axis",
+    "max_pool2d", "mean_axis0", "mean_axis1", "mean_no_axis", "median", "min_axis0",
+    "min_axis1", "min_no_axis", "mish", "mul_array_elementwise", "nanmax", "nanmean",
+    "nanmin", "nanprod", "nanstd", "nansum", "nanvar", "normalize", "pad", "percentile",
+    "pow_scalar", "prod", "pseudo_inv", "ptp", "reverse", "selu", "slice_rows", "softmax_jvp",
+    "softplus", "sinh", "sort", "sort_axis", "sort_desc", "sort_inplace", "squeeze",
+    "standardize", "std_axis0", "std_axis1", "std_no_axis", "sub_array", "sum_all",
+    "sum_axis0", "sum_axis1", "sum_range", "swapaxes", "tail", "take", "tan", "var_axis0",
+    "var_axis1", "var_no_axis", "var_two_pass", "where_bool", "where_scalar",
+];
 
 // ── API aliases & quality-of-life helpers ──────────────────────────────
 

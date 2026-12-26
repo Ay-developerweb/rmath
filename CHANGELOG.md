@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- Many `Array`-only methods on a gradient-tracking `Tensor` (`cumsum`, `prod`, `log1p`, `squeeze` and others), and the `linalg` functions, silently dropped the gradient. They now raise `NotImplementedError`; call `detach()` first
+- `inv` and `solve` reported well-conditioned matrices of very small values as singular
 - Slicing with a negative step was broken: `Array[::-1]` exhausted memory and killed the process, and `Vector[::-1]` (and the other numeric vectors) returned one element or nothing
 - An empty slice of a 2-D `Array` returned shape `(0,)` and lost the other dimensions
 - `Tensor.det()` on a gradient-tracking `Tensor` returned a `float`, silently dropping the gradient (#97)
