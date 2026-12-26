@@ -803,7 +803,7 @@ class Array:
         ...
 
     # --- Comparison ---
-    def gt(self, val: float) -> List[bool]:
+    def gt(self, val: Any) -> "ArrayBool":
         """Element-wise greater-than check.
 
         Args:
@@ -817,7 +817,7 @@ class Array:
             [False, True, False]
         """
         ...
-    def lt(self, val: float) -> List[bool]:
+    def lt(self, val: Any) -> "ArrayBool":
         """Element-wise less-than check.
 
         Example:
@@ -825,7 +825,7 @@ class Array:
             [True, False, False]
         """
         ...
-    def ge(self, val: float) -> List[bool]:
+    def ge(self, val: Any) -> "ArrayBool":
         """Element-wise greater-or-equal check.
 
         Example:
@@ -833,7 +833,7 @@ class Array:
             [False, True, True]
         """
         ...
-    def le(self, val: float) -> List[bool]:
+    def le(self, val: Any) -> "ArrayBool":
         """Element-wise less-or-equal check.
 
         Example:
@@ -841,7 +841,7 @@ class Array:
             [True, False, True]
         """
         ...
-    def eq_scalar(self, val: float) -> List[bool]:
+    def eq_scalar(self, val: Any) -> "ArrayBool":
         """Element-wise equality check against a scalar.
 
         Example:
@@ -849,7 +849,7 @@ class Array:
             [False, True, False]
         """
         ...
-    def ne_scalar(self, val: float) -> List[bool]:
+    def ne_scalar(self, val: Any) -> "ArrayBool":
         """Element-wise inequality check against a scalar.
 
         Example:
@@ -2311,7 +2311,7 @@ class Array:
         """
         ...
     def hypot_scalar(self, other: Any) -> 'Vector': ...
-    def is_prime(self) -> list: ...
+    def is_prime(self) -> ArrayBool: ...
     def kl_div(self, target: Any, reduction: str = "batchmean") -> float:
         """
         Kullback–Leibler divergence. `self` holds log-probs of q; `target`

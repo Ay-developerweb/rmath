@@ -156,7 +156,7 @@ def test_rmath_stats_f32_compatibility():
     assert np.isclose(rs.variance(v32), 2.5)
     assert np.isclose(rs.iqr(v32), 2.0)
     assert np.isclose(rs.mad(v32), 1.0)
-    assert np.isclose(rs.kurtosis(v32), -1.3)
+    assert np.isclose(rs.kurtosis(v32), -1.2)
     assert np.isclose(rs.skewness(v32), 0.0)
     assert np.isclose(rs.correlation(v32, v32_b), 1.0)
     assert np.isclose(rs.spearman_correlation(v32, v32_b), 1.0)

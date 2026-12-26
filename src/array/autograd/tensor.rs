@@ -298,12 +298,18 @@ impl Tensor {
     }
 
     /// Return the scalar value of a single-element Tensor (like PyTorch's `.item()`).
-    pub fn item(&self) -> f64 {
-        self.data_ptr.read().unwrap().to_vec_f64()[0]
+    pub fn item(&self) -> PyResult<f64> {
+        let data = self.data_ptr.read().unwrap();
+        if data.len() != 1 {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "only a one-element Tensor can be converted to a scalar",
+            ));
+        }
+        Ok(data.to_vec_f64()[0])
     }
 
     /// Support float(tensor) for single-element tensors.
-    pub fn __float__(&self) -> f64 {
+    pub fn __float__(&self) -> PyResult<f64> {
         self.item()
     }
 
@@ -348,7 +354,7 @@ impl Tensor {
             return Err(pyo3::exceptions::PyTypeError::new_err(
                 "only a one-element Tensor can be converted to int"));
         }
-        Ok(pyo3::types::PyFloat::new(py, self.item()).call_method0("__int__")?.unbind())
+        Ok(pyo3::types::PyFloat::new(py, self.item()?).call_method0("__int__")?.unbind())
     }
 
     /// Lets f-strings format a one-element Tensor, e.g. `f"{t[0]:.3f}"`.
@@ -360,7 +366,7 @@ impl Tensor {
             return Err(pyo3::exceptions::PyTypeError::new_err(
                 "only a one-element Tensor accepts a format spec"));
         }
-        let value = pyo3::types::PyFloat::new(py, self.item());
+        let value = pyo3::types::PyFloat::new(py, self.item()?);
         Ok(value.call_method1("__format__", (spec,))?.unbind())
     }
 
@@ -1793,17 +1799,32 @@ impl Tensor {
 
     /// Trace of a square matrix (sum of diagonal elements).
     pub fn trace(&self) -> PyResult<f64> {
+        self.require_linalg_no_grad("trace")?;
         self.data_ptr.read().unwrap().trace()
     }
 
+    // Reject operations that currently return detached Array/scalar values.
+    // A valid backward rule is required before exposing them to autograd.
+    fn require_linalg_no_grad(&self, operation: &str) -> PyResult<()> {
+        if self.requires_grad && is_grad_enabled_internal() {
+            return Err(pyo3::exceptions::PyNotImplementedError::new_err(format!(
+                "Tensor.{} does not support autograd; detach the Tensor before calling it",
+                operation
+            )));
+        }
+        Ok(())
+    }
+
     /// Frobenius norm: sqrt of the sum of squares of all elements.
-    pub fn norm_frobenius(&self) -> f64 {
-        self.data_ptr.read().unwrap().norm_frobenius()
+    pub fn norm_frobenius(&self) -> PyResult<f64> {
+        self.require_linalg_no_grad("norm_frobenius")?;
+        Ok(self.data_ptr.read().unwrap().norm_frobenius())
     }
 
     /// L2 norm of the flattened elements.
-    pub fn norm(&self) -> f64 {
-        self.data_ptr.read().unwrap().norm()
+    pub fn norm(&self) -> PyResult<f64> {
+        self.require_linalg_no_grad("norm")?;
+        Ok(self.data_ptr.read().unwrap().norm())
     }
 
     /// Population standard deviation of all elements.
@@ -1824,6 +1845,7 @@ impl Tensor {
 
     /// Matrix inverse (releases the GIL while computing).
     pub fn inv(&self, py: Python<'_>) -> PyResult<Array> {
+        self.require_linalg_no_grad("inv")?;
         let guard = self.data_ptr.read().unwrap();
         let a: &Array = &*guard;
         py.allow_threads(|| a.inv_internal())
@@ -1831,6 +1853,7 @@ impl Tensor {
 
     /// Sign and natural log of the absolute value of the determinant.
     pub fn slogdet(&self, py: Python<'_>) -> PyResult<(f64, f64)> {
+        self.require_linalg_no_grad("slogdet")?;
         let guard = self.data_ptr.read().unwrap();
         let a: &Array = &*guard;
         py.allow_threads(|| a.slogdet_internal())
@@ -1838,6 +1861,7 @@ impl Tensor {
 
     /// Solve the linear system Ax = b for x.
     pub fn solve<'py>(&self, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+        self.require_linalg_no_grad("solve")?;
         let guard = self.data_ptr.read().unwrap();
         guard.solve_py(b)
     }
@@ -1845,6 +1869,7 @@ impl Tensor {
     /// Singular value decomposition.
     #[pyo3(signature = (full_matrices = false, compute_uv = true))]
     pub fn svd(&self, py: Python<'_>, full_matrices: bool, compute_uv: bool) -> PyResult<PyObject> {
+        self.require_linalg_no_grad("svd")?;
         let guard = self.data_ptr.read().unwrap();
         let a: &Array = &*guard;
         a.svd(py, full_matrices, compute_uv)
@@ -1852,6 +1877,7 @@ impl Tensor {
 
     /// Eigenvalues/eigenvectors of a symmetric matrix.
     pub fn eigh(&self, py: Python<'_>) -> PyResult<(Vector, Array)> {
+        self.require_linalg_no_grad("eigh")?;
         let guard = self.data_ptr.read().unwrap();
         let a: &Array = &*guard;
         a.eigh(py)
@@ -1860,6 +1886,7 @@ impl Tensor {
     /// QR decomposition; `mode` is "reduced" (default) or "complete".
     #[pyo3(signature = (mode = "reduced"))]
     pub fn qr(&self, py: Python<'_>, mode: &str) -> PyResult<(Array, Array)> {
+        self.require_linalg_no_grad("qr")?;
         let guard = self.data_ptr.read().unwrap();
         let a: &Array = &*guard;
         a.qr(py, mode)
@@ -1867,6 +1894,7 @@ impl Tensor {
 
     /// Cholesky decomposition of a positive-definite symmetric matrix.
     pub fn cholesky(&self, py: Python<'_>) -> PyResult<Array> {
+        self.require_linalg_no_grad("cholesky")?;
         let guard = self.data_ptr.read().unwrap();
         let a: &Array = &*guard;
         a.cholesky(py)

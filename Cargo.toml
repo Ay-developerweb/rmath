@@ -24,6 +24,7 @@ pyo3 = { version = "0.23", features = ["extension-module", "abi3-py38", "anyhow"
 rayon = "1.10"
 numpy = "0.23"
 statrs = "0.18"
+libm = "0.2"
 faer = { version = "0.21", features = ["rayon"] }
 num-complex = "0.4"
 rand = "0.8"

@@ -4,12 +4,16 @@ name: Test
 #
 #   - Every push to a dev/** branch and every pull request runs the fast Linux job
 #     and a docs build (so a broken docs page is caught before it reaches main).
+#   - The Linux wheel is cached under a hash of everything that goes into it. When a
+#     push changes only tests or docs, the build is skipped and the tests run
+#     against the cached wheel. Any change to the Rust or Python sources rebuilds.
+#   - Pushes to main run too, so that new pull requests start with warm caches.
 #   - Add "[full-ci]" to a commit message (or run the workflow manually) to also
 #     run the Python 3.8 / Windows / macOS jobs.
 
 on:
   push:
-    branches: ['dev/**']
+    branches: [main, 'dev/**']
   pull_request:
   workflow_dispatch:
 
@@ -35,24 +39,50 @@ jobs:
         with:
           python-version: '3.12'
 
+      # Everything the wheel is built from. An exact match means an identical
+      # build, so there is nothing to compile.
+      - name: Look for a wheel built from these sources
+        id: wheel
+        uses: actions/cache/restore@v4
+        with:
+          path: dist
+          key: wheel-linux-fast-${{ hashFiles('src/**', 'rmath/**', 'Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'rust-toolchain.toml', '.cargo/**', '.github/workflows/test.yml') }}
+
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.wheel.outputs.cache-hit != 'true'
 
       # .cargo/config.toml sets `-C target-cpu=native` for local builds. CI runners have
       # different CPUs, and a cached build from one (including proc-macros) crashes the
       # compiler with SIGILL on another, so build portably here, as wheel.yml does.
       - name: Drop target-cpu=native
+        if: steps.wheel.outputs.cache-hit != 'true'
         shell: bash
         run: rm -f .cargo/config.toml
 
+      # Compiled dependencies. Saved from main only, so pull requests share one
+      # copy instead of filling the cache allowance.
       - uses: Swatinem/rust-cache@v2
+        if: steps.wheel.outputs.cache-hit != 'true'
         with:
           key: portable-cpu
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Install tooling
-        run: pip install maturin pytest numpy
+      - name: Install test tooling
+        run: pip install pytest numpy
 
       - name: Build wheel (fast profile)
-        run: maturin build --profile fast --out dist
+        if: steps.wheel.outputs.cache-hit != 'true'
+        run: |
+          pip install maturin
+          maturin build --profile fast --out dist
+
+      # Saved before the tests run, so a failing test does not force a rebuild.
+      - name: Save the wheel for later runs
+        if: steps.wheel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist
+          key: ${{ steps.wheel.outputs.cache-primary-key }}
 
       - name: Keep the wheel for API/docs checks
         uses: actions/upload-artifact@v4

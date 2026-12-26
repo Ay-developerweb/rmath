@@ -273,8 +273,8 @@ class TestCorrelation:
         assert rs.correlation([1.0, 2.0, 3.0], [3.0, 2.0, 1.0]) == pytest.approx(-1.0)
 
     def test_zero_correlation(self):
-        # constant y → zero denominator → 0.0 by convention
-        assert rs.correlation([1.0, 2.0, 3.0], [5.0, 5.0, 5.0]) == pytest.approx(0.0)
+        # constant y → zero denominator → undefined
+        assert math.isnan(rs.correlation([1.0, 2.0, 3.0], [5.0, 5.0, 5.0]))
 
     def test_length_mismatch_raises(self):
         with pytest.raises(ValueError, match="same length"):

@@ -965,6 +965,7 @@ version = "0.2.2"
 dependencies = [
  "anyhow",
  "faer",
+ "libm",
  "memmap2",
  "num-complex",
  "numpy",

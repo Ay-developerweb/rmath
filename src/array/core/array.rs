@@ -2920,24 +2920,32 @@ impl Array {
         centered.div(std)
     }
 
-    pub fn is_prime(&self) -> Vec<bool> {
-        self.to_vec_f64()
+    pub fn is_prime(&self) -> ArrayBool {
+        let bits: Vec<bool> = self.to_vec_f64()
             .iter()
             .map(|&x| {
-                let n = x.abs().round() as u64;
-                if n < 2 {
+                // Primality is defined for nonnegative integral finite values.
+                if !x.is_finite() || x < 2.0 || x.fract() != 0.0 || x >= u64::MAX as f64 {
                     return false;
                 }
+                let n = x as u64;
                 if n == 2 {
                     return true;
                 }
                 if n % 2 == 0 {
                     return false;
                 }
-                let limit = (n as f64).sqrt() as u64;
-                (3..=limit).step_by(2).all(|i| n % i != 0)
+                let mut divisor = 3u64;
+                while divisor <= n / divisor {
+                    if n % divisor == 0 {
+                        return false;
+                    }
+                    divisor += 2;
+                }
+                true
             })
-            .collect()
+            .collect();
+        ArrayBool::from_bools(&bits, self.shape.clone())
     }
 
     /// Alias of [`Array::to_list`], provided to match NumPy's naming.

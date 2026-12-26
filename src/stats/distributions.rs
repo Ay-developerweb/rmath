@@ -37,7 +37,12 @@ impl Normal {
     /// Probability density function at `x`.
     pub fn pdf(&self, x: f64) -> f64 { self.inner.pdf(x) }
     /// Cumulative distribution function at `x` (P(X <= x)).
-    pub fn cdf(&self, x: f64) -> f64 { self.inner.cdf(x) }
+    pub fn cdf(&self, x: f64) -> f64 {
+        // libm's erfc is accurate to about 1 ULP, including far in the tails.
+        let z = (x - self.inner.mean().unwrap_or(f64::NAN))
+            / (self.inner.std_dev().unwrap_or(f64::NAN) * std::f64::consts::SQRT_2);
+        0.5 * libm::erfc(-z)
+    }
     /// Percent point function (inverse CDF) at `x`.
     pub fn ppf(&self, x: f64) -> f64 { self.inner.inverse_cdf(x) }
     /// Theoretical mean of the distribution.

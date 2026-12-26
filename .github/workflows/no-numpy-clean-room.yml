@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/**'
       - 'Cargo.*'
+      - 'rmath/**'
+      - 'pyproject.toml'
       - '.github/workflows/no-numpy-clean-room.yml'
   workflow_dispatch:
 
@@ -20,6 +22,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Reuse the release wheel when nothing that goes into it has changed.
+      - name: Look for a wheel built from these sources
+        id: wheel
+        uses: actions/cache/restore@v4
+        with:
+          path: dist
+          key: wheel-manylinux-release-${{ hashFiles('src/**', 'rmath/**', 'Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'rust-toolchain.toml', '.cargo/**', '.github/workflows/no-numpy-clean-room.yml') }}
+
       # Keep GitHub Actions and Node-based cleanup on the Ubuntu host.
       # Only the wheel build and Python checks run inside manylinux2014.
       - name: Build portable wheel and verify without NumPy
@@ -27,11 +37,13 @@ jobs:
           cat > "$RUNNER_TEMP/verify-no-numpy.sh" <<'SCRIPT'
           set -euxo pipefail
           export PATH="/opt/python/cp314-cp314/bin:$PATH"
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          export PATH="$HOME/.cargo/bin:$PATH"
-          rm -f .cargo/config.toml
-          python -m pip install --upgrade maturin
-          maturin build --release --manylinux 2014 --out dist
+          if ! ls dist/*.whl > /dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+            rm -f .cargo/config.toml
+            python -m pip install --upgrade maturin
+            maturin build --release --manylinux 2014 --out dist
+          fi
 
           python -m venv /tmp/no-numpy
           /tmp/no-numpy/bin/python -m pip install --no-index --no-deps dist/*.whl
@@ -163,3 +175,10 @@ jobs:
             -w /io \
             quay.io/pypa/manylinux2014_x86_64 \
             bash /tmp/verify-no-numpy.sh
+
+      - name: Save the wheel for later runs
+        if: steps.wheel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist
+          key: ${{ steps.wheel.outputs.cache-primary-key }}

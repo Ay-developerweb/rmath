@@ -62,7 +62,8 @@ fn correlation_internal(vx: &Vector, vy: &Vector) -> PyResult<f64> {
             })
             .reduce(|| (0.0, 0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
         let den = (den_x * den_y).sqrt();
-        if den == 0.0 { Ok(0.0) } else { Ok(num / den) }
+        // Undefined when either input is constant; 0.0 would read as "unrelated".
+        if den == 0.0 { Ok(f64::NAN) } else { Ok(num / den) }
     }))
 }
 
@@ -128,9 +129,8 @@ fn correlation_matrix_f64(data: &[f64], n_vars: usize, n_obs: usize) -> Array {
         })
         .collect();
 
-    // Standardized copy Z. A constant row (den == 0) stays all zeros, which
-    // makes its off-diagonal correlations 0.0; the diagonal is forced to 1.0
-    // below, matching the previous behavior. NaN rows keep NaN (den != 0.0).
+    // Standardized copy Z. Correlations with a constant row (den == 0) are
+    // undefined and set to NaN below. NaN rows keep NaN (den != 0.0).
     let mut z = vec![0.0f64; n_vars * n_obs];
     z.par_chunks_mut(n_obs).enumerate().for_each(|(i, out)| {
         let (mean, den) = stats[i];
@@ -168,6 +168,14 @@ fn correlation_matrix_f64(data: &[f64], n_vars: usize, n_obs: usize) -> Array {
         res[i * n_vars + i] = 1.0;
         for j in 0..i {
             res[i * n_vars + j] = res[j * n_vars + i];
+        }
+    }
+    for (i, &(_, den)) in stats.iter().enumerate() {
+        if den == 0.0 {
+            for j in 0..n_vars {
+                res[i * n_vars + j] = f64::NAN;
+                res[j * n_vars + i] = f64::NAN;
+            }
         }
     }
 
@@ -228,6 +236,15 @@ fn correlation_matrix_f32(data: &[f32], n_vars: usize, n_obs: usize) -> Array {
         res[i * n_vars + i] = 1.0;
         for j in 0..i {
             res[i * n_vars + j] = res[j * n_vars + i];
+        }
+    }
+
+    for (i, &(_, den)) in stats.iter().enumerate() {
+        if den == 0.0 {
+            for j in 0..n_vars {
+                res[i * n_vars + j] = f32::NAN;
+                res[j * n_vars + i] = f32::NAN;
+            }
         }
     }
 
