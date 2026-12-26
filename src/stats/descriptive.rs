@@ -98,21 +98,29 @@ pub fn describe(data: Bound<'_, PyAny>) -> PyResult<HashMap<String, f64>> {
         res.insert("variance".to_string(), var);
         res.insert("std".to_string(), var.sqrt());
 
-        if var > 0.0 {
-            // Skewness is the bias-corrected Fisher-Pearson coefficient, the same value
-            // `skewness()` returns (needs at least three observations; 0.0 below that).
-            let n = state.cnt;
+        // Both shape statistics are bias-corrected sample estimators (G1, G2).
+        // NaN: NaN input, or too few observations (3 for G1, 4 for G2).
+        // Constant data reports 0.0.
+        let n = state.cnt;
+        let shape = |min_n: f64, f: &dyn Fn() -> f64| {
+            if var.is_nan() || n < min_n {
+                f64::NAN
+            } else if var > 0.0 {
+                f()
+            } else {
+                0.0
+            }
+        };
+        let skew = shape(3.0, &|| {
             let g1 = n.sqrt() * state.m3 / state.m2.powf(1.5);
-            let skew = if n >= 3.0 { g1 * (n * (n - 1.0)).sqrt() / (n - 2.0) } else { 0.0 };
-            let kurt = (state.cnt * state.m4) / (state.m2 * state.m2) - 3.0;
-            res.insert("skewness".to_string(), skew);
-            res.insert("kurtosis".to_string(), kurt);
-        } else {
-            // Constant data reports 0.0; NaN input must stay NaN, not look symmetric.
-            let shape = if var.is_nan() { f64::NAN } else { 0.0 };
-            res.insert("skewness".to_string(), shape);
-            res.insert("kurtosis".to_string(), shape);
-        }
+            g1 * (n * (n - 1.0)).sqrt() / (n - 2.0)
+        });
+        let kurt = shape(4.0, &|| {
+            let g2 = (n * state.m4) / (state.m2 * state.m2) - 3.0;
+            (n - 1.0) / ((n - 2.0) * (n - 3.0)) * ((n + 1.0) * g2 + 6.0)
+        });
+        res.insert("skewness".to_string(), skew);
+        res.insert("kurtosis".to_string(), kurt);
 
         Ok(res)
     })
@@ -311,7 +319,12 @@ pub fn mad(data: Bound<'_, PyAny>) -> PyResult<f64> {
 #[pyfunction]
 pub fn kurtosis(data: Bound<'_, PyAny>) -> PyResult<f64> {
     let d = describe(data)?;
-    Ok(*d.get("kurtosis").unwrap_or(&0.0))
+    if d["count"] < 4.0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "kurtosis requires at least four elements",
+        ));
+    }
+    Ok(d["kurtosis"])
 }
 
 /// Calculate the skewness of a dataset.
@@ -338,7 +351,8 @@ pub fn skewness(data: Bound<'_, PyAny>) -> PyResult<f64> {
 #[pyfunction]
 pub fn sum(data: Bound<'_, PyAny>) -> PyResult<f64> {
     dispatch_stats_op!(data, slice, {
-        Ok(slice.par_iter().sum::<f64>())
+        // `+ 0.0` turns the empty sum's -0.0 into 0.0.
+        Ok(slice.par_iter().sum::<f64>() + 0.0)
     })
 }
 

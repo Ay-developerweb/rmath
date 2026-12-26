@@ -2,7 +2,6 @@ use pyo3::prelude::*;
 use rayon::prelude::*;
 use crate::vector::Vector;
 use statrs::function::gamma as s_gamma_internal;
-use statrs::function::erf as s_erf_internal;
 
 /// Helper to map a special function across a Vector or list (Standard Vec).
 fn map_special<'py, F>(data: Bound<'py, PyAny>, op: F) -> PyResult<Bound<'py, PyAny>> 
@@ -91,7 +90,7 @@ pub fn rust_ln_gamma<'py>(data: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>
 ///     0.8427...
 #[pyfunction(name = "erf")]
 pub fn rust_erf<'py>(data: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    map_special(data, s_erf_internal::erf)
+    map_special(data, libm::erf)
 }
 
 pub fn register_special(m: &Bound<'_, PyModule>) -> PyResult<()> {
