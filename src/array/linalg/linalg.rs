@@ -264,10 +264,23 @@ impl Array {
 
 // ── Input coercion ───────────────────────────────────────────────────────────
 
+/// These functions return plain arrays, so a gradient-tracked Tensor would be
+/// silently detached.
+fn reject_tracked(t: &crate::array::autograd::Tensor) -> PyResult<()> {
+    if t.requires_grad && crate::array::autograd::tensor::is_grad_enabled_internal() {
+        return Err(pyo3::exceptions::PyNotImplementedError::new_err(
+            "this function does not support autograd; use the Tensor method \
+             (such as t.inv() or t.solve(b)) or call detach() first",
+        ));
+    }
+    Ok(())
+}
+
 /// Turn an Array, Tensor, Vector, NumPy array or nested list into an `Array`.
 pub(crate) fn coerce_array(obj: &Bound<'_, PyAny>) -> PyResult<Array> {
     let py = obj.py();
     if let Ok(t) = obj.extract::<PyRef<crate::array::autograd::Tensor>>() {
+        reject_tracked(&t)?;
         return Ok(t.data_ptr.read().unwrap().clone());
     }
     py.get_type::<Array>()
@@ -333,6 +346,7 @@ fn solve_dispatch<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
         return Ok(res.into_pyobject(py)?.into_any().into());
     }
     if let Ok(t) = b.extract::<PyRef<crate::array::autograd::Tensor>>() {
+        reject_tracked(&t)?;
         let guard = t.data_ptr.read().unwrap();
         let rhs: &Array = &*guard;
         let res = py.allow_threads(|| a.solve_internal(rhs))?;
@@ -431,11 +445,12 @@ impl Array {
         // LAPACK at n=1000/2000 (secluded lu_bench race, correctness gated
         // at n=64 against the old path).
         let mat = unsafe { MatRef::from_raw_parts(a.as_ptr(), n, n, n as isize, 1) };
+        let pivot_tol = pivot_tolerance(&a);
         let lu = PartialPivLu::new(mat);
         let u = lu.U();
         for i in 0..n {
             let d = u[(i, i)];
-            if !d.is_finite() || d.abs() < 1e-12 {
+            if !d.is_finite() || d == 0.0 || d.abs() < pivot_tol {
                 return Err(singular_err());
             }
         }
@@ -463,11 +478,12 @@ impl Array {
         }
         // faer LU + solve (same race winner as inv; error semantics kept).
         let mat = unsafe { MatRef::from_raw_parts(a.as_ptr(), n, n, n as isize, 1) };
+        let pivot_tol = pivot_tolerance(&a);
         let lu = PartialPivLu::new(mat);
         let u = lu.U();
         for i in 0..n {
             let d = u[(i, i)];
-            if !d.is_finite() || d.abs() < 1e-12 {
+            if !d.is_finite() || d == 0.0 || d.abs() < pivot_tol {
                 return Err(solve_singular_err());
             }
         }
@@ -498,11 +514,12 @@ impl Array {
                 "Matrix contains NaN or infinite values."));
         }
         let mat = unsafe { MatRef::from_raw_parts(a.as_ptr(), n, n, n as isize, 1) };
+        let pivot_tol = pivot_tolerance(&a);
         let lu = PartialPivLu::new(mat);
         let u = lu.U();
         for i in 0..n {
             let d = u[(i, i)];
-            if !d.is_finite() || d.abs() < 1e-12 {
+            if !d.is_finite() || d == 0.0 || d.abs() < pivot_tol {
                 return Err(solve_singular_err());
             }
         }
@@ -1430,4 +1447,9 @@ fn blocked_qr_internal(
         }
     }
     (q, r)
+}
+/// Smallest LU pivot treated as non-zero. It shrinks with the matrix entries, so a
+/// well-conditioned matrix of tiny values is not reported as singular.
+fn pivot_tolerance(a: &[f64]) -> f64 {
+    1e-12 * a.iter().fold(0.0f64, |m, v| m.max(v.abs())).min(1.0)
 }
