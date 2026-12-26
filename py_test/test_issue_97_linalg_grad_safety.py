@@ -23,4 +23,4 @@ def test_linalg_still_works_without_grad_tracking():
     matrix = Tensor(Array([[4., 1.], [1., 3.]]), requires_grad=False)
     assert matrix.trace() == pytest.approx(7.)
     assert matrix.norm() > 0.
-    assert matrix.inv().shape == [2, 2]
+    assert matrix.inv().shape == (2, 2)
