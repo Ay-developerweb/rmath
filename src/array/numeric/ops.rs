@@ -2586,23 +2586,23 @@ impl Array {
     // Use with_slice_f64 to borrow the data in-place rather than copying via to_vec_f64.
     // Scalar comparisons return ArrayBool (bit-packed), same as the dunders.
     // These delegate to the proven AVX2 pack kernels — no Vec<bool>, no list.
-    pub fn gt(&self, val: f64) -> ArrayBool {
-        self.cmp_scalar_bool(val, Cmp::Gt)
+    pub fn gt<'py>(&self, val: &Bound<'py, PyAny>) -> PyResult<ArrayBool> {
+        self.cmp_any_bool(val, Cmp::Gt)
     }
-    pub fn lt(&self, val: f64) -> ArrayBool {
-        self.cmp_scalar_bool(val, Cmp::Lt)
+    pub fn lt<'py>(&self, val: &Bound<'py, PyAny>) -> PyResult<ArrayBool> {
+        self.cmp_any_bool(val, Cmp::Lt)
     }
-    pub fn ge(&self, val: f64) -> ArrayBool {
-        self.cmp_scalar_bool(val, Cmp::Ge)
+    pub fn ge<'py>(&self, val: &Bound<'py, PyAny>) -> PyResult<ArrayBool> {
+        self.cmp_any_bool(val, Cmp::Ge)
     }
-    pub fn le(&self, val: f64) -> ArrayBool {
-        self.cmp_scalar_bool(val, Cmp::Le)
+    pub fn le<'py>(&self, val: &Bound<'py, PyAny>) -> PyResult<ArrayBool> {
+        self.cmp_any_bool(val, Cmp::Le)
     }
-    pub fn eq_scalar(&self, val: f64) -> ArrayBool {
-        self.cmp_scalar_bool(val, Cmp::Eq)
+    pub fn eq_scalar<'py>(&self, val: &Bound<'py, PyAny>) -> PyResult<ArrayBool> {
+        self.cmp_any_bool(val, Cmp::Eq)
     }
-    pub fn ne_scalar(&self, val: f64) -> ArrayBool {
-        self.cmp_scalar_bool(val, Cmp::Ne)
+    pub fn ne_scalar<'py>(&self, val: &Bound<'py, PyAny>) -> PyResult<ArrayBool> {
+        self.cmp_any_bool(val, Cmp::Ne)
     }
     pub fn isnan(&self) -> ArrayBool {
         self.isnan_bool()
