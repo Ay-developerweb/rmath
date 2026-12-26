@@ -30,6 +30,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'pyproject.toml'
+      - 'rust-toolchain.toml'
       - 'rmath/**'
       - 'py_test/**'
       - '.github/workflows/wheel.yml'
