@@ -150,6 +150,29 @@ d = a.transpose()
 print(d.shape)          # (3, 4)
 ```
 
+## Linear Algebra
+
+On a gradient-tracking Tensor, these record the operation and work with `backward()`.
+Otherwise they return the same plain values as `Array`.
+
+| Method | Result when tracking |
+|---|---|
+| `trace()`, `det()`, `norm()`, `norm_frobenius()` | one-element `Tensor` |
+| `inv()` | `Tensor` |
+| `solve(b)` | `Tensor`; gradients flow to both `A` and `b` |
+| `slogdet()` | `(sign, Tensor)` |
+
+The gradient of `det` and `slogdet` at a singular matrix is `nan`.
+`cholesky`, `qr`, `svd` and `eigh` are not differentiable yet and raise
+`NotImplementedError`; call `detach()` first.
+
+```python
+a = rm.Tensor([[4.0, 1.0], [1.0, 3.0]], requires_grad=True)
+_, logdet = a.slogdet()
+logdet.backward()
+a.grad   # the transpose of the inverse of a
+```
+
 ## Differentiable Loss Methods
 
 These return a new `Tensor` — gradients flow through them.

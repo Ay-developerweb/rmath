@@ -265,7 +265,7 @@ impl Array {
 // ── Input coercion ───────────────────────────────────────────────────────────
 
 /// Turn an Array, Tensor, Vector, NumPy array or nested list into an `Array`.
-fn coerce_array(obj: &Bound<'_, PyAny>) -> PyResult<Array> {
+pub(crate) fn coerce_array(obj: &Bound<'_, PyAny>) -> PyResult<Array> {
     let py = obj.py();
     if let Ok(t) = obj.extract::<PyRef<crate::array::autograd::Tensor>>() {
         return Ok(t.data_ptr.read().unwrap().clone());

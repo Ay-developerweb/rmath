@@ -3246,6 +3246,11 @@ class Tensor:
         Element-wise cosine with autograd support.
         """
         ...
+    def det(self) -> float | "Tensor":
+        """
+        Determinant of a square matrix (differentiable).
+        """
+        ...
     def detach(self) -> "Tensor":
         """
         Detach from computation graph (no gradient tracking)
@@ -3272,7 +3277,7 @@ class Tensor:
         Internal wrapper to instantiate Tensor with an existing array safely
         """
         ...
-    def inv(self) -> "Array":
+    def inv(self) -> "Array" | "Tensor":
         """
         Matrix inverse (releases the GIL while computing).
         """
@@ -3324,12 +3329,12 @@ class Tensor:
         Indices of nonzero elements.
         """
         ...
-    def norm(self) -> float:
+    def norm(self) -> float | "Tensor":
         """
         L2 norm of the flattened elements.
         """
         ...
-    def norm_frobenius(self) -> float:
+    def norm_frobenius(self) -> float | "Tensor":
         """
         Frobenius norm: sqrt of the sum of squares of all elements.
         """
@@ -3389,7 +3394,7 @@ class Tensor:
         Element-wise sine with autograd support.
         """
         ...
-    def slogdet(self) -> tuple:
+    def slogdet(self) -> Tuple[float, float | "Tensor"]:
         """
         Sign and natural log of the absolute value of the determinant.
         """
@@ -3399,7 +3404,7 @@ class Tensor:
         Torch-style alias of `huber_loss` (beta plays delta's role).
         """
         ...
-    def solve(self, b: Any) -> "Array":
+    def solve(self, b: Any) -> "Array" | Vector | "Tensor":
         """
         Solve the linear system Ax = b for x.
         """
@@ -3419,7 +3424,7 @@ class Tensor:
         Top-k elements. Returns (values_vector, indices). Torch default: largest=True.
         """
         ...
-    def trace(self) -> float:
+    def trace(self) -> float | "Tensor":
         """
         Trace of a square matrix (sum of diagonal elements).
         """

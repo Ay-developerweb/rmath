@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det` and `slogdet` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
+
+### Fixed
+- `Tensor.det()` on a gradient-tracking `Tensor` returned a `float`, silently dropping the gradient (#97)
+
 ## [0.2.2] - 2026-12-26
 
 ### Changed
