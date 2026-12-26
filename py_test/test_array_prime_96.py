@@ -4,7 +4,7 @@ from rmath.array import Array
 def test_is_prime_returns_shaped_boolean_array():
     a = Array([[2.0, 3.0, 4.0], [5.0, 9.0, 11.0]])
     result = a.is_prime()
-    assert result.shape == (2, 3)
+    assert tuple(result.shape) == (2, 3)
     assert result.tolist() == [[True, True, False], [True, False, True]]
 
 
