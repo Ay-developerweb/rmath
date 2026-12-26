@@ -3,33 +3,31 @@ use crate::vector::{Vector, complex::ComplexVector};
 use num_complex::Complex64;
 use rustfft::{FftPlanner, Fft};
 use realfft::{RealFftPlanner, RealToComplex, ComplexToReal};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::collections::HashMap;
-use once_cell::sync::Lazy;
 
 type FftCache = Mutex<HashMap<(usize, bool), Arc<dyn Fft<f64>>>>;
-static PLANNER: Lazy<Mutex<FftPlanner<f64>>> = Lazy::new(|| Mutex::new(FftPlanner::new()));
-static CACHE: Lazy<FftCache> = Lazy::new(|| Mutex::new(HashMap::new()));
-static REAL_PLANNER: Lazy<Mutex<RealFftPlanner<f64>>> =
-    Lazy::new(|| Mutex::new(RealFftPlanner::new()));
+static PLANNER: OnceLock<Mutex<FftPlanner<f64>>> = OnceLock::new();
+static CACHE: OnceLock<FftCache> = OnceLock::new();
+static REAL_PLANNER: OnceLock<Mutex<RealFftPlanner<f64>>> = OnceLock::new();
 
 fn get_fft(n: usize, inverse: bool) -> Arc<dyn Fft<f64>> {
-    let mut cache = CACHE.lock().unwrap();
+    let mut cache = CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap();
     if let Some(fft) = cache.get(&(n, inverse)) {
         return Arc::clone(fft);
     }
-    let mut planner = PLANNER.lock().unwrap();
+    let mut planner = PLANNER.get_or_init(|| Mutex::new(FftPlanner::new())).lock().unwrap();
     let fft = if inverse { planner.plan_fft_inverse(n) } else { planner.plan_fft_forward(n) };
     cache.insert((n, inverse), Arc::clone(&fft));
     fft
 }
 
 pub(crate) fn get_real_forward(n: usize) -> Arc<dyn RealToComplex<f64>> {
-    REAL_PLANNER.lock().unwrap().plan_fft_forward(n)
+    REAL_PLANNER.get_or_init(|| Mutex::new(RealFftPlanner::new())).lock().unwrap().plan_fft_forward(n)
 }
 
 pub(crate) fn get_real_inverse(n: usize) -> Arc<dyn ComplexToReal<f64>> {
-    REAL_PLANNER.lock().unwrap().plan_fft_inverse(n)
+    REAL_PLANNER.get_or_init(|| Mutex::new(RealFftPlanner::new())).lock().unwrap().plan_fft_inverse(n)
 }
 
 /// Internal FFT kernel – zero FFI overhead
