@@ -38,6 +38,20 @@ where F: Fn(f64) -> f64 + Sync + Send + Copy + 'static
     Ok(Bound::new(py, new_v)?.into_any())
 }
 
+/// Zero and the negative integers. The reflection formula returns huge finite
+/// noise there, because sin(pi * x) is not exactly zero in floating point.
+fn is_gamma_pole(x: f64) -> bool {
+    x.is_finite() && x <= 0.0 && x == x.floor()
+}
+
+fn gamma_at(x: f64) -> f64 {
+    if is_gamma_pole(x) { f64::INFINITY } else { s_gamma_internal::gamma(x) }
+}
+
+fn ln_gamma_at(x: f64) -> f64 {
+    if is_gamma_pole(x) { f64::INFINITY } else { s_gamma_internal::ln_gamma(x) }
+}
+
 /// Compute the Gamma function Γ(x).
 ///
 /// Supports broadcasting across Scalars, Vectors, and Arrays.
@@ -48,7 +62,7 @@ where F: Fn(f64) -> f64 + Sync + Send + Copy + 'static
 ///     24.0
 #[pyfunction(name = "gamma")]
 pub fn rust_gamma<'py>(data: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    map_special(data, s_gamma_internal::gamma)
+    map_special(data, gamma_at)
 }
 
 /// Compute the natural logarithm of the Gamma function, ln|Γ(x)|.
@@ -61,7 +75,7 @@ pub fn rust_gamma<'py>(data: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
 ///     12.8018...
 #[pyfunction(name = "ln_gamma")]
 pub fn rust_ln_gamma<'py>(data: Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    map_special(data, s_gamma_internal::ln_gamma)
+    map_special(data, ln_gamma_at)
 }
 
 /// Compute the Error function erf(x).

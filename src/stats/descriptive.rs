@@ -108,8 +108,10 @@ pub fn describe(data: Bound<'_, PyAny>) -> PyResult<HashMap<String, f64>> {
             res.insert("skewness".to_string(), skew);
             res.insert("kurtosis".to_string(), kurt);
         } else {
-            res.insert("skewness".to_string(), 0.0);
-            res.insert("kurtosis".to_string(), 0.0);
+            // Constant data reports 0.0; NaN input must stay NaN, not look symmetric.
+            let shape = if var.is_nan() { f64::NAN } else { 0.0 };
+            res.insert("skewness".to_string(), shape);
+            res.insert("kurtosis".to_string(), shape);
         }
 
         Ok(res)
