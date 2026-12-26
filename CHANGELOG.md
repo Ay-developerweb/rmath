@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `anova_oneway` results now have a `.pvalue` attribute, plus `.statistic`, `.df_between` and `.df_within`. Unpacking into three values works as before (#100)
 
 ### Fixed
+- `special.gamma` and `special.ln_gamma` return `inf` at negative integers instead of huge meaningless numbers (#101)
+- `stats.describe` and `stats.kurtosis` returned `0.0` skewness and kurtosis for data containing NaN; they now return `nan` (#102)
 - Changing a `Tensor` in place (`add_`, `update_data`, an optimizer step) after building a graph from it silently produced wrong gradients. `backward()` now raises `RuntimeError` (#91)
 - `Tensor` `neg`, `rsqrt`, `sign`, `fmod`, `remainder`, `clamp_min`, `clamp_max`, `reciprocal`, `absolute`, `log2` and `.T` on 3-D or higher input dropped out of the autograd graph, and `clone_tensor` and `astype` never passed a gradient back to their source (#92)
 - Inside `no_grad()`, operation results still reported `requires_grad=True`, and `backward()` on them silently did nothing. They now report `False` and `backward()` raises (#95)
