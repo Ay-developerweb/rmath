@@ -1479,7 +1479,7 @@ impl Array {
     #[pyo3(signature = (*shape, seed = None))]
     pub fn randn(shape: Vec<usize>, seed: Option<u64>) -> Self {
         let n: usize = shape.iter().product();
-        let seed = seed.or_else(crate::rng::global_seed);
+        let seed = seed.or_else(crate::rng::next_global_seed);
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, seed), shape)
     }
 
@@ -1487,7 +1487,7 @@ impl Array {
     #[pyo3(signature = (*shape, seed = None))]
     pub fn rand_uniform(shape: Vec<usize>, seed: Option<u64>) -> Self {
         let n: usize = shape.iter().product();
-        let seed = seed.or_else(crate::rng::global_seed);
+        let seed = seed.or_else(crate::rng::next_global_seed);
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, seed), shape)
     }
 
@@ -1515,7 +1515,7 @@ impl Array {
     #[pyo3(signature = (low, high, *shape, seed = None))]
     pub fn uniform(low: f64, high: f64, shape: Vec<usize>, seed: Option<u64>) -> Self {
         let n: usize = shape.iter().product();
-        let seed = seed.or_else(crate::rng::global_seed);
+        let seed = seed.or_else(crate::rng::next_global_seed);
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::UniformRange(low, high), seed), shape)
     }
 
@@ -1523,7 +1523,7 @@ impl Array {
     #[pyo3(signature = (loc, scale, *shape, seed = None))]
     pub fn normal(loc: f64, scale: f64, shape: Vec<usize>, seed: Option<u64>) -> Self {
         let n: usize = shape.iter().product();
-        let seed = seed.or_else(crate::rng::global_seed);
+        let seed = seed.or_else(crate::rng::next_global_seed);
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::NormalLocScale(loc, scale), seed), shape)
     }
 

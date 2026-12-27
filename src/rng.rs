@@ -4,7 +4,7 @@
 // Design (audit Area 1):
 //   * Unseeded draws use thread_rng (legacy fast path, non-reproducible).
 //   * Seeded draws are split into fixed CHUNK-element pieces; piece i is
-//     seeded with splitmix64(base + i) and filled serially by one worker.
+//     seeded with chunk_seed(base, i) and filled serially by one worker.
 //     Results are reproducible for a given (seed, n) REGARDLESS of thread
 //     count, and generation stays parallel (fixes the old serial-seeded
 //     ~10-20x slowdown).
@@ -31,20 +31,43 @@ const PAR_MIN: usize = 8_192;
 
 static GLOBAL_SEED: AtomicU64 = AtomicU64::new(0);
 static GLOBAL_SEED_SET: AtomicBool = AtomicBool::new(false);
+/// Unseeded draws made since the last `manual_seed`.
+static GLOBAL_DRAWS: AtomicU64 = AtomicU64::new(0);
 
 /// Set the crate-wide default seed. After this, all unseeded generation
 /// becomes deterministic AND parallel.
 pub fn set_global_seed(seed: u64) {
     GLOBAL_SEED.store(seed, Ordering::Relaxed);
+    GLOBAL_DRAWS.store(0, Ordering::Relaxed);
     GLOBAL_SEED_SET.store(true, Ordering::Relaxed);
 }
 
-/// Current global seed, if one was set.
-pub fn global_seed() -> Option<u64> {
-    if GLOBAL_SEED_SET.load(Ordering::Relaxed) {
-        Some(GLOBAL_SEED.load(Ordering::Relaxed))
+/// Seed for the next unseeded draw, if a global seed was set.
+///
+/// Each call advances the stream, so successive draws differ and the whole
+/// sequence repeats after the next `manual_seed`. The first draw uses the seed
+/// itself, so it matches passing `seed=` explicitly.
+pub fn next_global_seed() -> Option<u64> {
+    if !GLOBAL_SEED_SET.load(Ordering::Relaxed) {
+        return None;
+    }
+    let seed = GLOBAL_SEED.load(Ordering::Relaxed);
+    Some(match GLOBAL_DRAWS.fetch_add(1, Ordering::Relaxed) {
+        0 => seed,
+        k => mix(mix(seed ^ 0x6A09_E667_F3BC_C908).wrapping_add(k)),
+    })
+}
+
+/// Seed of piece `ci` of the stream `base`.
+///
+/// `mix(base + ci)` would make stream `base + 1` a shifted copy of stream
+/// `base`, so later pieces are derived from the mixed base instead.
+#[inline]
+fn chunk_seed(base: u64, ci: u64) -> u64 {
+    if ci == 0 {
+        mix(base)
     } else {
-        None
+        mix(mix(base).wrapping_add(ci))
     }
 }
 
@@ -104,7 +127,7 @@ pub fn fill_f64(n: usize, dist: &Dist, seed: Option<u64>) -> Vec<f64> {
 /// element offset `start`.
 ///
 /// The stream is cut into fixed [`CHUNK`]-element pieces; piece `ci` is seeded
-/// with `mix(base + ci)` and filled serially by one worker.  That makes the
+/// with `chunk_seed(base, ci)` and filled serially by one worker.  That makes the
 /// output reproducible for a given (seed, start, n) regardless of thread count
 /// while still generating in parallel.
 ///
@@ -143,7 +166,7 @@ pub fn fill_f64_window(base: u64, start: usize, n: usize, dist: &Dist) -> Vec<f6
             .enumerate()
             .for_each(|(k, dest)| {
                 let ci = first + 1 + k;
-                let mut rng = StdRng::seed_from_u64(mix(base.wrapping_add(ci as u64)));
+                let mut rng = StdRng::seed_from_u64(chunk_seed(base, ci as u64));
                 for v in dest.iter_mut() {
                     *v = draw_one(&mut rng, dist);
                 }
@@ -174,7 +197,7 @@ fn draw_window_into(
     if from >= to {
         return;
     }
-    let mut rng = StdRng::seed_from_u64(mix(base.wrapping_add(ci as u64)));
+    let mut rng = StdRng::seed_from_u64(chunk_seed(base, ci as u64));
     for _ in 0..from - cstart {
         let _ = draw_one(&mut rng, dist);
     }
@@ -194,7 +217,7 @@ pub fn integers_i64(n: usize, low: i64, high: i64, seed: u64) -> PyResult<Vec<i6
     let span = (high - low) as u64;
     let mut out = vec![0i64; n];
     out.par_chunks_mut(CHUNK).enumerate().for_each(|(ci, chunk)| {
-        let mut rng = StdRng::seed_from_u64(mix(seed.wrapping_add(ci as u64)));
+        let mut rng = StdRng::seed_from_u64(chunk_seed(seed, ci as u64));
         for v in chunk.iter_mut() {
             // Lemire's widening-multiply method (bias negligible for u64 span).
             let r = ((rng.next_u64() as u128 * span as u128) >> 64) as u64;
@@ -229,7 +252,7 @@ pub fn permutation_indices(n: usize, seed: u64) -> Vec<usize> {
     let picks: Vec<u64> = ranges
         .par_iter()
         .flat_map_iter(|&(s, e)| {
-            let mut rng = StdRng::seed_from_u64(mix(seed.wrapping_add((s / CHUNK) as u64)));
+            let mut rng = StdRng::seed_from_u64(chunk_seed(seed, (s / CHUNK) as u64));
             (s..e).map(move |_| rng.next_u64())
         })
         .collect();
@@ -287,7 +310,7 @@ fn sample_without_replacement(n: usize, size: usize, seed: u64) -> Vec<usize> {
     let draws: Vec<u64> = ranges
         .par_iter()
         .flat_map_iter(|&(s, e)| {
-            let mut rng = StdRng::seed_from_u64(mix(seed.wrapping_add((s / CHUNK) as u64)));
+            let mut rng = StdRng::seed_from_u64(chunk_seed(seed, (s / CHUNK) as u64));
             (s..e).map(move |_| rng.next_u64())
         })
         .collect();
@@ -376,7 +399,7 @@ impl Generator {
     #[pyo3(signature = (low, high, n))]
     pub fn integers(&self, low: i64, high: i64, n: usize) -> PyResult<VectorInt> {
         let start = self.offset.fetch_add(n as u64, Ordering::Relaxed) as usize;
-        let seed = mix(self.base.wrapping_add(start as u64));
+        let seed = chunk_seed(self.base, start as u64);
         Ok(VectorInt::new(integers_i64(n, low, high, seed)?))
     }
 
@@ -390,7 +413,7 @@ impl Generator {
     #[pyo3(signature = (n,))]
     pub fn permutation(&self, n: usize) -> VectorInt {
         let start = self.offset.fetch_add(n as u64, Ordering::Relaxed) as usize;
-        let seed = mix(self.base.wrapping_add(start as u64));
+        let seed = chunk_seed(self.base, start as u64);
         indices_to_vectorint(permutation_indices(n, seed))
     }
 
@@ -399,7 +422,7 @@ impl Generator {
     pub fn choice(&self, n: usize, size: Option<usize>, replace: bool) -> PyResult<VectorInt> {
         let size = size.unwrap_or(1);
         let start = self.offset.fetch_add(size as u64, Ordering::Relaxed) as usize;
-        let seed = mix(self.base.wrapping_add(start as u64));
+        let seed = chunk_seed(self.base, start as u64);
         Ok(indices_to_vectorint(choice_indices(n, size, replace, seed)?))
     }
 }
@@ -425,7 +448,7 @@ pub fn seed_alias(seed: u64) {
 #[pyfunction]
 #[pyo3(signature = (low, high, n, seed = None))]
 pub fn integers(low: i64, high: i64, n: usize, seed: Option<u64>) -> PyResult<VectorInt> {
-    let base = seed.or_else(global_seed).unwrap_or_else(random_base);
+    let base = seed.or_else(next_global_seed).unwrap_or_else(random_base);
     Ok(VectorInt::new(integers_i64(n, low, high, base)?))
 }
 
@@ -440,7 +463,7 @@ pub fn randint(low: i64, high: i64, n: usize, seed: Option<u64>) -> PyResult<Vec
 #[pyfunction]
 #[pyo3(signature = (n, seed = None))]
 pub fn permutation(n: usize, seed: Option<u64>) -> VectorInt {
-    let base = seed.or_else(global_seed).unwrap_or_else(random_base);
+    let base = seed.or_else(next_global_seed).unwrap_or_else(random_base);
     indices_to_vectorint(permutation_indices(n, base))
 }
 
@@ -449,7 +472,7 @@ pub fn permutation(n: usize, seed: Option<u64>) -> VectorInt {
 #[pyo3(signature = (n, size = None, replace = true, seed = None))]
 pub fn choice(n: usize, size: Option<usize>, replace: bool, seed: Option<u64>) -> PyResult<VectorInt> {
     let size = size.unwrap_or(1);
-    let base = seed.or_else(global_seed).unwrap_or_else(random_base);
+    let base = seed.or_else(next_global_seed).unwrap_or_else(random_base);
     Ok(indices_to_vectorint(choice_indices(n, size, replace, base)?))
 }
 
