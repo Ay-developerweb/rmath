@@ -673,7 +673,13 @@ impl Array {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("div by zero"));
             }
             let g = move |a: f64| if reflected { f(x, a) } else { f(a, x) };
-            let out = self.op_unary(g, move |a| g(a as f64) as f32);
+            // float32 arrays take a float32 operand, as in NumPy.
+            let x32 = x as f32 as f64;
+            let g32 = move |a: f32| {
+                let a = a as f64;
+                (if reflected { f(x32, a) } else { f(a, x32) }) as f32
+            };
+            let out = self.op_unary(g, g32);
             return Ok(out.into_pyobject(py)?.into_any().into());
         } else {
             return Err(pyo3::exceptions::PyTypeError::new_err(format!(
