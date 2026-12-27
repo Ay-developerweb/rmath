@@ -2873,29 +2873,10 @@ impl Array {
     }
 
     pub fn is_prime(&self) -> ArrayBool {
+        // Primality is defined for nonnegative integral finite values.
         let bits: Vec<bool> = self.to_vec_f64()
             .iter()
-            .map(|&x| {
-                // Primality is defined for nonnegative integral finite values.
-                if !x.is_finite() || x < 2.0 || x.fract() != 0.0 || x >= u64::MAX as f64 {
-                    return false;
-                }
-                let n = x as u64;
-                if n == 2 {
-                    return true;
-                }
-                if n % 2 == 0 {
-                    return false;
-                }
-                let mut divisor = 3u64;
-                while divisor <= n / divisor {
-                    if n % divisor == 0 {
-                        return false;
-                    }
-                    divisor += 2;
-                }
-                true
-            })
+            .map(|&x| crate::scalar::functions::is_prime_f64(x))
             .collect();
         ArrayBool::from_bools(&bits, self.shape.clone())
     }

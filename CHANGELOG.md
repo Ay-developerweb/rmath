@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- `Complex.sqrt` of a negative real returned 0; `Complex` division overflowed at extreme magnitudes; `complex(z)` raised `TypeError`
+- `scalar.is_prime` effectively hung for large inputs; float vectors reported non-integers such as 2.5 as prime
+- `special.gamma` overflowed to `inf` from about 142; `ln_gamma` returned NaN for negative non-integers
+- `nextafter` from zero skipped subnormals, `ulp` of negative values was half, `gcd`/`lcm` could be negative, and integer vector powers truncated large exponents
 - `Array.floor`, `ceil`, `round` and `trunc` turned NaN into `0` and replaced infinities and large values with an integer limit
 - `Array.ptp` gave a position-dependent result when the data held NaN; it now returns NaN
 - `Array.percentile` panicked for `q` above 100; `q` outside 0–100 now raises `ValueError`

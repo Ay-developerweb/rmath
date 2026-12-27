@@ -1,7 +1,6 @@
 use pyo3::prelude::*;
 use rayon::prelude::*;
 use crate::vector::Vector;
-use statrs::function::gamma as s_gamma_internal;
 
 /// Helper to map a special function across a Vector or list (Standard Vec).
 fn map_special<'py, F>(data: Bound<'py, PyAny>, op: F) -> PyResult<Bound<'py, PyAny>> 
@@ -37,18 +36,19 @@ where F: Fn(f64) -> f64 + Sync + Send + Copy + 'static
     Ok(Bound::new(py, new_v)?.into_any())
 }
 
-/// Zero and the negative integers. The reflection formula returns huge finite
-/// noise there, because sin(pi * x) is not exactly zero in floating point.
+/// Zero and the negative integers, where libm returns NaN.
 fn is_gamma_pole(x: f64) -> bool {
     x.is_finite() && x <= 0.0 && x == x.floor()
 }
 
+// libm rather than statrs: statrs overflows from Γ(~142) and returns NaN for
+// ln|Γ| at negative non-integers.
 fn gamma_at(x: f64) -> f64 {
-    if is_gamma_pole(x) { f64::INFINITY } else { s_gamma_internal::gamma(x) }
+    if is_gamma_pole(x) { f64::INFINITY } else { libm::tgamma(x) }
 }
 
 fn ln_gamma_at(x: f64) -> f64 {
-    if is_gamma_pole(x) { f64::INFINITY } else { s_gamma_internal::ln_gamma(x) }
+    if is_gamma_pole(x) { f64::INFINITY } else { libm::lgamma(x) }
 }
 
 /// Compute the Gamma function Γ(x).

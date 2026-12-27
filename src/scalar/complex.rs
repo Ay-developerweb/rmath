@@ -1,4 +1,5 @@
 use pyo3::prelude::*;
+use pyo3::types::PyComplex;
 use std::hash::{Hash, Hasher};
 use std::collections::hash_map::DefaultHasher;
 use crate::scalar::core::Scalar;
@@ -78,6 +79,25 @@ pub struct Complex {
     pub re: f64,
     #[pyo3(get, set)]
     pub im: f64,
+}
+
+/// Smith's algorithm: scales by the larger part of the divisor, so that
+/// squaring it cannot overflow or underflow.
+fn divide(a: Complex, b: Complex) -> PyResult<Complex> {
+    if b.re == 0.0 && b.im == 0.0 {
+        return Err(pyo3::exceptions::PyZeroDivisionError::new_err(
+            "Complex division by zero",
+        ));
+    }
+    if b.re.abs() >= b.im.abs() {
+        let ratio = b.im / b.re;
+        let denom = b.re + b.im * ratio;
+        Ok(Complex { re: (a.re + a.im * ratio) / denom, im: (a.im - a.re * ratio) / denom })
+    } else {
+        let ratio = b.re / b.im;
+        let denom = b.re * ratio + b.im;
+        Ok(Complex { re: (a.re * ratio + a.im) / denom, im: (a.im * ratio - a.re) / denom })
+    }
 }
 
 #[pymethods]
@@ -204,17 +224,16 @@ impl Complex {
     ///     (0.000000+2.000000j)
     pub fn sqrt(&self) -> Complex {
         let modulus = self.abs();
-        // Principal branch formula:
-        //   w = sqrt((|z| + re) / 2)
-        //   if im >= 0: result = (w, im / (2w))
-        //   else:       result = (|im| / (2w), -w)
-        let w = ((modulus + self.re) / 2.0).sqrt();
-        if w == 0.0 {
-            Complex { re: 0.0, im: 0.0 }
-        } else if self.im >= 0.0 {
+        if modulus == 0.0 {
+            return Complex { re: 0.0, im: self.im };
+        }
+        // Principal branch. Start from whichever half-sum cannot cancel.
+        if self.re >= 0.0 {
+            let w = ((modulus + self.re) / 2.0).sqrt();
             Complex { re: w, im: self.im / (2.0 * w) }
         } else {
-            Complex { re: (-self.im) / (2.0 * w), im: -w }
+            let t = ((modulus - self.re) / 2.0).sqrt();
+            Complex { re: self.im.abs() / (2.0 * t), im: t.copysign(self.im) }
         }
     }
 
@@ -297,8 +316,8 @@ impl Complex {
     }
 
     /// `complex(z)` — interoperability with Python's built-in complex type.
-    pub fn __complex__(&self) -> (f64, f64) {
-        (self.re, self.im)
+    pub fn __complex__<'py>(&self, py: Python<'py>) -> Bound<'py, PyComplex> {
+        PyComplex::from_doubles(py, self.re, self.im)
     }
 
     // --- Equality and hashing ---
@@ -392,32 +411,14 @@ impl Complex {
     /// Division operator: self / other.
     pub fn __truediv__(&self, other: &Bound<'_, PyAny>) -> PyResult<Complex> {
         let c = extract_complex(other)?;
-        let denom = c.re * c.re + c.im * c.im;
-        if denom == 0.0 {
-            return Err(pyo3::exceptions::PyZeroDivisionError::new_err(
-                "Complex division by zero",
-            ));
-        }
-        Ok(Complex {
-            re: (self.re * c.re + self.im * c.im) / denom,
-            im: (self.im * c.re - self.re * c.im) / denom,
-        })
+        divide(*self, c)
     }
 
     /// Reflected division: other / self.
     pub fn __rtruediv__(&self, other: &Bound<'_, PyAny>) -> PyResult<Complex> {
         // other / self
         let c = extract_complex(other)?;
-        let denom = self.re * self.re + self.im * self.im;
-        if denom == 0.0 {
-            return Err(pyo3::exceptions::PyZeroDivisionError::new_err(
-                "Complex division by zero",
-            ));
-        }
-        Ok(Complex {
-            re: (c.re * self.re + c.im * self.im) / denom,
-            im: (c.im * self.re - c.re * self.im) / denom,
-        })
+        divide(c, *self)
     }
 
     /// Power operator: self ** other.
