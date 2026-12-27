@@ -247,6 +247,9 @@ impl Array {
         }
     }
 
+    /// Covariance matrix of the columns (rows are observations, as in
+    /// `numpy.cov(x, rowvar=False)`). Note that `correlation_matrix` treats rows
+    /// as variables.
     pub fn covariance(&self, py: Python<'_>) -> PyResult<Self> {
         let r = self.nrows();
         if r < 2 { return Err(pyo3::exceptions::PyValueError::new_err("Need at least 2 rows")); }

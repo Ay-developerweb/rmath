@@ -8,9 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `Array` supports `%` and `//`, with NumPy sign rules and broadcasting
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- `Array.min`, `max`, `ptp` and the `*_no_axis` reductions returned `inf`, `-inf` or `0` for an empty array; they now raise `ValueError`
 - `Array.floor`, `ceil`, `round` and `trunc` turned NaN into `0` and replaced infinities and large values with an integer limit
 - `Array.ptp` gave a position-dependent result when the data held NaN; it now returns NaN
 - `Array.percentile` panicked for `q` above 100; `q` outside 0–100 now raises `ValueError`

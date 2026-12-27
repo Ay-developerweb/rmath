@@ -1456,6 +1456,9 @@ impl Tensor {
             Some(axis) => self.reduce_axis(axis, keepdims, 5),
             None => {
                 let d = self.data_ptr.read().unwrap();
+                if d.len() == 0 {
+                    return Err(pyo3::exceptions::PyValueError::new_err("min: cannot operate on empty array"));
+                }
                 let val = d.min_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
@@ -1474,6 +1477,9 @@ impl Tensor {
             Some(axis) => self.reduce_axis(axis, keepdims, 4),
             None => {
                 let d = self.data_ptr.read().unwrap();
+                if d.len() == 0 {
+                    return Err(pyo3::exceptions::PyValueError::new_err("max: cannot operate on empty array"));
+                }
                 let val = d.max_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val], vec![1]);
@@ -1547,6 +1553,9 @@ impl Tensor {
             }
             None => {
                 let d = self.data_ptr.read().unwrap();
+                if d.len() == 0 {
+                    return Err(pyo3::exceptions::PyValueError::new_err("argmax: cannot operate on empty array"));
+                }
                 let val = d.argmax_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val as f64], vec![1]);
@@ -1583,6 +1592,9 @@ impl Tensor {
             }
             None => {
                 let d = self.data_ptr.read().unwrap();
+                if d.len() == 0 {
+                    return Err(pyo3::exceptions::PyValueError::new_err("argmin: cannot operate on empty array"));
+                }
                 let val = d.argmin_no_axis();
                 drop(d);
                 let res_data = Array::from_flat(vec![val as f64], vec![1]);
