@@ -59,41 +59,6 @@ fn fast_slice_sum(slice: &[f64]) -> f64 {
     s
 }
 
-// Fast branchless floor/ceil/trunc/round via integer cast.
-// LLVM vectorizes these with AVX2 vroundpd, eliminating the libm call
-// that makes f64::floor() dominate the runtime on large arrays.
-#[inline(always)]
-fn fast_floor_f64(x: f64) -> f64 {
-    let i = x as i64;
-    i as f64 - if x < 0.0 && x != i as f64 { 1.0 } else { 0.0 }
-}
-#[inline(always)]
-fn fast_ceil_f64(x: f64) -> f64 {
-    let i = x as i64;
-    i as f64 + if x > 0.0 && x != i as f64 { 1.0 } else { 0.0 }
-}
-#[inline(always)]
-fn fast_trunc_f64(x: f64) -> f64 { x as i64 as f64 }
-#[inline(always)]
-fn fast_round_f64(x: f64) -> f64 {
-    (x + if x < 0.0 { -0.5 } else { 0.5 }) as i64 as f64
-}
-#[inline(always)]
-fn fast_floor_f32(x: f32) -> f32 {
-    let i = x as i32;
-    i as f32 - if x < 0.0 && x != i as f32 { 1.0 } else { 0.0 }
-}
-#[inline(always)]
-fn fast_ceil_f32(x: f32) -> f32 {
-    let i = x as i32;
-    i as f32 + if x > 0.0 && x != i as f32 { 1.0 } else { 0.0 }
-}
-#[inline(always)]
-fn fast_trunc_f32(x: f32) -> f32 { x as i32 as f32 }
-#[inline(always)]
-fn fast_round_f32(x: f32) -> f32 {
-    (x + if x < 0.0 { -0.5 } else { 0.5 }) as i32 as f32
-}
 
 fn compute_sum_axis0(contig: &Array, r: usize, c: usize) -> Vec<f64> {
     if r == 0 || c == 0 {
@@ -1273,16 +1238,16 @@ impl Array {
         }
     }
     pub fn ceil(&self) -> Self {
-        self.op_unary(fast_ceil_f64, fast_ceil_f32)
+        self.op_unary(f64::ceil, f32::ceil)
     }
     pub fn floor(&self) -> Self {
-        self.op_unary(fast_floor_f64, fast_floor_f32)
+        self.op_unary(f64::floor, f32::floor)
     }
     pub fn round(&self) -> Self {
-        self.op_unary(fast_round_f64, fast_round_f32)
+        self.op_unary(f64::round, f32::round)
     }
     pub fn trunc(&self) -> Self {
-        self.op_unary(fast_trunc_f64, fast_trunc_f32)
+        self.op_unary(f64::trunc, f32::trunc)
     }
     pub fn fract(&self) -> Self {
         self.map_elements(|x| x.fract())
@@ -3246,15 +3211,18 @@ impl Array {
 
     /// Percentile at given q (0-100), using one-copy introselect.
     #[pyo3(signature = (q))]
-    pub fn percentile(&self, q: f64) -> f64 {
+    pub fn percentile(&self, q: f64) -> PyResult<f64> {
+        if !(0.0..=100.0).contains(&q) {
+            return Err(pyo3::exceptions::PyValueError::new_err("q must be between 0 and 100"));
+        }
         let mut data = selection_values_f64(self);
         let n = data.len();
-        if n == 0 { return f64::NAN; }
-        if n == 1 { return data[0]; }
+        if n == 0 { return Ok(f64::NAN); }
+        if n == 1 { return Ok(data[0]); }
         let idx = (q / 100.0) * (n - 1) as f64;
         let lo = idx.floor() as usize;
         let hi = idx.ceil() as usize;
-        if lo == hi {
+        Ok(if lo == hi {
             let (_, value, _) = data.select_nth_unstable_by(lo, compare_f64_total);
             *value
         } else {
@@ -3270,7 +3238,7 @@ impl Array {
             } else {
                 lower * (1.0 - frac) + upper * frac
             }
-        }
+        })
     }
 
     /// Top-k largest or smallest elements. Returns (values, indices).
@@ -3568,6 +3536,7 @@ impl Array {
         let flat = self.to_contiguous();
         let data = flat.flat_f64();
         if data.is_empty() { return 0.0; }
+        if data.iter().any(|x| x.is_nan()) { return f64::NAN; }
         let mut lo = data[0];
         let mut hi = data[0];
         for &x in &data[1..] {
