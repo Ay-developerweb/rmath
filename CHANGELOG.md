@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- `load_npy` aborted on a header with an overflowing shape; `load_npz` failed on archives over about 64 KiB
+- `load_csv` silently dropped or reflowed ragged rows, and `save_csv` flattened 3-D arrays; both now raise `ValueError`
 - `Array.floor`, `ceil`, `round` and `trunc` turned NaN into `0` and replaced infinities and large values with an integer limit
 - `Array.ptp` gave a position-dependent result when the data held NaN; it now returns NaN
 - `Array.percentile` panicked for `q` above 100; `q` outside 0–100 now raises `ValueError`
