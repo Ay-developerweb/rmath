@@ -85,6 +85,7 @@ pub enum OpType {
     Pow(f64),
     /// base ** x for a scalar base.
     RPow(f64),
+    PowTensor,
     /// Gradient passes through unchanged, cast back to the input dtype.
     Identity,
     /// Piecewise-constant ops: the gradient is zero everywhere it exists.
@@ -181,6 +182,14 @@ pub struct Tensor {
     pub node: Option<Arc<GraphNode>>,
     /// Counts in-place changes to the data; shared by handles to the same data.
     version: Arc<AtomicU64>,
+}
+
+/// Operands of `**` that are not plain numbers. Checked before `f64`, because a
+/// one-element `Tensor` also converts to a float.
+fn is_elementwise_operand(other: &Bound<'_, PyAny>) -> bool {
+    other.extract::<PyRef<Tensor>>().is_ok()
+        || other.extract::<PyRef<Array>>().is_ok()
+        || other.extract::<f64>().is_err()
 }
 
 #[pymethods]
@@ -686,47 +695,37 @@ impl Tensor {
     }
 
     pub fn __pow__<'py>(&self, other: &Bound<'py, PyAny>, _modulo: &Bound<'py, PyAny>) -> PyResult<Self> {
+        if is_elementwise_operand(other) {
+            return Self::pow_tensor(self.clone(), Self::extract_tensor(other)?);
+        }
         let arr = self.data_ptr.read().unwrap();
         let result_py = arr.__pow__(other, _modulo)?;
         let result: PyRef<Array> = result_py.extract(other.py())?;
         let result = result.clone();
         drop(arr);
-        // A scalar exponent is differentiable; a per-element exponent array is not.
-        if let Ok(e) = other.extract::<f64>() {
-            let requires_grad = self.requires_grad;
-            let mut res = Tensor::from_op(result, requires_grad);
-            if is_grad_enabled_internal() && requires_grad {
-                res.node = Some(Arc::new(GraphNode::new(OpType::Pow(e), vec![self.clone()])));
-            }
-            Ok(res)
-        } else {
-            Ok(Tensor::from_op(result, false))
+        let e = other.extract::<f64>()?;
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_op(result, requires_grad);
+        if is_grad_enabled_internal() && requires_grad {
+            res.node = Some(Arc::new(GraphNode::new(OpType::Pow(e), vec![self.clone()])));
         }
+        Ok(res)
     }
 
     pub fn __rpow__<'py>(&self, other: &Bound<'py, PyAny>, _modulo: &Bound<'py, PyAny>) -> PyResult<Self> {
-        let py = other.py();
-        let self_data = self.data();
-        let base = other.extract::<f64>().ok();
-        let other_arr = if let Ok(a) = other.extract::<PyRef<Array>>() {
-            a.clone()
-        } else if let Some(s) = base {
-            Array::from_flat(vec![s; self_data.len()], self_data.shape_ref().to_vec())
-        } else {
-            return Err(pyo3::exceptions::PyTypeError::new_err("Unsupported type for **"));
-        };
-        let result = py.allow_threads(|| other_arr.broadcast_op(&self_data, |a, b| a.powf(b), "**"))?;
-        match base {
-            Some(b) => {
-                let requires_grad = self.requires_grad;
-                let mut res = Tensor::from_op(result, requires_grad);
-                if is_grad_enabled_internal() && requires_grad {
-                    res.node = Some(Arc::new(GraphNode::new(OpType::RPow(b), vec![self.clone()])));
-                }
-                Ok(res)
-            }
-            None => Ok(Tensor::from_op(result, false)),
+        if is_elementwise_operand(other) {
+            return Self::pow_tensor(Self::extract_tensor(other)?, self.clone());
         }
+        let b = other.extract::<f64>()?;
+        let self_data = self.data();
+        let base = Array::from_flat(vec![b; self_data.len()], self_data.shape_ref().to_vec());
+        let result = other.py().allow_threads(|| base.broadcast_op(&self_data, |a, b| a.powf(b), "**"))?;
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_op(result, requires_grad);
+        if is_grad_enabled_internal() && requires_grad {
+            res.node = Some(Arc::new(GraphNode::new(OpType::RPow(b), vec![self.clone()])));
+        }
+        Ok(res)
     }
 
 
@@ -2028,6 +2027,17 @@ impl Tensor {
         Ok(mask.into_pyobject(py)?.into_any().into())
     }
 
+    /// `base ** exponent` with gradients for both operands.
+    fn pow_tensor(base: Tensor, exponent: Tensor) -> PyResult<Tensor> {
+        let out = base.data().broadcast_op(&exponent.data(), |x, e| x.powf(e), "**")?;
+        let track = (base.requires_grad || exponent.requires_grad) && is_grad_enabled_internal();
+        let mut res = Tensor::from_op(out, track);
+        if track {
+            res.node = Some(Arc::new(GraphNode::new(OpType::PowTensor, vec![base, exponent])));
+        }
+        Ok(res)
+    }
+
     fn extract_tensor(other: &Bound<'_, PyAny>) -> PyResult<Tensor> {
         if let Ok(t) = other.extract::<PyRef<Tensor>>() {
             Ok(t.clone())
@@ -2654,7 +2664,7 @@ impl Tensor {
                             let grad_scale = scale
                                 * if red.is_none() { upstream[i] } else { upstream[0] };
                             for j in 0..cols {
-                                chunk[j] = -(log_sum_exp - d[start + j]) * grad_scale;
+                                chunk[j] = (log_sum_exp - d[start + j]) * grad_scale;
                             }
                         });
                         out
@@ -2744,6 +2754,24 @@ impl Tensor {
                         let ig = if x.is_f32() { ig.to_f32().unwrap_or(ig) } else { ig };
                         input.accumulate_grad(&ig);
                     }
+                }
+            }
+            OpType::PowTensor => {
+                let base = &node.inputs[0];
+                let exponent = &node.inputs[1];
+                let x = base.data();
+                let e = exponent.data();
+                if base.requires_grad {
+                    let local = x
+                        .broadcast_op(&e, |x, e| if e == 0.0 { 0.0 } else { e * x.powf(e - 1.0) }, "**")
+                        .unwrap();
+                    base.accumulate_grad(&grad.mul_array_elementwise(&local).unwrap());
+                }
+                if exponent.requires_grad {
+                    let local = x
+                        .broadcast_op(&e, |x, e| if x == 0.0 && e > 0.0 { 0.0 } else { x.powf(e) * x.ln() }, "**")
+                        .unwrap();
+                    exponent.accumulate_grad(&grad.mul_array_elementwise(&local).unwrap());
                 }
             }
             OpType::RPow(base) => {

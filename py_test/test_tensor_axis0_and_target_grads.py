@@ -48,3 +48,20 @@ def test_loss_target_gradients(name, reduction):
 
 def test_broadcast_loss_target_gradient():
     check(lambda a, b: a.mse_loss(b), RNG.standard_normal((3, 4)), RNG.standard_normal(4))
+
+
+def test_soft_cross_entropy_target_gradient():
+    target = RNG.random((3, 4))
+    target /= target.sum(1, keepdims=True)
+    check(lambda a, b: a.cross_entropy_loss(b), RNG.standard_normal((3, 4)), target)
+
+
+@pytest.mark.parametrize("exponent_shape", [(3, 4), (4,), (1,)])
+def test_tensor_exponent_gradients(exponent_shape):
+    check(lambda a, b: a ** b, RNG.uniform(0.5, 1.5, (3, 4)), RNG.uniform(0.5, 1.5, exponent_shape))
+
+
+def test_array_exponent_and_base_keep_gradients():
+    other = Array(np.ascontiguousarray(RNG.uniform(0.5, 1.5, (3, 4))))
+    check(lambda a: a ** other, RNG.uniform(0.5, 1.5, (3, 4)))
+    check(lambda a: other ** a, RNG.uniform(0.5, 1.5, (3, 4)))
