@@ -590,7 +590,7 @@ def test_soft_cross_entropy_propagates_gradients_to_target_tensor():
         log_sum_exp = maximum + __import__("math").log(
             sum(__import__("math").exp(value - maximum) for value in row)
         )
-        expected_mean_grad.extend([-(log_sum_exp - value) / len(logits_values) for value in row])
+        expected_mean_grad.extend([(log_sum_exp - value) / len(logits_values) for value in row])
     assert target.grad.to_flat_list() == pytest.approx(expected_mean_grad)
 
     # A per-row loss followed by sum must use each row's upstream gradient.
@@ -604,7 +604,7 @@ def test_soft_cross_entropy_propagates_gradients_to_target_tensor():
         log_sum_exp = maximum + __import__("math").log(
             sum(__import__("math").exp(value - maximum) for value in row)
         )
-        expected_sum_grad.extend([-(log_sum_exp - value) for value in row])
+        expected_sum_grad.extend([(log_sum_exp - value) for value in row])
     assert target_none.grad.to_flat_list() == pytest.approx(expected_sum_grad)
 
 
