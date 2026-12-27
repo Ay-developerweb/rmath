@@ -8,6 +8,10 @@ const TWO_OVER_PI: f64 = std::f64::consts::FRAC_2_PI;
 const PI_2_HI: f64 = std::f64::consts::FRAC_PI_2;
 const PI_2_LO: f64 = 6.123233995736765886130329661375003507e-17;
 
+/// Largest angle the two-term range reduction handles accurately; anything
+/// bigger goes to libm.
+pub(crate) const TRIG_LIMIT: f64 = 1e6;
+
 const S1: f64 = -1.66666666666666657415e-01;
 const S2: f64 = 8.33333333333316503144e-03;
 const S3: f64 = -1.9841269841201840457e-04;
@@ -76,7 +80,8 @@ fn poly_cos_scalar(r: f64) -> f64 {
 
 #[inline(always)]
 pub(crate) fn fast_sin_scalar(x: f64) -> f64 {
-    if !x.is_finite() {
+    // Also catches NaN and infinity.
+    if !(x.abs() <= TRIG_LIMIT) {
         return x.sin();
     }
     let q_f = (x * TWO_OVER_PI).round();
@@ -92,7 +97,8 @@ pub(crate) fn fast_sin_scalar(x: f64) -> f64 {
 
 #[inline(always)]
 pub(crate) fn fast_cos_scalar(x: f64) -> f64 {
-    if !x.is_finite() {
+    // Also catches NaN and infinity.
+    if !(x.abs() <= TRIG_LIMIT) {
         return x.cos();
     }
     let q_f = (x * TWO_OVER_PI).round();
@@ -109,6 +115,14 @@ pub(crate) fn fast_cos_scalar(x: f64) -> f64 {
         3 => ps,
         _ => unreachable!(),
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+unsafe fn has_large_angle(x: __m256d) -> bool {
+    let abs = _mm256_andnot_pd(_mm256_set1_pd(-0.0), x);
+    _mm256_movemask_pd(_mm256_cmp_pd::<_CMP_GT_OQ>(abs, _mm256_set1_pd(TRIG_LIMIT))) != 0
 }
 
 // AVX2 core: 4 doubles per call, fully branchless
@@ -226,8 +240,13 @@ unsafe fn sin_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let mut i = 0;
     while i + 4 <= n {
         let x = _mm256_loadu_pd(src.as_ptr().add(i));
-        let y = fast_sin_avx4(x);
-        _mm256_storeu_pd(dst.as_mut_ptr().add(i), y);
+        if has_large_angle(x) {
+            for j in i..i + 4 {
+                *dst.get_unchecked_mut(j) = fast_sin_scalar(*src.get_unchecked(j));
+            }
+        } else {
+            _mm256_storeu_pd(dst.as_mut_ptr().add(i), fast_sin_avx4(x));
+        }
         i += 4;
     }
     while i < n {
@@ -243,8 +262,13 @@ unsafe fn cos_avx2_batch(src: &[f64], dst: &mut [f64]) {
     let mut i = 0;
     while i + 4 <= n {
         let x = _mm256_loadu_pd(src.as_ptr().add(i));
-        let y = fast_cos_avx4(x);
-        _mm256_storeu_pd(dst.as_mut_ptr().add(i), y);
+        if has_large_angle(x) {
+            for j in i..i + 4 {
+                *dst.get_unchecked_mut(j) = fast_cos_scalar(*src.get_unchecked(j));
+            }
+        } else {
+            _mm256_storeu_pd(dst.as_mut_ptr().add(i), fast_cos_avx4(x));
+        }
         i += 4;
     }
     while i < n {

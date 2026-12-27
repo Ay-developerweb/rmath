@@ -89,7 +89,7 @@ fn poly_cos(r: f64) -> f64 {
 /// Branchless: computes both sin/cos polys, blends via bitmask.
 #[inline(always)]
 pub fn fast_sin(x: f64) -> f64 {
-    if !x.is_finite() {
+    if !(x.abs() <= crate::vector::simd_trig::TRIG_LIMIT) {
         return x.sin();
     }
     let q_f = (x * TWO_OVER_PI).round();
@@ -108,7 +108,7 @@ pub fn fast_sin(x: f64) -> f64 {
 /// Fast double-precision cosine: branchless blend of sin/cos polys.
 #[inline(always)]
 pub fn fast_cos(x: f64) -> f64 {
-    if !x.is_finite() {
+    if !(x.abs() <= crate::vector::simd_trig::TRIG_LIMIT) {
         return x.cos();
     }
     let q_f = (x * TWO_OVER_PI).round();
@@ -372,6 +372,10 @@ pub fn fast_sin_f32(x: f32) -> f32 {
     if !x.is_finite() {
         return f32::NAN;
     }
+    // Single-precision reduction loses accuracy quickly; reduce in f64.
+    if x.abs() > 128.0 {
+        return fast_sin(x as f64) as f32;
+    }
     let k = (x * TWO_OVER_PI_F32).round();
     let q = k as i64;
     let r = (x - k * PI_2_HI_F32) - k * PI_2_LO_F32;
@@ -386,6 +390,10 @@ pub fn fast_sin_f32(x: f32) -> f32 {
 pub fn fast_cos_f32(x: f32) -> f32 {
     if !x.is_finite() {
         return f32::NAN;
+    }
+    // Single-precision reduction loses accuracy quickly; reduce in f64.
+    if x.abs() > 128.0 {
+        return fast_cos(x as f64) as f32;
     }
     let k = (x * TWO_OVER_PI_F32).round();
     let q = k as i64;
