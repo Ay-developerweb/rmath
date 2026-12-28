@@ -46,6 +46,28 @@ fn pymod_f32(a: f32, b: f32) -> f32 {
     if r != 0.0 && (r < 0.0) != (b < 0.0) { r + b } else { r }
 }
 
+/// Integer power that wraps on overflow, like NumPy, for any exponent size.
+trait WrapPow {
+    fn wrap_pow(self, exp: u64) -> Self;
+}
+
+macro_rules! impl_wrap_pow {
+    ($($t:ty),*) => {$(
+        impl WrapPow for $t {
+            fn wrap_pow(self, mut exp: u64) -> Self {
+                let (mut base, mut out): ($t, $t) = (self, 1);
+                while exp > 0 {
+                    if exp & 1 == 1 { out = out.wrapping_mul(base); }
+                    base = base.wrapping_mul(base);
+                    exp >>= 1;
+                }
+                out
+            }
+        }
+    )*};
+}
+impl_wrap_pow!(i64, i32);
+
 #[pymethods]
 impl Vector {
     // -----------------------------------------------------------------------
@@ -2408,7 +2430,7 @@ impl VectorInt {
                 if exp < 0 {
                     return Ok(self.to_f64().map_internal(move |x| x.powf(exp as f64)).into_py(py));
                 }
-                return Ok(self.map_internal(move |x| x.pow(exp as u32)).into_py(py));
+                return Ok(self.map_internal(move |x| x.wrap_pow(exp as u64)).into_py(py));
             }
             if let Ok(exp) = other.extract::<f64>() {
                 return Ok(self.to_f64().map_internal(move |x| x.powf(exp)).into_py(py));
@@ -2417,14 +2439,14 @@ impl VectorInt {
                 if v.with_slice(|s| s.iter().any(|&e| e < 0)) {
                     return Ok(self.to_f64().zip_map_internal(&v.to_f64(), |x, y| x.powf(y))?.into_py(py));
                 }
-                return Ok(self.zip_map_internal(&v, |x, y| x.pow(y as u32))?.into_py(py));
+                return Ok(self.zip_map_internal(&v, |x, y| x.wrap_pow(y as u64))?.into_py(py));
             }
             if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
                 let e = v.to_i64();
                 if e.with_slice(|s| s.iter().any(|&x| x < 0)) {
                     return Ok(self.to_f64().zip_map_internal(&e.to_f64(), |x, y| x.powf(y))?.into_py(py));
                 }
-                return Ok(self.zip_map_internal(&e, |x, y| x.pow(y as u32))?.into_py(py));
+                return Ok(self.zip_map_internal(&e, |x, y| x.wrap_pow(y as u64))?.into_py(py));
             }
             if let Ok(v) = other.extract::<PyRef<Vector>>() {
                 let b = v.to_f64();
@@ -2439,7 +2461,7 @@ impl VectorInt {
                 if e.with_slice(|s| s.iter().any(|&x| x < 0)) {
                     return Ok(self.to_f64().zip_map_internal(&e.to_f64(), |x, y| x.powf(y))?.into_py(py));
                 }
-                return Ok(self.zip_map_internal(&e, |x, y| x.pow(y as u32))?.into_py(py));
+                return Ok(self.zip_map_internal(&e, |x, y| x.wrap_pow(y as u64))?.into_py(py));
             }
             if let Ok(seq) = other.extract::<Vec<f64>>() {
                 let b = Vector::new(seq);
@@ -2455,7 +2477,7 @@ impl VectorInt {
                 if self.with_slice(|sl| sl.iter().any(|&e| e < 0)) {
                     return Ok(self.to_f64().map_internal(move |x| (s as f64).powf(x)).into_py(py));
                 }
-                return Ok(self.map_internal(move |x| s.pow(x as u32)).into_py(py));
+                return Ok(self.map_internal(move |x| s.wrap_pow(x as u64)).into_py(py));
             }
             if let Ok(s) = base.extract::<f64>() {
                 return Ok(self.to_f64().map_internal(move |x| s.powf(x)).into_py(py));
@@ -2466,7 +2488,7 @@ impl VectorInt {
                     let bf = b.to_f64();
                     return Ok(bf.zip_map_internal(&self.to_f64(), |s, x| s.powf(x))?.into_py(py));
                 }
-                return Ok(b.zip_map_internal(self, |s, x| s.pow(x as u32))?.into_py(py));
+                return Ok(b.zip_map_internal(self, |s, x| s.wrap_pow(x as u64))?.into_py(py));
             }
             if let Ok(seq) = base.extract::<Vec<f64>>() {
                 let b = Vector::new(seq);
@@ -3541,14 +3563,14 @@ impl VectorInt32 {
                 if exp < 0 {
                     return Ok(self.to_f64().map_internal(move |x| x.powf(exp as f64)).into_py(py));
                 }
-                return Ok(self.map_internal(move |x| x.pow(exp as u32)).into_py(py));
+                return Ok(self.map_internal(move |x| x.wrap_pow(exp as u64)).into_py(py));
             }
             if let Ok(exp) = other.extract::<i64>() {
                 if exp < 0 {
                     return Ok(self.to_f64().map_internal(move |x| x.powf(exp as f64)).into_py(py));
                 }
                 let a = self.to_i64();
-                return Ok(a.map_internal(move |x| x.pow(exp as u32)).into_py(py));
+                return Ok(a.map_internal(move |x| x.wrap_pow(exp as u64)).into_py(py));
             }
             if let Ok(exp) = other.extract::<f64>() {
                 return Ok(self.to_f64().map_internal(move |x| x.powf(exp)).into_py(py));
@@ -3557,14 +3579,14 @@ impl VectorInt32 {
                 if v.with_slice(|s| s.iter().any(|&e| e < 0)) {
                     return Ok(self.to_f64().zip_map_internal(&v.to_f64(), |x, y| x.powf(y))?.into_py(py));
                 }
-                return Ok(self.zip_map_internal(&v, |x, y| x.pow(y as u32))?.into_py(py));
+                return Ok(self.zip_map_internal(&v, |x, y| x.wrap_pow(y as u64))?.into_py(py));
             }
             if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
                 let e = v.with_slice(|s| VectorInt32::new(s.iter().map(|&y| y as i32).collect()));
                 if e.with_slice(|s| s.iter().any(|&x| x < 0)) {
                     return Ok(self.to_f64().zip_map_internal(&e.to_f64(), |x, y| x.powf(y))?.into_py(py));
                 }
-                return Ok(self.zip_map_internal(&e, |x, y| x.pow(y as u32))?.into_py(py));
+                return Ok(self.zip_map_internal(&e, |x, y| x.wrap_pow(y as u64))?.into_py(py));
             }
             if let Ok(v) = other.extract::<PyRef<Vector>>() {
                 let b = v.to_f64();
@@ -3579,7 +3601,7 @@ impl VectorInt32 {
                 if e.with_slice(|s| s.iter().any(|&x| x < 0)) {
                     return Ok(self.to_f64().zip_map_internal(&e.to_f64(), |x, y| x.powf(y))?.into_py(py));
                 }
-                return Ok(self.zip_map_internal(&e, |x, y| x.pow(y as u32))?.into_py(py));
+                return Ok(self.zip_map_internal(&e, |x, y| x.wrap_pow(y as u64))?.into_py(py));
             }
             if let Ok(seq) = other.extract::<Vec<f64>>() {
                 let b = Vector::new(seq);
@@ -3595,7 +3617,7 @@ impl VectorInt32 {
                 if self.with_slice(|sl| sl.iter().any(|&e| e < 0)) {
                     return Ok(self.to_f64().map_internal(move |x| (s as f64).powf(x)).into_py(py));
                 }
-                return Ok(self.map_internal(move |x| (s.pow(x as u32)) as i32).into_py(py));
+                return Ok(self.map_internal(move |x| (s.wrap_pow(x as u64)) as i32).into_py(py));
             }
             if let Ok(s) = base.extract::<f64>() {
                 return Ok(self.to_f64().map_internal(move |x| s.powf(x)).into_py(py));
@@ -3606,7 +3628,7 @@ impl VectorInt32 {
                     let bf = b.to_f64();
                     return Ok(bf.zip_map_internal(&self.to_f64(), |s, x| s.powf(x))?.into_py(py));
                 }
-                return Ok(b.zip_map_internal(self, |s, x| (s.pow(x as u32)) as i32)?.into_py(py));
+                return Ok(b.zip_map_internal(self, |s, x| (s.wrap_pow(x as u64)) as i32)?.into_py(py));
             }
             if let Ok(seq) = base.extract::<Vec<f64>>() {
                 let b = Vector::new(seq);

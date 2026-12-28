@@ -2,6 +2,7 @@
 //! producers (gt_mask, lt_mask, eq_mask).
 
 use pyo3::prelude::*;
+use crate::scalar::functions::{is_prime_f64, is_prime_u64};
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -126,23 +127,7 @@ impl Vector {
     ///
     /// Rounds each element to the nearest integer for the test.
     pub fn is_prime(&self) -> VectorBool {
-        self.with_slice(|s| {
-            pack_pred(s.len(), |i| {
-                let x = s[i];
-                let n = x.abs().round() as u64;
-                if n < 2 {
-                    return false;
-                }
-                if n == 2 {
-                    return true;
-                }
-                if n % 2 == 0 {
-                    return false;
-                }
-                let limit = (n as f64).sqrt() as u64;
-                (3..=limit).step_by(2).all(|i| n % i != 0)
-            })
-        })
+        self.with_slice(|s| pack_pred(s.len(), |i| is_prime_f64(s[i])))
     }
 
 }
@@ -166,17 +151,7 @@ impl Vector32 {
     pub fn is_negative(&self) -> VectorBool { self.with_slice(|s| pack_f32_scalar(s, Cmp::Lt, 0.0)) }
 
     pub fn is_prime(&self) -> VectorBool {
-        self.with_slice(|s| {
-            pack_pred(s.len(), |i| {
-                let x = s[i];
-                let n = x.abs().round() as u64;
-                if n < 2 { return false; }
-                if n == 2 { return true; }
-                if n % 2 == 0 { return false; }
-                let limit = (n as f64).sqrt() as u64;
-                (3..=limit).step_by(2).all(|i| n % i != 0)
-            })
-        })
+        self.with_slice(|s| pack_pred(s.len(), |i| is_prime_f64(s[i] as f64)))
     }
 
     pub fn gt_mask(&self, threshold: f32) -> Vector32 {
@@ -197,18 +172,7 @@ impl VectorInt {
     // ── Predicates (integer-specific) ───────────────────────────────────────
 
     pub fn is_prime(&self) -> VectorBool {
-        fn prime_check(n: i64) -> bool {
-            if n < 2 { return false; }
-            if n < 4 { return true; }
-            if n % 2 == 0 || n % 3 == 0 { return false; }
-            let mut i = 5;
-            while i * i <= n {
-                if n % i == 0 || n % (i + 2) == 0 { return false; }
-                i += 6;
-            }
-            true
-        }
-        self.with_slice(|s| pack_pred(s.len(), |i| prime_check(s[i])))
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] >= 2 && is_prime_u64(s[i] as u64)))
     }
 
     pub fn is_integer(&self) -> VectorBool {
@@ -232,18 +196,7 @@ impl VectorInt32 {
     // ── Predicates (integer-specific) ───────────────────────────────────────
 
     pub fn is_prime(&self) -> VectorBool {
-        fn prime_check(n: i32) -> bool {
-            if n < 2 { return false; }
-            if n < 4 { return true; }
-            if n % 2 == 0 || n % 3 == 0 { return false; }
-            let mut i = 5;
-            while i * i <= n {
-                if n % i == 0 || n % (i + 2) == 0 { return false; }
-                i += 6;
-            }
-            true
-        }
-        self.with_slice(|s| pack_pred(s.len(), |i| prime_check(s[i])))
+        self.with_slice(|s| pack_pred(s.len(), |i| s[i] >= 2 && is_prime_u64(s[i] as u64)))
     }
 
     pub fn is_integer(&self) -> VectorBool {

@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After `manual_seed`, every unseeded draw returned the same values; draws now advance and replay after reseeding
 - Neighbouring seeds produced shifted copies of one stream beyond 65,536 elements; values past that point differ from 0.2.2 for the same seed
 - `manual_seed` now also controls dropout, the initializers and distribution `sample`
+- `Complex.sqrt` of a negative real returned 0; `Complex` division overflowed at extreme magnitudes; `complex(z)` raised `TypeError`
+- `scalar.is_prime` effectively hung for large inputs; float vectors reported non-integers such as 2.5 as prime
+- `special.gamma` overflowed to `inf` from about 142; `ln_gamma` returned NaN for negative non-integers
+- `nextafter` from zero skipped subnormals, `ulp` of negative values was half, `gcd`/`lcm` could be negative, and integer vector powers truncated large exponents
 - `Array.floor`, `ceil`, `round` and `trunc` turned NaN into `0` and replaced infinities and large values with an integer limit
 - `Array.ptp` gave a position-dependent result when the data held NaN; it now returns NaN
 - `Array.percentile` panicked for `q` above 100; `q` outside 0–100 now raises `ValueError`
