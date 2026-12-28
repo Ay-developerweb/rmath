@@ -208,6 +208,11 @@ fn parse_npy_header_bytes(bytes: &[u8], preamble_len: usize) -> Result<NpyHeader
     if width != kind.itemsize() {
         return Err(format!("npy descr {descr:?} has inconsistent width"));
     }
+    shape
+        .iter()
+        .try_fold(width, |bytes, &d| bytes.checked_mul(d))
+        .filter(|&bytes| bytes <= isize::MAX as usize)
+        .ok_or_else(|| format!("npy shape {shape:?} is too large"))?;
     Ok(NpyHeaderPrefix {
         shape,
         kind,
@@ -377,8 +382,8 @@ fn int_items_to_f64(data: &[u8], n: usize, kind: NpyKind, little: bool) -> Resul
 pub fn npy_bytes_to_array(header: &NpyHeaderPrefix, data: &[u8]) -> Result<Array, String> {
     if header.fortran {
         return Err(
-            "npy file is Fortran-ordered; save with np.save(..., np.asfortranarray(x)) \
-             avoided — re-save row-major (np.save writes C order by default)"
+            "npy file is Fortran-ordered; re-save it row-major with \
+             np.save(path, np.ascontiguousarray(x))"
                 .to_string(),
         );
     }
@@ -538,8 +543,9 @@ fn zip_entries(bytes: &[u8]) -> Result<Vec<ZipEntry>, String> {
         return Err("npz file too small".to_string());
     }
     let mut eocd = None;
-    let max_back = bytes.len().min(66_000);
-    for i in (0..=max_back - 22).rev() {
+    // The record sits at the end of the file, before an optional comment.
+    let search_from = bytes.len().saturating_sub(66_000);
+    for i in (search_from..=bytes.len() - 22).rev() {
         if &bytes[i..i + 4] == b"PK\x05\x06" {
             eocd = Some(i);
             break;

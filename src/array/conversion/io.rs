@@ -2,7 +2,7 @@ use pyo3::prelude::*;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use crate::array::core::Array;
-use crate::array::lazy::{rmath_read_meta, csv_line_ranges, csv_cols, csv_parse_row, read_file_bytes};
+use crate::array::lazy::{rmath_read_meta, csv_line_ranges, csv_cols, csv_check_widths, csv_parse_row, read_file_bytes};
 use rayon::prelude::*;
 
 const MAGIC: &[u8; 4] = b"RMTH";
@@ -100,6 +100,12 @@ impl Array {
     /// Save as CSV — buffered, no per-cell String allocation.
     #[pyo3(signature = (path, header=None))]
     pub fn save_csv(&self, path: &str, header: Option<Vec<String>>) -> PyResult<()> {
+        if self.ndim() > 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "save_csv supports 1-D and 2-D arrays, got {} dimensions",
+                self.ndim()
+            )));
+        }
         let f = File::create(path).map_err(|e|
             pyo3::exceptions::PyIOError::new_err(format!("Cannot create {}: {}", path, e)))?;
         let mut w = BufWriter::with_capacity(1 << 16, f);
@@ -132,6 +138,7 @@ impl Array {
             return Ok(Self::from_flat(Vec::new(), vec![0, 0]));
         }
         let cols = csv_cols(&buf, ranges[0]);
+        csv_check_widths(&buf, &ranges, cols)?;
         let data: Vec<f64> = ranges.par_iter()
             .flat_map_iter(|&(s, e)| csv_parse_row(&buf[s..e]))
             .collect();
@@ -150,6 +157,7 @@ impl Array {
             .split(',').map(|s| s.trim().to_string()).collect();
         let cols = header.len();
         let body = &ranges[1..];
+        csv_check_widths(&buf, body, cols)?;
         let data: Vec<f64> = body.par_iter()
             .flat_map_iter(|&(s, e)| csv_parse_row(&buf[s..e]))
             .collect();
