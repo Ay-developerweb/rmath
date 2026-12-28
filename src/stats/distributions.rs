@@ -54,7 +54,7 @@ impl Normal {
     #[pyo3(signature = (n, seed = None))]
     pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
         let dist = self.inner;
-        let data: Vec<f64> = match seed {
+        let data: Vec<f64> = match seed.or_else(crate::rng::next_global_seed) {
             Some(s) => {
                 let mut rng = rand::rngs::StdRng::seed_from_u64(s);
                 (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
@@ -110,7 +110,7 @@ impl StudentT {
     #[pyo3(signature = (n, seed = None))]
     pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
         let dist = self.inner;
-        let data: Vec<f64> = match seed {
+        let data: Vec<f64> = match seed.or_else(crate::rng::next_global_seed) {
             Some(s) => {
                 let mut rng = rand::rngs::StdRng::seed_from_u64(s);
                 (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
@@ -167,7 +167,7 @@ impl Poisson {
     #[pyo3(signature = (n, seed = None))]
     pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
         let dist = self.inner;
-        let data: Vec<f64> = match seed {
+        let data: Vec<f64> = match seed.or_else(crate::rng::next_global_seed) {
             Some(s) => {
                 let mut rng = rand::rngs::StdRng::seed_from_u64(s);
                 (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()
@@ -222,7 +222,7 @@ impl Exponential {
     #[pyo3(signature = (n, seed = None))]
     pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
         let dist = self.inner;
-        let data: Vec<f64> = match seed {
+        let data: Vec<f64> = match seed.or_else(crate::rng::next_global_seed) {
             Some(s) => {
                 let mut rng = rand::rngs::StdRng::seed_from_u64(s);
                 (0..n).map(|_| rand::distributions::Distribution::sample(&dist, &mut rng)).collect()

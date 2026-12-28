@@ -85,6 +85,7 @@ pub enum OpType {
     Pow(f64),
     /// base ** x for a scalar base.
     RPow(f64),
+    PowTensor,
     /// Gradient passes through unchanged, cast back to the input dtype.
     Identity,
     /// Piecewise-constant ops: the gradient is zero everywhere it exists.
@@ -181,6 +182,14 @@ pub struct Tensor {
     pub node: Option<Arc<GraphNode>>,
     /// Counts in-place changes to the data; shared by handles to the same data.
     version: Arc<AtomicU64>,
+}
+
+/// Operands of `**` that are not plain numbers. Checked before `f64`, because a
+/// one-element `Tensor` also converts to a float.
+fn is_elementwise_operand(other: &Bound<'_, PyAny>) -> bool {
+    other.extract::<PyRef<Tensor>>().is_ok()
+        || other.extract::<PyRef<Array>>().is_ok()
+        || other.extract::<f64>().is_err()
 }
 
 #[pymethods]
@@ -686,47 +695,37 @@ impl Tensor {
     }
 
     pub fn __pow__<'py>(&self, other: &Bound<'py, PyAny>, _modulo: &Bound<'py, PyAny>) -> PyResult<Self> {
+        if is_elementwise_operand(other) {
+            return Self::pow_tensor(self.clone(), Self::extract_tensor(other)?);
+        }
         let arr = self.data_ptr.read().unwrap();
         let result_py = arr.__pow__(other, _modulo)?;
         let result: PyRef<Array> = result_py.extract(other.py())?;
         let result = result.clone();
         drop(arr);
-        // A scalar exponent is differentiable; a per-element exponent array is not.
-        if let Ok(e) = other.extract::<f64>() {
-            let requires_grad = self.requires_grad;
-            let mut res = Tensor::from_op(result, requires_grad);
-            if is_grad_enabled_internal() && requires_grad {
-                res.node = Some(Arc::new(GraphNode::new(OpType::Pow(e), vec![self.clone()])));
-            }
-            Ok(res)
-        } else {
-            Ok(Tensor::from_op(result, false))
+        let e = other.extract::<f64>()?;
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_op(result, requires_grad);
+        if is_grad_enabled_internal() && requires_grad {
+            res.node = Some(Arc::new(GraphNode::new(OpType::Pow(e), vec![self.clone()])));
         }
+        Ok(res)
     }
 
     pub fn __rpow__<'py>(&self, other: &Bound<'py, PyAny>, _modulo: &Bound<'py, PyAny>) -> PyResult<Self> {
-        let py = other.py();
-        let self_data = self.data();
-        let base = other.extract::<f64>().ok();
-        let other_arr = if let Ok(a) = other.extract::<PyRef<Array>>() {
-            a.clone()
-        } else if let Some(s) = base {
-            Array::from_flat(vec![s; self_data.len()], self_data.shape_ref().to_vec())
-        } else {
-            return Err(pyo3::exceptions::PyTypeError::new_err("Unsupported type for **"));
-        };
-        let result = py.allow_threads(|| other_arr.broadcast_op(&self_data, |a, b| a.powf(b), "**"))?;
-        match base {
-            Some(b) => {
-                let requires_grad = self.requires_grad;
-                let mut res = Tensor::from_op(result, requires_grad);
-                if is_grad_enabled_internal() && requires_grad {
-                    res.node = Some(Arc::new(GraphNode::new(OpType::RPow(b), vec![self.clone()])));
-                }
-                Ok(res)
-            }
-            None => Ok(Tensor::from_op(result, false)),
+        if is_elementwise_operand(other) {
+            return Self::pow_tensor(Self::extract_tensor(other)?, self.clone());
         }
+        let b = other.extract::<f64>()?;
+        let self_data = self.data();
+        let base = Array::from_flat(vec![b; self_data.len()], self_data.shape_ref().to_vec());
+        let result = other.py().allow_threads(|| base.broadcast_op(&self_data, |a, b| a.powf(b), "**"))?;
+        let requires_grad = self.requires_grad;
+        let mut res = Tensor::from_op(result, requires_grad);
+        if is_grad_enabled_internal() && requires_grad {
+            res.node = Some(Arc::new(GraphNode::new(OpType::RPow(b), vec![self.clone()])));
+        }
+        Ok(res)
     }
 
 
@@ -882,11 +881,10 @@ impl Tensor {
         let nd = d.ndim();
         let resolved = resolve_axis(axis, nd)?;
         let default_axis = nd.saturating_sub(1);
-        let grad_ok = resolved.is_none() || resolved == Some(default_axis);
         let res_data = match resolved {
             Some(a) if a != default_axis => {
                 if nd == 2 && a == 0 {
-                    d.transpose_internal().softmax().transpose_internal()
+                    return Ok(self.transpose().softmax(None)?.transpose());
                 } else {
                     return Err(pyo3::exceptions::PyValueError::new_err(
                         "softmax axis must be the last axis (or 0 on 2-D)"));
@@ -896,7 +894,7 @@ impl Tensor {
         };
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_op(res_data, requires_grad);
-        if grad_ok && is_grad_enabled_internal() && res.requires_grad {
+        if is_grad_enabled_internal() && res.requires_grad {
             res.node = Some(Arc::new(GraphNode::new(OpType::Softmax, vec![self.clone()])));
         }
         Ok(res)
@@ -909,11 +907,10 @@ impl Tensor {
         let nd = d.ndim();
         let resolved = resolve_axis(axis, nd)?;
         let default_axis = nd.saturating_sub(1);
-        let grad_ok = resolved.is_none() || resolved == Some(default_axis);
         let res_data = match resolved {
             Some(a) if a != default_axis => {
                 if nd == 2 && a == 0 {
-                    d.transpose_internal().log_softmax().transpose_internal()
+                    return Ok(self.transpose().log_softmax(None)?.transpose());
                 } else {
                     return Err(pyo3::exceptions::PyValueError::new_err(
                         "log_softmax axis must be the last axis (or 0 on 2-D)"));
@@ -923,7 +920,7 @@ impl Tensor {
         };
         let requires_grad = self.requires_grad;
         let mut res = Tensor::from_op(res_data, requires_grad);
-        if grad_ok && is_grad_enabled_internal() && res.requires_grad {
+        if is_grad_enabled_internal() && res.requires_grad {
             res.node = Some(Arc::new(GraphNode::new(OpType::LogSoftmax, vec![self.clone()])));
         }
         Ok(res)
@@ -1367,7 +1364,7 @@ impl Tensor {
             scalar_out(total / divisor, self.is_f32_data())
         };
         drop(p); drop(t);
-        let requires_grad = self.requires_grad;
+        let requires_grad = self.requires_grad || target_t.requires_grad;
         let mut res = Tensor::from_op(out, requires_grad);
         if is_grad_enabled_internal() && res.requires_grad {
             res.node = Some(Arc::new(GraphNode::new(OpType::KlDivLoss(divisor), vec![self.clone(), target_t])));
@@ -1391,7 +1388,14 @@ impl Tensor {
             return Ok(t);
         }
         let expanded = t.data_ptr.read().unwrap().broadcast_to(self_shape)?;
-        Ok(Tensor::from_op(expanded, false))
+        let track = t.requires_grad && is_grad_enabled_internal();
+        let mut out = Tensor::from_op(expanded, track);
+        if track {
+            // `Add` with a constant zero reduces the gradient back to the target's shape.
+            let zero = Tensor::from_op(Array::from_flat(vec![0.0], vec![1]), false);
+            out.node = Some(Arc::new(GraphNode::new(OpType::Add, vec![t, zero])));
+        }
+        Ok(out)
     }
 }
 
@@ -2035,6 +2039,17 @@ impl Tensor {
         Ok(mask.into_pyobject(py)?.into_any().into())
     }
 
+    /// `base ** exponent` with gradients for both operands.
+    fn pow_tensor(base: Tensor, exponent: Tensor) -> PyResult<Tensor> {
+        let out = base.data().broadcast_op(&exponent.data(), |x, e| x.powf(e), "**")?;
+        let track = (base.requires_grad || exponent.requires_grad) && is_grad_enabled_internal();
+        let mut res = Tensor::from_op(out, track);
+        if track {
+            res.node = Some(Arc::new(GraphNode::new(OpType::PowTensor, vec![base, exponent])));
+        }
+        Ok(res)
+    }
+
     fn extract_tensor(other: &Bound<'_, PyAny>) -> PyResult<Tensor> {
         if let Ok(t) = other.extract::<PyRef<Tensor>>() {
             Ok(t.clone())
@@ -2437,7 +2452,7 @@ impl Tensor {
                 // grad is scalar (upstream) for mean/sum, elementwise for none
                 let pred = &node.inputs[0];
                 let target = &node.inputs[1];
-                if pred.requires_grad {
+                if pred.requires_grad || target.requires_grad {
                     let p = pred.data_ptr.read().unwrap();
                     let t = target.data_ptr.read().unwrap();
                     let n = p.len() as f64;
@@ -2446,14 +2461,19 @@ impl Tensor {
                     drop(p); drop(t);
                     let local_grad = diff.map_elements(|x| 2.0 * x * s);
                     let ig = grad.mul_array_elementwise(&local_grad).unwrap();
-                    pred.accumulate_grad(&ig);
+                    if pred.requires_grad {
+                        pred.accumulate_grad(&ig);
+                    }
+                    if target.requires_grad {
+                        target.accumulate_grad(&ig.map_elements(|x| -x));
+                    }
                 }
             }
             OpType::MaeLoss(red) => {
                 // ∂loss/∂pred = sign(pred - target) * scale
                 let pred = &node.inputs[0];
                 let target = &node.inputs[1];
-                if pred.requires_grad {
+                if pred.requires_grad || target.requires_grad {
                     let p = pred.data_ptr.read().unwrap();
                     let t = target.data_ptr.read().unwrap();
                     let n = p.len() as f64;
@@ -2462,7 +2482,12 @@ impl Tensor {
                     drop(p); drop(t);
                     let local_grad = diff.map_elements(|x| if x > 0.0 { s } else if x < 0.0 { -s } else { 0.0 });
                     let ig = grad.mul_array_elementwise(&local_grad).unwrap();
-                    pred.accumulate_grad(&ig);
+                    if pred.requires_grad {
+                        pred.accumulate_grad(&ig);
+                    }
+                    if target.requires_grad {
+                        target.accumulate_grad(&ig.map_elements(|x| -x));
+                    }
                 }
             }
             OpType::HuberLoss(delta, red) => {
@@ -2470,7 +2495,7 @@ impl Tensor {
                 // (PyTorch convention — must mirror the forward at huber_loss)
                 let pred = &node.inputs[0];
                 let target = &node.inputs[1];
-                if pred.requires_grad {
+                if pred.requires_grad || target.requires_grad {
                     let p = pred.data_ptr.read().unwrap();
                     let t = target.data_ptr.read().unwrap();
                     let n = p.len() as f64;
@@ -2481,7 +2506,12 @@ impl Tensor {
                         if e.abs() <= delta { e / delta * s } else { e.signum() * s }
                     });
                     let ig = grad.mul_array_elementwise(&local_grad).unwrap();
-                    pred.accumulate_grad(&ig);
+                    if pred.requires_grad {
+                        pred.accumulate_grad(&ig);
+                    }
+                    if target.requires_grad {
+                        target.accumulate_grad(&ig.map_elements(|x| -x));
+                    }
                 }
             }
             OpType::BinaryCrossEntropyLoss(red) => {
@@ -2508,6 +2538,17 @@ impl Tensor {
                     let ig = grad.mul_array_elementwise(&local_grad).unwrap();
                     pred.accumulate_grad(&ig);
                 }
+                // ∂loss/∂target = (ln(1-p) - ln(p)) * scale
+                if target.requires_grad {
+                    let p = pred.data_ptr.read().unwrap();
+                    let s = red.scale(p.len() as f64);
+                    let local_grad = p.map_elements(move |v| {
+                        let v = v.clamp(1e-15, 1.0 - 1e-15);
+                        ((1.0 - v).ln() - v.ln()) * s
+                    });
+                    drop(p);
+                    target.accumulate_grad(&grad.mul_array_elementwise(&local_grad).unwrap());
+                }
             }
             OpType::BinaryCrossEntropyWithLogitsLoss(red) => {
                 // ∂loss/∂logit = (sigmoid(logit) - target) * scale  (fused, stable)
@@ -2531,6 +2572,14 @@ impl Tensor {
                     let local_grad = Array::from_flat(local_data, shape);
                     let ig = grad.mul_array_elementwise(&local_grad).unwrap();
                     pred.accumulate_grad(&ig);
+                }
+                // ∂loss/∂target = -logit * scale
+                if target.requires_grad {
+                    let p = pred.data_ptr.read().unwrap();
+                    let s = red.scale(p.len() as f64);
+                    let local_grad = p.map_elements(move |x| -x * s);
+                    drop(p);
+                    target.accumulate_grad(&grad.mul_array_elementwise(&local_grad).unwrap());
                 }
             }
             OpType::CrossEntropyLoss { ref labels, ignore_index, ref weight, reduction } => {
@@ -2627,7 +2676,7 @@ impl Tensor {
                             let grad_scale = scale
                                 * if red.is_none() { upstream[i] } else { upstream[0] };
                             for j in 0..cols {
-                                chunk[j] = -(log_sum_exp - d[start + j]) * grad_scale;
+                                chunk[j] = (log_sum_exp - d[start + j]) * grad_scale;
                             }
                         });
                         out
@@ -2683,6 +2732,21 @@ impl Tensor {
                     let ig = grad.mul_array_elementwise(&local_grad).unwrap();
                     input.accumulate_grad(&ig);
                 }
+                // ∂loss/∂p_i = (ln p_i - logq_i + 1) / divisor, taken as 0 at p_i = 0
+                if target.requires_grad {
+                    let q = input.data_ptr.read().unwrap();
+                    let t = target.data_ptr.read().unwrap();
+                    let data: Vec<f64> = q.with_slice_f64(|qd| {
+                        t.with_slice_f64(|td| {
+                            qd.iter().zip(td.iter()).map(|(&x, &p)| {
+                                if p == 0.0 { 0.0 } else { (p.ln() - x + 1.0) / divisor }
+                            }).collect()
+                        })
+                    });
+                    let local_grad = Array::from_flat(data, t.shape.clone());
+                    drop(q); drop(t);
+                    target.accumulate_grad(&grad.mul_array_elementwise(&local_grad).unwrap());
+                }
             }
             OpType::Transpose => {
                 // d/dX sum(f(X.T)) = grad.T — materialize contiguous so
@@ -2702,6 +2766,24 @@ impl Tensor {
                         let ig = if x.is_f32() { ig.to_f32().unwrap_or(ig) } else { ig };
                         input.accumulate_grad(&ig);
                     }
+                }
+            }
+            OpType::PowTensor => {
+                let base = &node.inputs[0];
+                let exponent = &node.inputs[1];
+                let x = base.data();
+                let e = exponent.data();
+                if base.requires_grad {
+                    let local = x
+                        .broadcast_op(&e, |x, e| if e == 0.0 { 0.0 } else { e * x.powf(e - 1.0) }, "**")
+                        .unwrap();
+                    base.accumulate_grad(&grad.mul_array_elementwise(&local).unwrap());
+                }
+                if exponent.requires_grad {
+                    let local = x
+                        .broadcast_op(&e, |x, e| if x == 0.0 && e > 0.0 { 0.0 } else { x.powf(e) * x.ln() }, "**")
+                        .unwrap();
+                    exponent.accumulate_grad(&grad.mul_array_elementwise(&local).unwrap());
                 }
             }
             OpType::RPow(base) => {

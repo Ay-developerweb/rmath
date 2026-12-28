@@ -286,10 +286,11 @@ pub fn copysign(x: f64, y: f64) -> f64 { x.copysign(y) }
 
 #[pyfunction]
 pub fn nextafter(x: f64, y: f64) -> f64 {
-    if x == y { return x; }
     if x.is_nan() || y.is_nan() { return f64::NAN; }
+    if x == y { return y; }
     if x == 0.0 {
-        return if y > 0.0 { f64::MIN_POSITIVE } else { -f64::MIN_POSITIVE };
+        // The smallest subnormal, signed towards `y`.
+        return f64::from_bits(1).copysign(y);
     }
     let bits = x.to_bits();
     let next = if (x > 0.0) == (y > x) { bits + 1 } else { bits - 1 };
@@ -320,9 +321,11 @@ pub fn frexp(x: f64) -> (f64, i32) {
 pub fn ulp(x: f64) -> f64 {
     if x.is_nan() { return f64::NAN; }
     if x.is_infinite() { return f64::INFINITY; }
-    let bits = x.to_bits();
-    let next = if x >= 0.0 { bits + 1 } else { bits - 1 };
-    (f64::from_bits(next) - x).abs()
+    let x = x.abs();
+    if x == f64::MAX {
+        return x - f64::from_bits(x.to_bits() - 1);
+    }
+    f64::from_bits(x.to_bits() + 1) - x
 }
 
 // ── Predicates ──────────────────────────────────────────────────────────────
@@ -370,9 +373,9 @@ pub fn factorial(n: i64) -> PyResult<u128> {
 }
 
 #[pyfunction]
-pub fn gcd(a: i64, b: i64) -> i64 {
-    let mut a = a.abs();
-    let mut b = b.abs();
+pub fn gcd(a: i64, b: i64) -> u64 {
+    let mut a = a.unsigned_abs();
+    let mut b = b.unsigned_abs();
     while b != 0 {
         let t = b;
         b = a % b;
@@ -382,12 +385,12 @@ pub fn gcd(a: i64, b: i64) -> i64 {
 }
 
 #[pyfunction]
-pub fn lcm(a: i64, b: i64) -> PyResult<i64> {
+pub fn lcm(a: i64, b: i64) -> PyResult<u64> {
     if a == 0 || b == 0 { return Ok(0); }
-    let g = gcd(a, b);
-    Ok((a / g).checked_mul(b)
-        .ok_or_else(|| pyo3::exceptions::PyOverflowError::new_err("lcm: overflow"))?
-        .abs())
+    (a.unsigned_abs() / gcd(a, b))
+        .checked_mul(b.unsigned_abs())
+        .filter(|&v| v <= 1u64 << 63)
+        .ok_or_else(|| pyo3::exceptions::PyOverflowError::new_err("lcm: overflow"))
 }
 
 #[pyfunction]
@@ -404,15 +407,37 @@ pub fn next_power_of_two(n: i64) -> PyResult<i64> {
     Ok(p)
 }
 
+/// Deterministic Miller-Rabin: these twelve bases decide every `u64`.
+pub(crate) fn is_prime_u64(n: u64) -> bool {
+    const BASES: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+    if n < 2 { return false; }
+    if let Some(&p) = BASES.iter().find(|&&p| n % p == 0) {
+        return n == p;
+    }
+    let mul = |x: u64, y: u64| ((x as u128 * y as u128) % n as u128) as u64;
+    let shift = (n - 1).trailing_zeros();
+    let odd = (n - 1) >> shift;
+    BASES.iter().all(|&base| {
+        let (mut x, mut b, mut e) = (1u64, base, odd);
+        while e > 0 {
+            if e & 1 == 1 { x = mul(x, b); }
+            b = mul(b, b);
+            e >>= 1;
+        }
+        if x == 1 || x == n - 1 { return true; }
+        (1..shift).any(|_| {
+            x = mul(x, x);
+            x == n - 1
+        })
+    })
+}
+
+/// Primality of a float: only integral values of at least 2 qualify.
+pub(crate) fn is_prime_f64(x: f64) -> bool {
+    x >= 2.0 && x < u64::MAX as f64 && x.fract() == 0.0 && is_prime_u64(x as u64)
+}
+
 #[pyfunction]
 pub fn is_prime(n: i64) -> bool {
-    if n < 2 { return false; }
-    if n < 4 { return true; }
-    if n % 2 == 0 || n % 3 == 0 { return false; }
-    let mut i = 5;
-    while i * i <= n {
-        if n % i == 0 || n % (i + 2) == 0 { return false; }
-        i += 6;
-    }
-    true
+    n >= 2 && is_prime_u64(n as u64)
 }

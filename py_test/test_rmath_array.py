@@ -297,9 +297,13 @@ def test_rng_seed_reproducibility():
     assert randn(1000).to_flat_list() == x
     # per-call seed overrides global
     assert randn(1000, seed=99).to_flat_list() != x
-    # numpy-style alias: same effect as manual_seed (engine is stateless per call)
+    # numpy-style alias: successive draws differ, and reseeding replays them
     seed_fn(7)
-    assert rand(1000).to_flat_list() == rand(1000).to_flat_list()
+    first, second = rand(1000).to_flat_list(), rand(1000).to_flat_list()
+    assert first != second
+    seed_fn(7)
+    assert rand(1000).to_flat_list() == first
+    assert rand(1000).to_flat_list() == second
     # uniform/normal accept seed too
     assert uniform(0.0, 1.0, 500, seed=5).to_flat_list() == uniform(0.0, 1.0, 500, seed=5).to_flat_list()
     assert normal(0.0, 1.0, 500, seed=5).to_flat_list() == normal(0.0, 1.0, 500, seed=5).to_flat_list()
@@ -590,7 +594,7 @@ def test_soft_cross_entropy_propagates_gradients_to_target_tensor():
         log_sum_exp = maximum + __import__("math").log(
             sum(__import__("math").exp(value - maximum) for value in row)
         )
-        expected_mean_grad.extend([-(log_sum_exp - value) / len(logits_values) for value in row])
+        expected_mean_grad.extend([(log_sum_exp - value) / len(logits_values) for value in row])
     assert target.grad.to_flat_list() == pytest.approx(expected_mean_grad)
 
     # A per-row loss followed by sum must use each row's upstream gradient.
@@ -604,7 +608,7 @@ def test_soft_cross_entropy_propagates_gradients_to_target_tensor():
         log_sum_exp = maximum + __import__("math").log(
             sum(__import__("math").exp(value - maximum) for value in row)
         )
-        expected_sum_grad.extend([-(log_sum_exp - value) for value in row])
+        expected_sum_grad.extend([(log_sum_exp - value) for value in row])
     assert target_none.grad.to_flat_list() == pytest.approx(expected_sum_grad)
 
 

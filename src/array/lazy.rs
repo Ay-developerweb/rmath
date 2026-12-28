@@ -534,6 +534,19 @@ pub(crate) fn csv_cols(buf: &[u8], first: (usize, usize)) -> usize {
     buf[first.0..first.1].iter().filter(|&&b| b == b',').count() + 1
 }
 
+/// Every line must have `cols` fields; reflowing ragged rows would silently
+/// move values between rows.
+pub(crate) fn csv_check_widths(buf: &[u8], ranges: &[(usize, usize)], cols: usize) -> PyResult<()> {
+    match ranges.iter().position(|&r| csv_cols(buf, r) != cols) {
+        None => Ok(()),
+        Some(i) => Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "CSV data row {} has {} fields, expected {cols}",
+            i + 1,
+            csv_cols(buf, ranges[i])
+        ))),
+    }
+}
+
 /// Read a whole file into memory.
 pub(crate) fn read_file_bytes(path: &str) -> PyResult<Vec<u8>> {
     let mut buf = Vec::new();
@@ -558,6 +571,7 @@ fn csv_load_rows(path: &str, start: usize, end: usize) -> PyResult<Array> {
     let e = end.min(ranges.len());
     if s >= e { return Ok(Array::from_flat(Vec::new(), vec![0, 0])); }
     let cols = csv_cols(&buf, ranges[s]);
+    csv_check_widths(&buf, &ranges[s..e], cols)?;
     let data: Vec<f64> = ranges[s..e].par_iter()
         .flat_map_iter(|&(a, b)| csv_parse_row(&buf[a..b]))
         .collect();
@@ -580,6 +594,7 @@ fn csv_load_rows_from(path: &str, start: usize, end: usize, from: u64) -> PyResu
         return Ok((Array::from_flat(Vec::new(), vec![0, 0]), from + buf.len() as u64));
     }
     let cols = csv_cols(&buf, ranges[0]);
+    csv_check_widths(&buf, &ranges[..take], cols)?;
     let data: Vec<f64> = ranges[..take].par_iter()
         .flat_map_iter(|&(a, b)| csv_parse_row(&buf[a..b]))
         .collect();
