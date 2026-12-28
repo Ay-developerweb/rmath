@@ -188,6 +188,19 @@ CI builds and tests on Linux, Windows and macOS for every pull request. To repro
 
 **Ayomide Adediran** ([@Ay-developerweb](https://github.com/Ay-developerweb)), ayomideadediran45@gmail.com
 
+## Multiprocessing
+
+rmath runs large operations on a thread pool, which does not survive `fork`. A child forked after the
+parent has used the pool hangs on its first large operation. Use `spawn` or `forkserver`:
+
+```python
+import multiprocessing as mp
+
+ctx = mp.get_context("spawn")
+with ctx.Pool(4) as pool:
+    ...
+```
+
 ## License
 
 [MIT](LICENSE)

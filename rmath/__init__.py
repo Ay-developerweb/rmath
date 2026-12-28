@@ -13,6 +13,10 @@ Modules:
     - calculus: Automatic differentiation (AD) and integration.
     - nn: Neural network layers, losses, and optimizers.
 """
+import os as _os
+import threading as _threading
+import warnings as _warnings
+
 from ._rmath import (
     loop_range, sum, mean, min, max,
     profile, memory_usage, benchmark,
@@ -100,3 +104,25 @@ if hasattr(_this_mod, "_sys"):
     delattr(_this_mod, "_sys")
 if hasattr(_this_mod, "_this_mod"):
     delattr(_this_mod, "_this_mod")
+
+
+def _warn_before_fork():
+    # Rayon's worker threads do not exist in a forked child, so a large
+    # operation there waits for them forever. Native threads are the sign
+    # that a pool may be running (Linux only; elsewhere fork is not the default).
+    try:
+        native = len(_os.listdir("/proc/self/task")) - _threading.active_count()
+    except OSError:
+        return
+    if native > 0:
+        _warnings.warn(
+            "rmath: forking a process with running worker threads. If it has already "
+            "run a parallel rmath operation, large operations in the child will hang. "
+            "Use multiprocessing.get_context('spawn') or 'forkserver'.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+
+if hasattr(_os, "register_at_fork"):
+    _os.register_at_fork(before=_warn_before_fork)
