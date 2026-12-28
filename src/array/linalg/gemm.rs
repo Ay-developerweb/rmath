@@ -52,6 +52,10 @@ impl<T> SendPtr<T> { #[inline(always)] fn get(self) -> *mut T { self.0 } }
 /// Worker-thread count for GEMM: RMATH_THREADS, else RAYON_NUM_THREADS,
 /// else all logical CPUs. Cached for the process lifetime.
 pub(crate) fn default_threads() -> usize {
+    // The private pool below has no workers after a fork.
+    if crate::FORKED.load(std::sync::atomic::Ordering::SeqCst) {
+        return 1;
+    }
     static N: OnceLock<usize> = OnceLock::new();
     *N.get_or_init(|| {
         std::env::var("RMATH_THREADS").ok().and_then(|s| s.parse().ok()).filter(|&t| t > 0)

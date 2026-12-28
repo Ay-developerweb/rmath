@@ -15,7 +15,6 @@ Modules:
 """
 import os as _os
 import threading as _threading
-import warnings as _warnings
 
 from ._rmath import (
     loop_range, sum, mean, min, max,
@@ -106,23 +105,23 @@ if hasattr(_this_mod, "_this_mod"):
     delattr(_this_mod, "_this_mod")
 
 
-def _warn_before_fork():
-    # Rayon's worker threads do not exist in a forked child, so a large
-    # operation there waits for them forever. Native threads are the sign
-    # that a pool may be running (Linux only; elsewhere fork is not the default).
-    try:
-        native = len(_os.listdir("/proc/self/task")) - _threading.active_count()
-    except OSError:
+def _after_fork_in_child():
+    # The parent's worker threads do not exist here. Each thread that runs
+    # rmath code gets a one-thread pool of its own instead.
+    from ._rmath import _use_current_thread_pool
+
+    _use_current_thread_pool()
+    bootstrap = getattr(_threading.Thread, "_bootstrap_inner", None)
+    if bootstrap is None or getattr(bootstrap, "_rmath", False):
         return
-    if native > 0:
-        _warnings.warn(
-            "rmath: forking a process with running worker threads. If it has already "
-            "run a parallel rmath operation, large operations in the child will hang. "
-            "Use multiprocessing.get_context('spawn') or 'forkserver'.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
+
+    def bootstrap_with_pool(thread):
+        _use_current_thread_pool()
+        bootstrap(thread)
+
+    bootstrap_with_pool._rmath = True
+    _threading.Thread._bootstrap_inner = bootstrap_with_pool
 
 
 if hasattr(_os, "register_at_fork"):
-    _os.register_at_fork(before=_warn_before_fork)
+    _os.register_at_fork(after_in_child=_after_fork_in_child)

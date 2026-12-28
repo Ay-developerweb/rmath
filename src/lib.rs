@@ -61,9 +61,31 @@ pub(crate) fn sample_std_of(data: &[f64]) -> f64 {
     (data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1.0)).sqrt()
 }
 
+/// Set in a forked child, where no thread pool created by the parent has workers.
+pub(crate) static FORKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Make the calling thread the only worker of a new Rayon pool, so parallel
+/// operations run on it instead of waiting for workers that do not exist.
+/// No threads are started. Called by `rmath` in a forked child.
+#[pyfunction]
+fn _use_current_thread_pool() {
+    FORKED.store(true, std::sync::atomic::Ordering::SeqCst);
+    // Fails if this thread already belongs to a pool (a fork of a fork),
+    // and that pool is the one we want.
+    if let Ok(pool) = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .use_current_thread()
+        .build()
+    {
+        // The thread stays registered for the rest of its life.
+        std::mem::forget(pool);
+    }
+}
+
 #[pymodule]
 fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
+    m.add_function(wrap_pyfunction!(_use_current_thread_pool, m)?)?;
 
     // 1. Constants (rmath.constants)
     let constants_mod = PyModule::new(py, "constants")?;

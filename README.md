@@ -190,16 +190,9 @@ CI builds and tests on Linux, Windows and macOS for every pull request. To repro
 
 ## Multiprocessing
 
-rmath runs large operations on a thread pool, which does not survive `fork`. A child forked after the
-parent has used the pool hangs on its first large operation. Use `spawn` or `forkserver`:
-
-```python
-import multiprocessing as mp
-
-ctx = mp.get_context("spawn")
-with ctx.Pool(4) as pool:
-    ...
-```
+rmath works with every `multiprocessing` start method. A child created by `fork` runs each rmath
+operation on the calling thread, because the parent's worker threads are not copied into it. Use
+`spawn` or `forkserver` if the children should use several threads.
 
 ## License
 
