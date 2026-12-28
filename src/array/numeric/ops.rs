@@ -610,6 +610,208 @@ fn nd_axis_result<'py>(py: Python<'py>, result: Array) -> PyResult<Bound<'py, Py
     }
 }
 
+fn empty_reduction(name: &str) -> PyErr {
+    pyo3::exceptions::PyValueError::new_err(format!("{name}: cannot operate on empty array"))
+}
+
+/// NumPy's floored division and remainder: the remainder takes the divisor's sign.
+fn floored_divmod(a: f64, b: f64) -> (f64, f64) {
+    let mut rem = a % b;
+    if b == 0.0 {
+        return (a / b, rem);
+    }
+    let mut div = (a - rem) / b;
+    if rem == 0.0 {
+        rem = 0.0f64.copysign(b);
+    } else if (b < 0.0) != (rem < 0.0) {
+        rem += b;
+        div -= 1.0;
+    }
+    let quotient = if div == 0.0 {
+        0.0f64.copysign(a / b)
+    } else {
+        let q = div.floor();
+        if div - q > 0.5 { q + 1.0 } else { q }
+    };
+    (quotient, rem)
+}
+
+fn python_mod(a: f64, b: f64) -> f64 {
+    floored_divmod(a, b).1
+}
+
+fn python_floordiv(a: f64, b: f64) -> f64 {
+    floored_divmod(a, b).0
+}
+
+impl Array {
+    /// Shared by `%` and `//`. A zero scalar divisor raises, like `/`; zeros
+    /// inside an array follow IEEE rules.
+    fn divmod_op(
+        &self,
+        rhs: &Bound<'_, PyAny>,
+        f: fn(f64, f64) -> f64,
+        reflected: bool,
+        label: &str,
+    ) -> PyResult<PyObject> {
+        let py = rhs.py();
+        if let Some(ni) = check_tensor_not_implemented(py, rhs)? {
+            return Ok(ni.into_any().into());
+        }
+        let other = if let Ok(other) = rhs.extract::<PyRef<Array>>() {
+            other.clone()
+        } else if let Ok(v) = rhs.extract::<PyRef<Vector>>() {
+            Array::from_flat(v.copy_to_vec(), vec![v.len_internal()])
+        } else if let Ok(v) = rhs.extract::<PyRef<Vector32>>() {
+            let v = v.to_f64();
+            Array::from_flat(v.copy_to_vec(), vec![v.len_internal()])
+        } else if let Ok(v) = rhs.extract::<PyRef<VectorInt>>() {
+            let v = v.to_f64();
+            Array::from_flat(v.copy_to_vec(), vec![v.len_internal()])
+        } else if let Ok(x) = rhs.extract::<f64>() {
+            if !reflected && x == 0.0 {
+                return Err(pyo3::exceptions::PyZeroDivisionError::new_err("div by zero"));
+            }
+            let g = move |a: f64| if reflected { f(x, a) } else { f(a, x) };
+            // float32 arrays take a float32 operand, as in NumPy.
+            let x32 = x as f32 as f64;
+            let g32 = move |a: f32| {
+                let a = a as f64;
+                (if reflected { f(x32, a) } else { f(a, x32) }) as f32
+            };
+            let out = self.op_unary(g, g32);
+            return Ok(out.into_pyobject(py)?.into_any().into());
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(format!(
+                "unsupported operand for {label}"
+            )));
+        };
+        let out = if reflected {
+            other.broadcast_op(self, f, label)?
+        } else {
+            self.broadcast_op(&other, f, label)?
+        };
+        Ok(out.into_pyobject(py)?.into_any().into())
+    }
+
+    // Unchecked whole-array reductions, used internally.
+    /// Find the minimum element in the array.
+    pub fn min_no_axis(&self) -> f64 {
+        let contig = self.to_contiguous();
+        if contig.is_f32() {
+            let d = contig.data_f32();
+            if d.is_empty() {
+                return f64::INFINITY;
+            }
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                d.par_chunks(chunk_size)
+                    .map(|chunk| fast_min_f32(chunk))
+                    .reduce(
+                        || f64::INFINITY,
+                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) },
+                    )
+            } else {
+                fast_min_f32(d)
+            }
+        } else {
+            let d = contig.flat_f64();
+            if d.is_empty() {
+                return f64::INFINITY;
+            }
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                d.par_chunks(chunk_size)
+                    .map(|chunk| fast_min_f64(chunk))
+                    .reduce(
+                        || f64::INFINITY,
+                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) },
+                    )
+            } else {
+                fast_min_f64(&d)
+            }
+        }
+    }
+
+    /// Find the maximum element in the array.
+    pub fn max_no_axis(&self) -> f64 {
+        let contig = self.to_contiguous();
+        if contig.is_f32() {
+            let d = contig.data_f32();
+            if d.is_empty() {
+                return f64::NEG_INFINITY;
+            }
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                d.par_chunks(chunk_size)
+                    .map(|chunk| fast_max_f32(chunk))
+                    .reduce(
+                        || f64::NEG_INFINITY,
+                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) },
+                    )
+            } else {
+                fast_max_f32(d)
+            }
+        } else {
+            let d = contig.flat_f64();
+            if d.is_empty() {
+                return f64::NEG_INFINITY;
+            }
+            if d.len() >= 524_288 {
+                let chunk_size = d.len() / rayon::current_num_threads().max(1);
+                d.par_chunks(chunk_size)
+                    .map(|chunk| fast_max_f64(chunk))
+                    .reduce(
+                        || f64::NEG_INFINITY,
+                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) },
+                    )
+            } else {
+                fast_max_f64(&d)
+            }
+        }
+    }
+
+    pub fn argmin_no_axis(&self) -> usize {
+        if self.is_f32() {
+            if !self.is_contiguous() {
+                let contig = self.to_contiguous();
+                let d = contig.data_f32();
+                if d.is_empty() { return 0; }
+                parallel_argmin_f32(d)
+            } else {
+                let d = self.data_f32();
+                if d.is_empty() { return 0; }
+                parallel_argmin_f32(d)
+            }
+        } else {
+            self.with_slice_f64(|d| {
+                if d.is_empty() { return 0; }
+                parallel_argmin_f64(d)
+            })
+        }
+    }
+
+    pub fn argmax_no_axis(&self) -> usize {
+        if self.is_f32() {
+            if !self.is_contiguous() {
+                let contig = self.to_contiguous();
+                let d = contig.data_f32();
+                if d.is_empty() { return 0; }
+                parallel_argmax_f32(d)
+            } else {
+                let d = self.data_f32();
+                if d.is_empty() { return 0; }
+                parallel_argmax_f32(d)
+            }
+        } else {
+            self.with_slice_f64(|d| {
+                if d.is_empty() { return 0; }
+                parallel_argmax_f64(d)
+            })
+        }
+    }
+}
+
 #[pymethods]
 impl Array {
     /// Start a lazy operation pipeline for loop fusion
@@ -873,6 +1075,22 @@ impl Array {
             return Ok(self.op_unary(|x| s / x, |x| s as f32 / x).into_pyobject(py)?.into_any().into());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Invalid type for rtruediv"))
+    }
+
+    pub fn __mod__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.divmod_op(rhs, python_mod, false, "%")
+    }
+
+    pub fn __rmod__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.divmod_op(rhs, python_mod, true, "%")
+    }
+
+    pub fn __floordiv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.divmod_op(rhs, python_floordiv, false, "//")
+    }
+
+    pub fn __rfloordiv__(&self, rhs: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        self.divmod_op(rhs, python_floordiv, true, "//")
     }
 
     // â”€â”€ Comparison operators â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1403,120 +1621,40 @@ impl Array {
         ss / div as f64
     }
 
-    /// Find the minimum element in the array.
-    pub fn min_no_axis(&self) -> f64 {
-        let contig = self.to_contiguous();
-        if contig.is_f32() {
-            let d = contig.data_f32();
-            if d.is_empty() {
-                return f64::INFINITY;
-            }
-            if d.len() >= 524_288 {
-                let chunk_size = d.len() / rayon::current_num_threads().max(1);
-                d.par_chunks(chunk_size)
-                    .map(|chunk| fast_min_f32(chunk))
-                    .reduce(
-                        || f64::INFINITY,
-                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) },
-                    )
-            } else {
-                fast_min_f32(d)
-            }
-        } else {
-            let d = contig.flat_f64();
-            if d.is_empty() {
-                return f64::INFINITY;
-            }
-            if d.len() >= 524_288 {
-                let chunk_size = d.len() / rayon::current_num_threads().max(1);
-                d.par_chunks(chunk_size)
-                    .map(|chunk| fast_min_f64(chunk))
-                    .reduce(
-                        || f64::INFINITY,
-                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) },
-                    )
-            } else {
-                fast_min_f64(&d)
-            }
+    /// `min` over all elements.
+    #[pyo3(name = "min_no_axis")]
+    fn py_min_no_axis(&self) -> PyResult<f64> {
+        if self.len() == 0 {
+            return Err(empty_reduction("min"));
         }
+        Ok(self.min_no_axis())
     }
 
-    /// Find the maximum element in the array.
-    pub fn max_no_axis(&self) -> f64 {
-        let contig = self.to_contiguous();
-        if contig.is_f32() {
-            let d = contig.data_f32();
-            if d.is_empty() {
-                return f64::NEG_INFINITY;
-            }
-            if d.len() >= 524_288 {
-                let chunk_size = d.len() / rayon::current_num_threads().max(1);
-                d.par_chunks(chunk_size)
-                    .map(|chunk| fast_max_f32(chunk))
-                    .reduce(
-                        || f64::NEG_INFINITY,
-                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) },
-                    )
-            } else {
-                fast_max_f32(d)
-            }
-        } else {
-            let d = contig.flat_f64();
-            if d.is_empty() {
-                return f64::NEG_INFINITY;
-            }
-            if d.len() >= 524_288 {
-                let chunk_size = d.len() / rayon::current_num_threads().max(1);
-                d.par_chunks(chunk_size)
-                    .map(|chunk| fast_max_f64(chunk))
-                    .reduce(
-                        || f64::NEG_INFINITY,
-                        |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) },
-                    )
-            } else {
-                fast_max_f64(&d)
-            }
+    /// `max` over all elements.
+    #[pyo3(name = "max_no_axis")]
+    fn py_max_no_axis(&self) -> PyResult<f64> {
+        if self.len() == 0 {
+            return Err(empty_reduction("max"));
         }
+        Ok(self.max_no_axis())
     }
 
-    pub fn argmin_no_axis(&self) -> usize {
-        if self.is_f32() {
-            if !self.is_contiguous() {
-                let contig = self.to_contiguous();
-                let d = contig.data_f32();
-                if d.is_empty() { return 0; }
-                parallel_argmin_f32(d)
-            } else {
-                let d = self.data_f32();
-                if d.is_empty() { return 0; }
-                parallel_argmin_f32(d)
-            }
-        } else {
-            self.with_slice_f64(|d| {
-                if d.is_empty() { return 0; }
-                parallel_argmin_f64(d)
-            })
+    /// `argmin` over all elements.
+    #[pyo3(name = "argmin_no_axis")]
+    fn py_argmin_no_axis(&self) -> PyResult<usize> {
+        if self.len() == 0 {
+            return Err(empty_reduction("argmin"));
         }
+        Ok(self.argmin_no_axis())
     }
 
-    pub fn argmax_no_axis(&self) -> usize {
-        if self.is_f32() {
-            if !self.is_contiguous() {
-                let contig = self.to_contiguous();
-                let d = contig.data_f32();
-                if d.is_empty() { return 0; }
-                parallel_argmax_f32(d)
-            } else {
-                let d = self.data_f32();
-                if d.is_empty() { return 0; }
-                parallel_argmax_f32(d)
-            }
-        } else {
-            self.with_slice_f64(|d| {
-                if d.is_empty() { return 0; }
-                parallel_argmax_f64(d)
-            })
+    /// `argmax` over all elements.
+    #[pyo3(name = "argmax_no_axis")]
+    fn py_argmax_no_axis(&self) -> PyResult<usize> {
+        if self.len() == 0 {
+            return Err(empty_reduction("argmax"));
         }
+        Ok(self.argmax_no_axis())
     }
 
     /// The `*_axis0` / `*_axis1` methods read the array as rows x columns.
@@ -2388,6 +2526,9 @@ impl Array {
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn max<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
+        if self.len() == 0 && (self.ndim() == 2 || resolved.is_none()) {
+            return Err(empty_reduction("max"));
+        }
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 4)?;
@@ -2426,6 +2567,9 @@ impl Array {
     #[pyo3(signature = (axis=None, keepdims=false))]
     pub fn min<'py>(&self, py: Python<'py>, axis: Option<isize>, keepdims: bool) -> PyResult<Bound<'py, PyAny>> {
         let resolved = resolve_axis(axis, self.ndim())?;
+        if self.len() == 0 && (self.ndim() == 2 || resolved.is_none()) {
+            return Err(empty_reduction("min"));
+        }
         if let Some(axis_index) = resolved {
             if self.ndim() != 2 {
                 let result = reduce_nd_axis(self, axis_index, keepdims, 5)?;
@@ -3532,18 +3676,18 @@ impl Array {
     // â”€â”€ Common 1D operations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
     /// Peak-to-peak (max - min).
-    pub fn ptp(&self) -> f64 {
+    pub fn ptp(&self) -> PyResult<f64> {
         let flat = self.to_contiguous();
         let data = flat.flat_f64();
-        if data.is_empty() { return 0.0; }
-        if data.iter().any(|x| x.is_nan()) { return f64::NAN; }
+        if data.is_empty() { return Err(empty_reduction("ptp")); }
+        if data.iter().any(|x| x.is_nan()) { return Ok(f64::NAN); }
         let mut lo = data[0];
         let mut hi = data[0];
         for &x in &data[1..] {
             if x < lo { lo = x; }
             if x > hi { hi = x; }
         }
-        hi - lo
+        Ok(hi - lo)
     }
 
     /// Indices of non-zero elements. Returns flat indices.
