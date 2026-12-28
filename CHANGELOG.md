@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `Array.min`, `max`, `ptp` and the `*_no_axis` reductions returned `inf`, `-inf` or `0` for an empty array; they now raise `ValueError`
+- The soft-target gradient of `cross_entropy_loss` had the wrong sign
+- `Tensor ** Tensor` raised `TypeError`, and `Tensor ** Array` silently dropped gradients; both operands are now differentiable
+- `Tensor.softmax` and `log_softmax` with `axis=0` on 2-D inputs, and loss targets with `requires_grad=True`, produced no gradient
 - `Array.floor`, `ceil`, `round` and `trunc` turned NaN into `0` and replaced infinities and large values with an integer limit
 - `Array.ptp` gave a position-dependent result when the data held NaN; it now returns NaN
 - `Array.percentile` panicked for `q` above 100; `q` outside 0–100 now raises `ValueError`
