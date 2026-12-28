@@ -1188,6 +1188,85 @@ fn copy_strided_tiled<T: Copy + Send + Sync>(
             Array::from_flat(data, shape)
         }
     }
+
+    /// NumPy basic-indexing assignment: ints, slices and tuples of them, with a
+    /// scalar or a value broadcastable to the selected shape.
+    fn assign_basic(&mut self, key: &Bound<'_, PyAny>, val: &Bound<'_, PyAny>) -> PyResult<()> {
+        let unsupported = || {
+            pyo3::exceptions::PyTypeError::new_err(format!(
+                "Unsupported __setitem__ key type: {}",
+                key.get_type().name().map(|s| s.to_string()).unwrap_or_else(|_| "unknown".to_string())
+            ))
+        };
+        let items: Vec<Bound<'_, PyAny>> = match key.downcast::<pyo3::types::PyTuple>() {
+            Ok(t) => t.iter().collect(),
+            Err(_) => vec![key.clone()],
+        };
+        if items.len() > self.ndim() {
+            return Err(pyo3::exceptions::PyIndexError::new_err("Too many indices"));
+        }
+
+        // Positions picked along each axis, and the shape a value must fit.
+        let mut picks: Vec<Vec<usize>> = Vec::with_capacity(self.ndim());
+        let mut target: Vec<usize> = Vec::new();
+        for (axis, &dim) in self.shape.iter().enumerate() {
+            let positions: Vec<usize> = match items.get(axis) {
+                None => (0..dim).collect(),
+                Some(item) => {
+                    if let Ok(slice) = item.downcast::<pyo3::types::PySlice>() {
+                        slice_positions(&slice.indices(dim as isize)?)
+                    } else if item.downcast::<pyo3::types::PyBool>().is_ok() {
+                        return Err(unsupported());
+                    } else if let Ok(i) = item.extract::<isize>() {
+                        let idx = if i < 0 { i + dim as isize } else { i };
+                        if idx < 0 || idx >= dim as isize {
+                            return Err(pyo3::exceptions::PyIndexError::new_err(format!(
+                                "Index {} out of bounds for axis {} with size {}",
+                                i, axis, dim
+                            )));
+                        }
+                        picks.push(vec![idx as usize]);
+                        continue; // an integer drops the axis
+                    } else {
+                        return Err(unsupported());
+                    }
+                }
+            };
+            target.push(positions.len());
+            picks.push(positions);
+        }
+
+        let count: usize = picks.iter().map(Vec::len).product();
+        let values: Vec<f64> = if let Ok(v) = val.extract::<f64>() {
+            vec![v; count]
+        } else {
+            let array = match val.extract::<PyRef<Array>>() {
+                Ok(a) => a.clone(),
+                Err(_) => val.py().get_type::<Array>().call1((val,))?.extract::<Array>()?,
+            };
+            array.broadcast_to(target)?.to_vec_f64()
+        };
+        if count == 0 {
+            return Ok(());
+        }
+
+        self.make_owned();
+        let mut cursor = vec![0usize; picks.len()];
+        for value in values {
+            let index: Vec<usize> = cursor.iter().zip(&picks).map(|(&c, p)| p[c]).collect();
+            let flat = self.flat_index(&index);
+            self.set_element_flat(flat, value);
+            // Advance the row-major odometer.
+            for axis in (0..cursor.len()).rev() {
+                cursor[axis] += 1;
+                if cursor[axis] < picks[axis].len() {
+                    break;
+                }
+                cursor[axis] = 0;
+            }
+        }
+        Ok(())
+    }
 }
 
 // ── Python API ───────────────────────────────────────────────────────────────
@@ -2706,25 +2785,8 @@ impl Array {
             }
         }
 
-        // Step 2: Scalar / multi-index path — key as Vec<usize>, val as f64
-        if let Ok(idx) = key.extract::<Vec<usize>>() {
-            if let Ok(v) = val.extract::<f64>() {
-                if idx.len() != self.ndim() {
-                    return Err(pyo3::exceptions::PyIndexError::new_err(
-                        "Wrong number of indices",
-                    ));
-                }
-                self.make_owned();
-                let fi = self.flat_index(&idx);
-                self.set_element_flat(fi, v);
-                return Ok(());
-            }
-        }
-
-        Err(pyo3::exceptions::PyTypeError::new_err(format!(
-            "Unsupported __setitem__ key type: {}",
-            key.get_type().name().map(|s| s.to_string()).unwrap_or_else(|_| "unknown".to_string())
-        )))
+        // Step 2: basic indexing — ints, slices and tuples of them
+        self.assign_basic(&key, &val)
     }
 
     /// Public take() method — mirrors np.take / ndarray.take
