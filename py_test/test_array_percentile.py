@@ -34,15 +34,12 @@ def test_percentile_endpoints_and_median(dtype):
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
-def test_percentile_and_median_preserve_nan_ordering(dtype):
-    source = np.array([1.0, np.nan, 3.0], dtype=dtype)
-    array = Array.from_numpy(source)
+def test_percentile_and_median_propagate_nan(dtype):
+    array = Array.from_numpy(np.array([1.0, np.nan, 3.0], dtype=dtype))
 
-    # Existing sortable-key ordering places NaN after finite positive values.
-    assert array.percentile(0.0) == 1.0
-    assert array.percentile(50.0) == 3.0
-    assert np.isnan(array.percentile(100.0))
-    assert array.median() == 3.0
+    for q in (0.0, 50.0, 100.0):
+        assert np.isnan(array.percentile(q))
+    assert np.isnan(array.median())
 
 
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])

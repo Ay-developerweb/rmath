@@ -7,8 +7,8 @@
 //! what every NumPy ≥ 1.0 reads.
 //!
 //! The buffer is *copied* on load — it is not memory-mapped (`mmap` is
-//! `Array.open`).  Fortran-ordered files are rejected with an actionable error
-//! rather than silently transposed, because our storage is row-major.  Save
+//! `Array.open`).  Fortran-ordered files are converted to row-major on load
+//! (`Array.open` maps the file as is, so it still rejects them).  Save
 //! round-trips dtype: an `Array` backed by 32-bit storage writes `'<f4'`, so
 //! `a.save("x.npy")` then `np.load` gives `float32` and no precision is lost.
 //!
@@ -377,22 +377,33 @@ fn int_items_to_f64(data: &[u8], n: usize, kind: NpyKind, little: bool) -> Resul
 
 /// Turn a parsed header plus its payload bytes into a fresh `Array` (f64).
 ///
-/// Rejects Fortran order (we are row-major) and validates that the payload
-/// holds exactly `prod(shape)` items.
+/// Converts Fortran order to row-major and validates that the payload holds
+/// `prod(shape)` items.
 pub fn npy_bytes_to_array(header: &NpyHeaderPrefix, data: &[u8]) -> Result<Array, String> {
+    let mut shape = header.shape.clone();
     if header.fortran {
-        return Err(
-            "npy file is Fortran-ordered; re-save it row-major with \
-             np.save(path, np.ascontiguousarray(x))"
-                .to_string(),
-        );
+        // Column-major data of `shape` is row-major data of the reversed shape.
+        shape.reverse();
     }
-    let n: usize = header.shape.iter().product();
+    let arr = row_major_array(header, shape, data)?;
+    Ok(if header.fortran {
+        arr.transpose_full_internal().to_contiguous()
+    } else {
+        arr
+    })
+}
+
+fn row_major_array(
+    header: &NpyHeaderPrefix,
+    shape: Vec<usize>,
+    data: &[u8],
+) -> Result<Array, String> {
+    let n: usize = shape.iter().product();
     let need = n * header.itemsize;
     if data.len() < need {
         return Err(format!(
             "npy data truncated: need {need} bytes for shape {:?}, got {}",
-            header.shape,
+            shape,
             data.len()
         ));
     }
@@ -416,7 +427,7 @@ pub fn npy_bytes_to_array(header: &NpyHeaderPrefix, data: &[u8]) -> Result<Array
                 u32::from_be_bytes(b)
             }));
         }
-        return Ok(Array::from_flat_f32(f32s, header.shape.clone()));
+        return Ok(Array::from_flat_f32(f32s, shape.clone()));
     }
     let vals: Vec<f64> = match header.kind {
         NpyKind::F64 => {
@@ -441,7 +452,7 @@ pub fn npy_bytes_to_array(header: &NpyHeaderPrefix, data: &[u8]) -> Result<Array
             vals.len()
         ));
     }
-    Ok(Array::from_flat(vals, header.shape.clone()))
+    Ok(Array::from_flat(vals, shape.clone()))
 }
 
 // ---------------------------------------------------------------------------
@@ -698,8 +709,7 @@ impl Array {
 
     /// `Array.load_npy(path)` — read a `.npy` file (static method).
     ///
-    /// Accepts versions 1.0/2.0/3.0, C and (by value-order conversion) rejects
-    /// Fortran order with a clear message.  Returns a float64 `Array`.
+    /// Accepts versions 1.0/2.0/3.0 in C or Fortran order.
     #[staticmethod]
     #[pyo3(signature = (path))]
     pub fn load_npy(path: &str) -> PyResult<Array> {

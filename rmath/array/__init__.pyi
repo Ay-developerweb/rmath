@@ -2419,7 +2419,7 @@ class Array:
         ...
     def nanstd(self) -> float:
         """
-        Standard deviation ignoring NaN values (population, ddof=0).
+        Sample standard deviation ignoring NaN values (ddof=1).
         """
         ...
     def nansum(self) -> float:
@@ -2429,7 +2429,7 @@ class Array:
         ...
     def nanvar(self) -> float:
         """
-        Variance ignoring NaN values (population, ddof=0).
+        Sample variance ignoring NaN values (ddof=1).
         """
         ...
     def nll_loss(self, labels: Any, ignore_index: int = ..., weight: Optional[Any] = None, reduction: str = "mean") -> Any:
