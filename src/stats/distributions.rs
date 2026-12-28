@@ -7,6 +7,17 @@ use statrs::statistics::Distribution;
 
 const PAR_THRESHOLD: usize = 8_192;
 
+/// Reject probabilities outside [0, 1]; NaN passes through.
+fn check_probability(q: f64) -> PyResult<()> {
+    if !q.is_nan() && !(0.0..=1.0).contains(&q) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "ppf requires 0 <= q <= 1, got {}",
+            q
+        )));
+    }
+    Ok(())
+}
+
 /// Normal (Gaussian) distribution: N(μ, σ).
 ///
 /// The probability density function is given by:
@@ -44,7 +55,10 @@ impl Normal {
         0.5 * libm::erfc(-z)
     }
     /// Percent point function (inverse CDF) at `x`.
-    pub fn ppf(&self, x: f64) -> f64 { self.inner.inverse_cdf(x) }
+    pub fn ppf(&self, x: f64) -> PyResult<f64> {
+        check_probability(x)?;
+        Ok(if x.is_nan() { x } else { self.inner.inverse_cdf(x) })
+    }
     /// Theoretical mean of the distribution.
     pub fn mean(&self) -> f64 { self.inner.mean().unwrap_or(f64::NAN) }
     
@@ -102,8 +116,17 @@ impl StudentT {
         }
     }
     pub fn pdf(&self, x: f64) -> f64 { self.inner.pdf(x) }
-    pub fn cdf(&self, x: f64) -> f64 { self.inner.cdf(x) }
-    pub fn ppf(&self, x: f64) -> f64 { self.inner.inverse_cdf(x) }
+    /// Cumulative distribution function at `x` (P(X <= x)).
+    pub fn cdf(&self, x: f64) -> f64 {
+        let z = (x - self.inner.location()) / self.inner.scale();
+        super::student_t::cdf(z, self.inner.freedom())
+    }
+    /// Percent point function (inverse CDF) at `x`.
+    pub fn ppf(&self, x: f64) -> PyResult<f64> {
+        check_probability(x)?;
+        let t = super::student_t::quantile(x, self.inner.freedom());
+        Ok(self.inner.location() + self.inner.scale() * t)
+    }
     /// Sample `n` values from the distribution into a high-performance Vector.
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
@@ -160,7 +183,15 @@ impl Poisson {
     /// Probability mass function at `k`.
     pub fn pmf(&self, k: u64) -> f64 { self.inner.pmf(k) }
     /// Cumulative distribution function at `k`.
-    pub fn cdf(&self, k: f64) -> f64 { self.inner.cdf(k.floor() as u64) }
+    pub fn cdf(&self, k: f64) -> f64 {
+        if k.is_nan() {
+            k
+        } else if k < 0.0 {
+            0.0
+        } else {
+            self.inner.cdf(k.floor() as u64)
+        }
+    }
     /// Sample `n` values from the distribution into a high-performance Vector.
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
@@ -215,7 +246,10 @@ impl Exponential {
     }
     pub fn pdf(&self, x: f64) -> f64 { self.inner.pdf(x) }
     pub fn cdf(&self, x: f64) -> f64 { self.inner.cdf(x) }
-    pub fn ppf(&self, x: f64) -> f64 { self.inner.inverse_cdf(x) }
+    pub fn ppf(&self, x: f64) -> PyResult<f64> {
+        check_probability(x)?;
+        Ok(-(-x).ln_1p() / self.inner.rate())
+    }
     /// Sample `n` values from the distribution into a high-performance Vector.
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).

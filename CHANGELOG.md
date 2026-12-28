@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- `StudentT.cdf` and `ppf` are accurate for large degrees of freedom and far tails, and `ppf` no longer hangs.
+- `Normal`, `StudentT` and `Exponential` `ppf` raise `ValueError` for probabilities outside [0, 1].
+- `Poisson.cdf` returns 0 for negative `k`.
+- `linear_regression` rejects `x` and `y` of different lengths.
+- `spearman_correlation` returns NaN for data containing NaN.
+- `skewness`, `kurtosis` and `describe` no longer overflow or underflow on very large or small data.
 - `Vector32.dot` returned NaN and integer `zip_map` truncated on mismatched lengths; both now raise `ValueError`
 - `Vector` and `Vector32` `median`/`percentile` now return NaN when the data holds NaN
 - `VectorInt32.sum` wrapped on overflow; it now returns the 64-bit total

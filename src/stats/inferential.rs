@@ -328,6 +328,10 @@ pub fn spearman_correlation(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResul
     if n != vy.len_internal() || n < 2 {
         return Err(pyo3::exceptions::PyValueError::new_err("Size mismatch or n < 2"));
     }
+    // NaN has no rank.
+    if vx.with_slice(|s| s.iter().any(|a| a.is_nan())) || vy.with_slice(|s| s.iter().any(|a| a.is_nan())) {
+        return Ok(f64::NAN);
+    }
     fn get_ranks(v: &Vector) -> Vector {
         let n = v.len_internal();
         let idx = v.argsort();
