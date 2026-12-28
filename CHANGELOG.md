@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- 1-D arrays accept integer and boolean lists as indices.
+- A float32 Tensor keeps a float32 gradient when the other operand is float64.
 - `clamp`/`clip` no longer panic on inverted or NaN bounds (arrays follow NumPy; scalar `clamp` raises on NaN bounds).
 - `convolve(mode='valid')` matches NumPy when the kernel is longer than the signal; `mode` now defaults to `"full"`.
 - `find_root_newton` raises `ValueError` when it does not converge; `tol` and `max_iter` have defaults. `Dual.val` and `Dual.der` are readable.
