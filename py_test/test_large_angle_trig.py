@@ -3,7 +3,7 @@ import pytest
 
 import rmath as rm
 
-ANGLES = [0.5, -3.0, 127.0, 129.0, 1e5, 1e6 + 1, -1e8 - 3, 1e15, 1e18, -1e22, 1e300]
+ANGLES = [0.5, -3.0, 15.9, 127.0, 1e5, 1e6 + 1, -1e8 - 3, 1e15, 1e18, -1e22, 1e300]
 
 
 @pytest.mark.parametrize("name", ["sin", "cos"])

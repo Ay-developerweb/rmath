@@ -373,7 +373,7 @@ pub fn fast_sin_f32(x: f32) -> f32 {
         return f32::NAN;
     }
     // Single-precision reduction loses accuracy quickly; reduce in f64.
-    if x.abs() > 128.0 {
+    if x.abs() > 16.0 {
         return fast_sin(x as f64) as f32;
     }
     let k = (x * TWO_OVER_PI_F32).round();
@@ -392,7 +392,7 @@ pub fn fast_cos_f32(x: f32) -> f32 {
         return f32::NAN;
     }
     // Single-precision reduction loses accuracy quickly; reduce in f64.
-    if x.abs() > 128.0 {
+    if x.abs() > 16.0 {
         return fast_cos(x as f64) as f32;
     }
     let k = (x * TWO_OVER_PI_F32).round();
