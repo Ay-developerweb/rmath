@@ -23,8 +23,8 @@ fn next_fast_len(min_len: usize) -> usize {
 
 /// Perform 1D convolution of two vectors using real-input FFTs.
 ///
-/// The public mode semantics are preserved: 'same' returns the signal length,
-/// and 'valid' is empty when the signal is shorter than the kernel.
+/// 'same' returns the signal length. 'valid' returns the fully overlapping part,
+/// `max(n, m) - min(n, m) + 1` values, as NumPy does.
 ///
 /// Examples:
 ///     >>> from rmath.vector import Vector
@@ -34,6 +34,7 @@ fn next_fast_len(min_len: usize) -> usize {
 ///     >>> convolve(s, k, 'full')
 ///     Vector([0, 1, 2, 3, 0])
 #[pyfunction]
+#[pyo3(signature = (signal, kernel, mode = "full"))]
 pub fn convolve(_py: Python<'_>, signal: &Vector, kernel: &Vector, mode: &str) -> PyResult<Vector> {
     signal.with_slice(|s| kernel.with_slice(|k| {
         let n = s.len();
@@ -81,11 +82,8 @@ pub fn convolve(_py: Python<'_>, signal: &Vector, kernel: &Vector, mode: &str) -
                 Ok(Vector::new(full_res[start..start + n].to_vec()))
             },
             "valid" => {
-                if n < m {
-                    return Ok(Vector::new(vec![]));
-                }
-                let start = m - 1;
-                let len = n - m + 1;
+                let start = n.min(m) - 1;
+                let len = n.max(m) - n.min(m) + 1;
                 Ok(Vector::new(full_res[start..start + len].to_vec()))
             },
             _ => Err(pyo3::exceptions::PyValueError::new_err("Invalid mode")),

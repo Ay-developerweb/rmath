@@ -1331,7 +1331,7 @@ impl Vector32 {
 
     pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: f32, max: f32) -> Bound<'py, Self> {
         slf.borrow_mut().with_mut_slice(|s| {
-            for x in s.iter_mut() { *x = x.clamp(min, max); }
+            for x in s.iter_mut() { *x = crate::clip_value(*x, min, max); }
         });
         slf.clone()
     }
@@ -3110,7 +3110,7 @@ impl VectorInt {
 
     pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: i64, max: i64) -> Bound<'py, Self> {
         slf.borrow_mut().with_mut_slice(|s| {
-            for x in s.iter_mut() { *x = (*x).clamp(min, max); }
+            for x in s.iter_mut() { *x = crate::clip_value(*x, min, max); }
         });
         slf.clone()
     }
@@ -4254,7 +4254,7 @@ impl VectorInt32 {
 
     pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: i32, max: i32) -> Bound<'py, Self> {
         slf.borrow_mut().with_mut_slice(|s| {
-            for x in s.iter_mut() { *x = (*x).clamp(min, max); }
+            for x in s.iter_mut() { *x = crate::clip_value(*x, min, max); }
         });
         slf.clone()
     }

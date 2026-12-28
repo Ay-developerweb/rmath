@@ -17,6 +17,20 @@ mod calculus;
 mod rng;
 
 /// RMath: A high-performance, multi-threaded mathematical toolkit in Rust.
+/// NumPy-style clip: never panics. A NaN bound gives NaN, inverted bounds give `hi`.
+/// (`x != x` is the NaN test that also compiles for integers.)
+#[allow(clippy::eq_op)]
+pub(crate) fn clip_value<T: PartialOrd + Copy>(x: T, lo: T, hi: T) -> T {
+    if lo != lo {
+        return lo;
+    }
+    if hi != hi {
+        return hi;
+    }
+    let y = if x < lo { lo } else { x };
+    if y > hi { hi } else { y }
+}
+
 #[pymodule]
 fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();

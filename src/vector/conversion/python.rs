@@ -300,6 +300,13 @@ impl VectorInt {
     }
 
     pub fn zip_map(&self, other: &VectorInt, f: &Bound<'_, PyAny>) -> PyResult<VectorInt> {
+        if self.len_internal() != other.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "zip_map: length mismatch: {} vs {}",
+                self.len_internal(),
+                other.len_internal()
+            )));
+        }
         self.with_slice(|a| {
             other.with_slice(|b| {
                 let out: Vec<i64> = a.iter().zip(b.iter())
@@ -324,6 +331,13 @@ impl VectorInt32 {
     }
 
     pub fn zip_map(&self, other: &VectorInt32, f: &Bound<'_, PyAny>) -> PyResult<VectorInt32> {
+        if self.len_internal() != other.len_internal() {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "zip_map: length mismatch: {} vs {}",
+                self.len_internal(),
+                other.len_internal()
+            )));
+        }
         self.with_slice(|a| {
             other.with_slice(|b| {
                 let out: Vec<i32> = a.iter().zip(b.iter())

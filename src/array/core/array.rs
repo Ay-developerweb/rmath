@@ -1164,7 +1164,10 @@ fn copy_strided_tiled<T: Copy + Send + Sync>(
     /// Internal helper: select rows by index array, returning a new contiguous Array.
     fn take_rows(&self, indices: &[usize]) -> Array {
         let nrows = indices.len();
-        let ncols = self.ncols();
+        // Values per row: 1 for a 1-D array.
+        let ncols: usize = self.shape[1..].iter().product();
+        let mut shape = self.shape.clone();
+        shape[0] = nrows;
         if self.is_f32() {
             let mut data = Vec::with_capacity(nrows * ncols);
             let contig = self.to_contiguous();
@@ -1173,7 +1176,7 @@ fn copy_strided_tiled<T: Copy + Send + Sync>(
                 let row_start = i * ncols;
                 data.extend_from_slice(&d[row_start..row_start + ncols]);
             }
-            Array::from_flat_f32(data, vec![nrows, ncols])
+            Array::from_flat_f32(data, shape)
         } else {
             let mut data = Vec::with_capacity(nrows * ncols);
             let contig = self.to_contiguous();
@@ -1182,7 +1185,7 @@ fn copy_strided_tiled<T: Copy + Send + Sync>(
                 let row_start = i * ncols;
                 data.extend_from_slice(&d[row_start..row_start + ncols]);
             }
-            Array::from_flat(data, vec![nrows, ncols])
+            Array::from_flat(data, shape)
         }
     }
 }
@@ -1757,8 +1760,8 @@ impl Array {
             return Ok(self.clone().into_pyobject(py)?.into_any().unbind());
         }
 
-        // ── 2D-specific patterns (guarded) ──
-        if self.ndim() == 2 {
+        // ── List indexing selects along the first axis (1-D and 2-D) ──
+        if self.ndim() == 1 || self.ndim() == 2 {
 
         // Pattern A — Boolean mask: X[mask]
         if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
@@ -1768,11 +1771,11 @@ impl Array {
                     .map(|item| item.extract::<bool>())
                     .collect::<PyResult<Vec<bool>>>()
                 {
-                    if mask.len() != self.nrows() {
+                    if mask.len() != self.shape[0] {
                         return Err(pyo3::exceptions::PyValueError::new_err(format!(
                             "Boolean mask length {} != number of rows {}",
                             mask.len(),
-                            self.nrows()
+                            self.shape[0]
                         )));
                     }
                     let indices: Vec<usize> = mask
@@ -1794,7 +1797,7 @@ impl Array {
                     .map(|item| item.extract::<isize>())
                     .collect::<PyResult<Vec<isize>>>()
                 {
-                    let nrows = self.nrows() as isize;
+                    let nrows = self.shape[0] as isize;
                     let mut indices = Vec::with_capacity(raw.len());
                     for &i in &raw {
                         let idx = if i < 0 { i + nrows } else { i };
@@ -1802,7 +1805,7 @@ impl Array {
                             return Err(pyo3::exceptions::PyIndexError::new_err(format!(
                                 "Index {} out of bounds for rows {}",
                                 i,
-                                self.nrows()
+                                self.shape[0]
                             )));
                         }
                         indices.push(idx as usize);
@@ -1811,6 +1814,10 @@ impl Array {
                 }
             }
         }
+        }
+
+        // ── 2D-specific patterns (guarded) ──
+        if self.ndim() == 2 {
 
         // Pattern C — NumPy ndarray key: X[np.array([...])]
         if let Ok(flat) = key.call_method0("flatten") {

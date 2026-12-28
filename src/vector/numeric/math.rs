@@ -159,7 +159,7 @@ impl Vector {
     }
     /// Clamp each element to [lo, hi].
     pub fn clip(&self, lo: f64, hi: f64) -> Self {
-        self.map_internal(move |x| x.clamp(lo, hi))
+        self.map_internal(move |x| crate::clip_value(x, lo, hi))
     }
     /// Element-wise power with a scalar exponent.
     pub fn pow_scalar(&self, exp: f64) -> Self {
@@ -249,7 +249,7 @@ impl Vector32 {
     pub fn signum(&self) -> Vector32 { self.map_internal(|x| if x == 0.0 { 0.0 } else { x.signum() }) }
     pub fn recip(&self) -> Vector32 { self.map_internal(|x| x.recip()) }
 
-    pub fn clamp(&self, lo: f32, hi: f32) -> Vector32 { self.map_internal(move |x| x.clamp(lo, hi)) }
+    pub fn clamp(&self, lo: f32, hi: f32) -> Vector32 { self.map_internal(move |x| crate::clip_value(x, lo, hi)) }
     pub fn clip(&self, lo: f32, hi: f32) -> Vector32 { self.clamp(lo, hi) }
     pub fn hypot_scalar(&self, y: f32) -> Vector32 { self.map_internal(move |x| x.hypot(y)) }
     pub fn atan2_scalar(&self, x: f32) -> Vector32 { self.map_internal(move |y| y.atan2(x)) }

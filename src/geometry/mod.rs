@@ -76,6 +76,10 @@ pub fn minkowski_distance(v1_any: Bound<'_, PyAny>, v2_any: Bound<'_, PyAny>, p:
         if s1.len() != s2.len() {
             return Err(pyo3::exceptions::PyValueError::new_err("Dimension mismatch"));
         }
+        if p == f64::INFINITY {
+            return Ok(s1.iter().zip(s2.iter()).map(|(a, b)| (a - b).abs())
+                .fold(0.0, |m, x| if x > m || x.is_nan() { x } else { m }));
+        }
         let sum: f64 = if s1.len() < 1024 {
             s1.iter().zip(s2.iter()).map(|(a, b)| (a - b).abs().powf(p)).sum()
         } else {

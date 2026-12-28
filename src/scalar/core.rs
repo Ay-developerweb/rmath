@@ -205,7 +205,7 @@ impl Scalar {
     ///
     /// If `low > high`, raises `ValueError`.
     pub fn clamp(&self, low: f64, high: f64) -> PyResult<Scalar> {
-        if low > high {
+        if low > high || low.is_nan() || high.is_nan() {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "clamp: low must be <= high",
             ));

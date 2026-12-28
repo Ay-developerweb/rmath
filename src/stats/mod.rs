@@ -1,6 +1,7 @@
 pub mod descriptive;
 pub mod inferential;
 pub mod regression;
+mod student_t;
 pub mod distributions;
 
 use pyo3::prelude::*;

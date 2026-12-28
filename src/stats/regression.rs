@@ -19,6 +19,11 @@ pub fn linear_regression(x: Bound<'_, PyAny>, y: Bound<'_, PyAny>) -> PyResult<H
     let vx = super::extract_to_vector(&x)?;
     let vy = super::extract_to_vector(&y)?;
     
+    if vx.len_internal() != vy.len_internal() {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "linear_regression requires x and y of the same length",
+        ));
+    }
     let n = vx.len_internal() as f64;
     if n < 2.0 {
         return Err(pyo3::exceptions::PyValueError::new_err("Need at least 2 points for regression"));

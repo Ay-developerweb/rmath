@@ -148,7 +148,8 @@ pub struct Adam {
     decoupled: bool,
     m: Vec<Array>,
     v: Vec<Array>,
-    t: usize,
+    /// Steps taken by each parameter; one without a gradient does not advance.
+    t: Vec<usize>,
 }
 
 impl Adam {
@@ -159,7 +160,8 @@ impl Adam {
         };
         let m = params.iter().map(zeros).collect();
         let v = params.iter().map(zeros).collect();
-        Adam { params, lr, beta1, beta2, eps, weight_decay, decoupled, m, v, t: 0 }
+        let t = vec![0; params.len()];
+        Adam { params, lr, beta1, beta2, eps, weight_decay, decoupled, m, v, t }
     }
 }
 
@@ -181,8 +183,6 @@ impl Adam {
     }
 
     pub fn step(&mut self) -> PyResult<()> {
-        self.t += 1;
-        let t = self.t as i32;
         let beta1 = self.beta1;
         let beta2 = self.beta2;
         let eps = self.eps;
@@ -190,15 +190,16 @@ impl Adam {
         let wd = self.weight_decay;
         let decoupled = self.decoupled;
 
-        // Correct bias
-        let bias_correction1 = 1.0 - beta1.powi(t);
-        let bias_correction2 = 1.0 - beta2.powi(t);
-        let lr_t = lr * bias_correction2.sqrt() / bias_correction1;
-
         for i in 0..self.params.len() {
             let param = &mut self.params[i];
             let grad_opt = param.grad();
             if let Some(grad) = grad_opt {
+                // Bias correction as in PyTorch: eps is added after v is corrected.
+                self.t[i] += 1;
+                let t = i32::try_from(self.t[i]).unwrap_or(i32::MAX);
+                let step_size = lr / (1.0 - beta1.powi(t));
+                let v_scale = 1.0 / (1.0 - beta2.powi(t)).sqrt();
+
                 let mut p_lock = param.data_ptr.write().unwrap();
                 param.bump_version();
                 let is_f32 = p_lock.is_f32();
@@ -211,7 +212,8 @@ impl Adam {
                     let b1 = beta1 as f32;
                     let b2 = beta2 as f32;
                     let ep = eps as f32;
-                    let lt = lr_t as f32;
+                    let lt = step_size as f32;
+                    let vs = v_scale as f32;
                     let wd32 = wd as f32;
                     let lr32 = lr as f32;
 
@@ -224,7 +226,7 @@ impl Adam {
                             if decoupled { *p *= 1.0 - lr32 * wd32; }
                             *m = b1 * (*m) + (1.0 - b1) * g;
                             *v = b2 * (*v) + (1.0 - b2) * g * g;
-                            *p -= lt * (*m) / ((*v).sqrt() + ep);
+                            *p -= lt * (*m) / ((*v).sqrt() * vs + ep);
                         });
                 } else {
                     let g_data = grad.to_vec_f64();
@@ -242,7 +244,7 @@ impl Adam {
                             if decoupled { *p *= 1.0 - lr * wd; }
                             *m = beta1 * (*m) + (1.0 - beta1) * g;
                             *v = beta2 * (*v) + (1.0 - beta2) * g * g;
-                            *p -= lr_t * (*m) / ((*v).sqrt() + eps);
+                            *p -= step_size * (*m) / ((*v).sqrt() * v_scale + eps);
                         });
                 }
             }

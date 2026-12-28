@@ -616,12 +616,7 @@ impl Vector {
             s.iter().any(|x| x.is_nan())
         };
         if has_nan {
-            s.sort_unstable_by(cmp);
-            if n % 2 == 1 {
-                s[n / 2]
-            } else {
-                (s[n / 2 - 1] + s[n / 2]) / 2.0
-            }
+            return f64::NAN;
         } else if n % 2 == 1 {
             let (_, mid, _) = s.select_nth_unstable_by(n / 2, cmp);
             *mid
@@ -643,6 +638,9 @@ impl Vector {
             return Ok(f64::NAN);
         }
         let mut s = self.with_slice(|sl| sl.to_vec());
+        if s.iter().any(|x| x.is_nan()) {
+            return Ok(f64::NAN);
+        }
         s.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let pos = (q / 100.0) * (n - 1) as f64;
         let lo = pos.floor() as usize;
@@ -786,6 +784,11 @@ impl Vector {
     }
 
     pub fn norm_lp(&self, p: f64) -> f64 {
+        if p == f64::INFINITY {
+            return self.with_slice(|s| {
+                s.iter().map(|x| x.abs()).fold(0.0, |m, x| if x > m || x.is_nan() { x } else { m })
+            });
+        }
         match &self.storage {
             VectorStorage::Projected { mapping, count } => {
                 let n = *count;
@@ -1148,6 +1151,7 @@ impl Vector32 {
         let n = self.len_internal();
         if n == 0 { return f32::NAN; }
         let mut sorted = self.to_list();
+        if sorted.iter().any(|x| x.is_nan()) { return f32::NAN; }
         sorted.sort_unstable_by_key(|&x| f32_to_sortable_u32(x));
         if n % 2 == 1 {
             sorted[n / 2]
@@ -1163,6 +1167,7 @@ impl Vector32 {
         let n = self.len_internal();
         if n == 0 { return Ok(f32::NAN); }
         let mut sorted = self.to_list();
+        if sorted.iter().any(|x| x.is_nan()) { return Ok(f32::NAN); }
         sorted.sort_unstable_by_key(|&x| f32_to_sortable_u32(x));
         let pos = (q / 100.0) * (n - 1) as f32;
         let lo = pos.floor() as usize;
@@ -1172,7 +1177,7 @@ impl Vector32 {
     }
 
     pub fn norm(&self) -> f32 {
-        self.dot(self).sqrt()
+        self.with_slice(|s| s.iter().map(|x| x * x).sum::<f32>()).sqrt()
     }
 
     pub fn norm_l1(&self) -> f32 {
@@ -1187,16 +1192,23 @@ impl Vector32 {
         if p <= 0.0 {
             return Err(pyo3::exceptions::PyValueError::new_err("p must be > 0"));
         }
+        if p.is_infinite() {
+            return Ok(self.norm_inf());
+        }
         let sum_p: f32 = self.with_slice(|s| s.iter().map(|x| x.abs().powf(p)).sum());
         Ok(sum_p.powf(1.0 / p))
     }
 
-    pub fn dot(&self, other: &Vector32) -> f32 {
+    pub fn dot(&self, other: &Vector32) -> PyResult<f32> {
         let n = self.len_internal();
         if n != other.len_internal() {
-            return f32::NAN;
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "dot: Vectors must have the same length: {} vs {}",
+                n,
+                other.len_internal()
+            )));
         }
-        self.with_slice(|s1| {
+        Ok(self.with_slice(|s1| {
             other.with_slice(|s2| {
                 if n >= PAR_THRESHOLD_F32 {
                     s1.par_iter().zip(s2.par_iter()).map(|(&a, &b)| a * b).sum()
@@ -1204,7 +1216,7 @@ impl Vector32 {
                     s1.iter().zip(s2.iter()).map(|(&a, &b)| a * b).sum()
                 }
             })
-        })
+        }))
     }
 }
 
@@ -1233,12 +1245,8 @@ impl VectorInt {
         self.with_slice(|s| {
             let mut data = s.to_vec();
             for _ in 0..n {
-                if data.len() <= 1 { break; }
-                let mut new_data = Vec::with_capacity(data.len() - 1);
-                for i in 1..data.len() {
-                    new_data.push(data[i] - data[i - 1]);
-                }
-                data = new_data;
+                if data.is_empty() { break; }
+                data = data.windows(2).map(|w| w[1] - w[0]).collect();
             }
             VectorInt::new(data)
         })
@@ -1272,12 +1280,8 @@ impl VectorInt32 {
         self.with_slice(|s| {
             let mut data = s.to_vec();
             for _ in 0..n {
-                if data.len() <= 1 { break; }
-                let mut new_data = Vec::with_capacity(data.len() - 1);
-                for i in 1..data.len() {
-                    new_data.push(data[i] - data[i - 1]);
-                }
-                data = new_data;
+                if data.is_empty() { break; }
+                data = data.windows(2).map(|w| w[1] - w[0]).collect();
             }
             VectorInt32::new(data)
         })
@@ -1450,12 +1454,12 @@ impl VectorInt {
 impl VectorInt32 {
     // ── Reductions ──────────────────────────────────────────────────────────
 
-    pub fn sum(&self) -> i32 {
+    pub fn sum(&self) -> i64 {
         self.with_slice(|s| {
             if s.len() >= PAR_THRESHOLD_I32 {
-                s.par_iter().copied().sum()
+                s.par_iter().map(|&x| i64::from(x)).sum()
             } else {
-                s.iter().copied().sum()
+                s.iter().map(|&x| i64::from(x)).sum()
             }
         })
     }
@@ -1496,7 +1500,7 @@ impl VectorInt32 {
         }))
     }
 
-    pub fn vsum(&self) -> i32 { self.sum() }
+    pub fn vsum(&self) -> i64 { self.sum() }
 
     pub fn vmin(&self) -> PyResult<i32> { self.min() }
 

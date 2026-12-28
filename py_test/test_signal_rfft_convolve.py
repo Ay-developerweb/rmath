@@ -73,7 +73,7 @@ def test_convolve_same_and_valid_match_numpy_when_signal_is_not_shorter(
     np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=1e-12)
 
 
-def test_convolve_shorter_signal_preserves_existing_mode_semantics():
+def test_convolve_shorter_signal():
     signal = np.array([2.0], dtype=np.float64)
     kernel = np.array([1.0, -2.0, 3.0, 0.5, 4.0], dtype=np.float64)
     signal_vector = Vector(signal.tolist())
@@ -84,8 +84,7 @@ def test_convolve_shorter_signal_preserves_existing_mode_semantics():
         full, np.convolve(signal, kernel, mode="full"), rtol=1e-9, atol=1e-12
     )
 
-    # These shorter-signal results intentionally differ from NumPy's 'same'
-    # and 'valid': preserve rmath's established output lengths and slicing.
+    # 'same' keeps the signal length, unlike NumPy.
     start = (len(kernel) - 1) // 2
     expected_same = full[start:start + len(signal)]
     same = np.asarray(convolve(signal_vector, kernel_vector, "same"))
@@ -93,7 +92,9 @@ def test_convolve_shorter_signal_preserves_existing_mode_semantics():
     np.testing.assert_allclose(same, expected_same, rtol=1e-9, atol=1e-12)
 
     valid = np.asarray(convolve(signal_vector, kernel_vector, "valid"))
-    assert valid.size == 0
+    np.testing.assert_allclose(
+        valid, np.convolve(signal, kernel, mode="valid"), rtol=1e-9, atol=1e-12
+    )
 
 
 @pytest.mark.parametrize("mode", ["full", "same", "valid"])

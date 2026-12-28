@@ -11,9 +11,12 @@ use pyo3::prelude::*;
 ///     >>> is_point_in_polygon(1, 1, poly_x, poly_y)
 ///     True
 #[pyfunction]
-pub fn is_point_in_polygon(x: f64, y: f64, poly_x: Vec<f64>, poly_y: Vec<f64>) -> bool {
+pub fn is_point_in_polygon(x: f64, y: f64, poly_x: Vec<f64>, poly_y: Vec<f64>) -> PyResult<bool> {
     let n = poly_x.len();
-    if n != poly_y.len() || n < 3 { return false; }
+    if n != poly_y.len() {
+        return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch"));
+    }
+    if n < 3 { return Ok(false); }
     
     let mut inside = false;
     let mut j = n - 1;
@@ -24,7 +27,7 @@ pub fn is_point_in_polygon(x: f64, y: f64, poly_x: Vec<f64>, poly_y: Vec<f64>) -
         }
         j = i;
     }
-    inside
+    Ok(inside)
 }
 
 use crate::array::core::Array;
@@ -69,7 +72,10 @@ pub fn convex_hull<'py>(py: Python<'py>, arg1: Bound<'py, PyAny>, arg2: Option<B
 
     let n = pts_x.len();
     if n != pts_y.len() { return Err(pyo3::exceptions::PyValueError::new_err("Length mismatch")); }
-    
+    if pts_x.iter().chain(pts_y.iter()).any(|v| v.is_nan()) {
+        return Err(pyo3::exceptions::PyValueError::new_err("convex_hull does not accept NaN"));
+    }
+
     if n < 3 {
         return if is_array {
             let data: Vec<f64> = pts_x.into_iter().zip(pts_y.into_iter()).flat_map(|(x, y)| vec![x, y]).collect();

@@ -12,6 +12,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- 1-D arrays accept integer and boolean lists as indices.
+- A float32 Tensor keeps a float32 gradient when the other operand is float64.
+- `clamp`/`clip` no longer panic on inverted or NaN bounds (arrays follow NumPy; scalar `clamp` raises on NaN bounds).
+- `convolve(mode='valid')` matches NumPy when the kernel is longer than the signal; `mode` now defaults to `"full"`.
+- `find_root_newton` raises `ValueError` when it does not converge; `tol` and `max_iter` have defaults. `Dual.val` and `Dual.der` are readable.
+- `Quaternion.rotate_vector` no longer scales by the squared norm.
+- `convex_hull` rejects NaN and `is_point_in_polygon` rejects mismatched lists.
+- `Adam`/`AdamW` follow PyTorch's bias correction and count steps per parameter.
+- `integrate_simpson_array` is exact for cubics with an even number of points; `integrate_simpson(n=0)` raises.
+- `StudentT.cdf` and `ppf` are accurate for large degrees of freedom and far tails, and `ppf` no longer hangs.
+- `Normal`, `StudentT` and `Exponential` `ppf` raise `ValueError` for probabilities outside [0, 1].
+- `Poisson.cdf` returns 0 for negative `k`.
+- `linear_regression` rejects `x` and `y` of different lengths.
+- `spearman_correlation` returns NaN for data containing NaN.
+- `skewness`, `kurtosis` and `describe` no longer overflow or underflow on very large or small data.
+- `Vector32.dot` returned NaN and integer `zip_map` truncated on mismatched lengths; both now raise `ValueError`
+- `Vector` and `Vector32` `median`/`percentile` now return NaN when the data holds NaN
+- `VectorInt32.sum` wrapped on overflow; it now returns the 64-bit total
+- `norm_lp(inf)` and `minkowski_distance(p=inf)` returned 1.0
+- `VectorInt.diff` kept one value for large orders; `from_numpy` rejected strided input and flattened 2-D; the `VectorInt` constructor turned NaN into 0 and saturated huge values
 - `Array.min`, `max`, `ptp` and the `*_no_axis` reductions returned `inf`, `-inf` or `0` for an empty array; they now raise `ValueError`
 - The soft-target gradient of `cross_entropy_loss` had the wrong sign
 - `Tensor ** Tensor` raised `TypeError`, and `Tensor ** Array` silently dropped gradients; both operands are now differentiable

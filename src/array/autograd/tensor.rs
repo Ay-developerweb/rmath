@@ -2828,6 +2828,12 @@ impl Tensor {
         } else {
             grad.clone()
         };
+        // A gradient has its Tensor's dtype, whatever the other operand was.
+        let dtype = if self.is_f32_data() { "float32" } else { "float64" };
+        let target_grad = match target_grad.cast_numeric(dtype) {
+            Ok(cast) => cast,
+            Err(_) => target_grad,
+        };
         let mut g = self.grad.lock().unwrap();
         if let Some(existing) = g.as_mut() {
             existing.add_assign_array(&target_grad).unwrap();

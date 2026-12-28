@@ -61,6 +61,17 @@ impl WelfordState {
     }
 }
 
+/// Divisor that keeps third and fourth powers of very large or very small data
+/// in range. 1.0 for ordinary data, so those results are unchanged.
+fn moment_scale(data: &[f64]) -> f64 {
+    let max = data.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    if max.is_finite() && max > 0.0 && !(1e-60..=1e60).contains(&max) {
+        max
+    } else {
+        1.0
+    }
+}
+
 macro_rules! dispatch_stats_op {
     ($data:expr, $slice:ident, $body:block) => {{
         let __v = super::extract_to_vector(&$data)?;
@@ -86,17 +97,18 @@ pub fn describe(data: Bound<'_, PyAny>) -> PyResult<HashMap<String, f64>> {
             return Err(pyo3::exceptions::PyValueError::new_err("Cannot describe empty dataset"));
         }
 
+        let scale = moment_scale(slice);
         let state = slice.par_iter()
-            .map(|&x| WelfordState::new(x))
+            .map(|&x| WelfordState::new(x / scale))
             .reduce(|| WelfordState::empty(), WelfordState::combine);
 
         let mut res = HashMap::new();
         res.insert("count".to_string(), state.cnt);
-        res.insert("mean".to_string(), state.m1);
+        res.insert("mean".to_string(), state.m1 * scale);
         
         let var = if state.cnt > 1.0 { state.m2 / (state.cnt - 1.0) } else { 0.0 };
-        res.insert("variance".to_string(), var);
-        res.insert("std".to_string(), var.sqrt());
+        res.insert("variance".to_string(), var * scale * scale);
+        res.insert("std".to_string(), var.sqrt() * scale);
 
         // Both shape statistics are bias-corrected sample estimators (G1, G2).
         // NaN: NaN input, or too few observations (3 for G1, 4 for G2).
@@ -337,11 +349,12 @@ pub fn skewness(data: Bound<'_, PyAny>) -> PyResult<f64> {
             ));
         }
         let n = slice.len() as f64;
-        let m = slice.par_iter().sum::<f64>() / n;
-        let s = slice.par_iter().map(|&x| (x - m).powi(2)).sum::<f64>();
+        let scale = moment_scale(slice);
+        let m = slice.par_iter().map(|&x| x / scale).sum::<f64>() / n;
+        let s = slice.par_iter().map(|&x| (x / scale - m).powi(2)).sum::<f64>();
         if s == 0.0 { return Ok(0.0); }
         let std = (s / (n - 1.0)).sqrt();
-        let m3: f64 = slice.par_iter().map(|&x| ((x - m) / std).powi(3)).sum();
+        let m3: f64 = slice.par_iter().map(|&x| ((x / scale - m) / std).powi(3)).sum();
         Ok((n / ((n - 1.0) * (n - 2.0))) * m3)
     })
 }
