@@ -31,6 +31,36 @@ pub(crate) fn clip_value<T: PartialOrd + Copy>(x: T, lo: T, hi: T) -> T {
     if y > hi { hi } else { y }
 }
 
+/// Whether a norm or std computed directly needs no rescaling (NaN included).
+pub(crate) fn in_safe_range(x: f64) -> bool {
+    x.is_nan() || (x.is_finite() && x > 1e-140)
+}
+
+/// Squares of very large or very small values overflow or vanish. When the direct
+/// result `first` is unusable, apply `f` to the data divided by its largest
+/// magnitude and scale back. `f` must be homogeneous of degree one (norm, std).
+pub(crate) fn rescale_if_extreme(first: f64, data: &[f64], f: fn(&[f64]) -> f64) -> f64 {
+    if in_safe_range(first) {
+        return first;
+    }
+    let max = data.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    if !max.is_finite() || max == 0.0 {
+        return first;
+    }
+    let scaled: Vec<f64> = data.iter().map(|x| x / max).collect();
+    max * f(&scaled)
+}
+
+pub(crate) fn l2_of(data: &[f64]) -> f64 {
+    data.iter().map(|x| x * x).sum::<f64>().sqrt()
+}
+
+pub(crate) fn sample_std_of(data: &[f64]) -> f64 {
+    let n = data.len() as f64;
+    let mean = data.iter().sum::<f64>() / n;
+    (data.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1.0)).sqrt()
+}
+
 #[pymodule]
 fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();

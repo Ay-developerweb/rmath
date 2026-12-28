@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- `norm` and `std` of `Array` and `Vector` no longer return inf or 0 for very large or very small values.
+- Boolean-mask selection keeps float32.
 - `var`/`std` divide by N-1 everywhere, including `LazyPipeline` and `Array.nanvar`/`nanstd`; `LazyPipeline.pop_var`/`pop_std` give the N divisor.
 - `Array.median` and `Array.percentile` return NaN when the data contains NaN, like `Vector` and NumPy.
 - `Array.load_npy` reads Fortran-ordered files.

@@ -1572,7 +1572,11 @@ impl Array {
 
     /// Calculate the sample standard deviation of all elements in the array.
     pub fn std_no_axis(&self) -> f64 {
-        self.var_no_axis().sqrt()
+        let first = self.var_no_axis().sqrt();
+        if crate::in_safe_range(first) {
+            return first;
+        }
+        self.with_slice_f64(|d| crate::rescale_if_extreme(first, d, crate::sample_std_of))
     }
 
     /// Two-pass variance with pairwise (tree) summation in both passes.
@@ -3346,11 +3350,15 @@ impl Array {
     /// Euclidean norm (L2): sqrt(sum(xÂ²)).
     /// Hybrid: parallel chunked sum-of-squares for large, serial 8x unrolled for small.
     pub fn norm(&self) -> f64 {
-        if self.is_f32() && self.is_contiguous() {
-            return (sum_sq_f32(self.data_f32()) as f64).sqrt();
+        let first = if self.is_f32() && self.is_contiguous() {
+            (sum_sq_f32(self.data_f32()) as f64).sqrt()
+        } else {
+            sum_sq_f64(&self.to_contiguous().flat_f64()).sqrt()
+        };
+        if crate::in_safe_range(first) {
+            return first;
         }
-        let flat = self.to_contiguous();
-        sum_sq_f64(&flat.flat_f64()).sqrt()
+        self.with_slice_f64(|d| crate::rescale_if_extreme(first, d, crate::l2_of))
     }
 
     /// Percentile at given q (0-100), using one-copy introselect.

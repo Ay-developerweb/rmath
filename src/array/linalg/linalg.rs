@@ -148,11 +148,7 @@ impl Array {
     /// shared fused kernel: f32 storage sums directly in f32 (no
     /// conversion pass); f64 goes through `with_slice_f64`.
     pub fn norm_frobenius(&self) -> f64 {
-        use crate::array::numeric::ops::{sum_sq_f32, sum_sq_f64};
-        if self.is_f32() && self.is_contiguous() {
-            return (sum_sq_f32(self.data_f32()) as f64).sqrt();
-        }
-        self.with_slice_f64(|d| sum_sq_f64(d).sqrt())
+        self.norm()
     }
 
     /// Compute the QR decomposition of the matrix.

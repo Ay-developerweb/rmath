@@ -31,3 +31,25 @@ def test_one_variance_rule():
     assert np.isnan(loop_range(1).var())
     assert Array(values).nanvar() == pytest.approx(np.nanvar(values, ddof=1))
     assert loop_range(100_000).var() == pytest.approx(np.var(np.arange(100_000.0), ddof=1))
+
+
+@pytest.mark.parametrize("scale", [1e-200, 1e200])
+def test_norm_and_std_at_extreme_scales(scale):
+    from rmath.vector import Vector
+
+    values = [2.0, 1.0, 1.0, 3.0]
+    data = [v * scale for v in values]
+    for obj in (Array(data), Vector(data)):
+        assert obj.norm() == pytest.approx(np.sqrt(15.0) * scale, rel=1e-12)
+    for got in (Array(data).std(), Vector(data).std_dev()):
+        assert got == pytest.approx(np.std(values, ddof=1) * scale, rel=1e-12)
+
+
+def test_float32_norm_does_not_overflow():
+    a = Array([1e20, 1e20]).to_f32()
+    assert a.norm() == pytest.approx(np.sqrt(2.0) * 1e20, rel=1e-6)
+
+
+def test_boolean_mask_keeps_float32():
+    a = Array([1.0, 2.0, 3.0]).to_f32()
+    assert a[a.gt(1.5)].dtype == "float32"
