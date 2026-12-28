@@ -461,11 +461,19 @@ class LazyPipeline:
         ...
 
     def var(self) -> float:
-        """Population variance."""
+        """Sample variance (N-1)."""
         ...
 
     def std(self) -> float:
-        """Standard deviation."""
+        """Sample standard deviation (N-1)."""
+        ...
+
+    def pop_var(self) -> float:
+        """Population variance (N)."""
+        ...
+
+    def pop_std(self) -> float:
+        """Population standard deviation (N)."""
         ...
 
     def max(self) -> float:

@@ -3021,7 +3021,7 @@ impl Array {
     pub fn median(&self) -> f64 {
         let mut data = selection_values_f64(self);
         let n = data.len();
-        if n == 0 {
+        if n == 0 || data.iter().any(|x| x.is_nan()) {
             return f64::NAN;
         }
         let mid = n / 2;
@@ -3361,7 +3361,7 @@ impl Array {
         }
         let mut data = selection_values_f64(self);
         let n = data.len();
-        if n == 0 { return Ok(f64::NAN); }
+        if n == 0 || data.iter().any(|x| x.is_nan()) { return Ok(f64::NAN); }
         if n == 1 { return Ok(data[0]); }
         let idx = (q / 100.0) * (n - 1) as f64;
         let lo = idx.floor() as usize;
@@ -3657,18 +3657,18 @@ impl Array {
         data.iter().filter(|x| !x.is_nan()).product()
     }
 
-    /// Variance ignoring NaN values (population, ddof=0).
+    /// Sample variance ignoring NaN values (ddof=1), like `var`.
     pub fn nanvar(&self) -> f64 {
         let flat = self.to_contiguous();
         let data = flat.flat_f64();
         let valid: Vec<f64> = data.iter().copied().filter(|x| !x.is_nan()).collect();
         let n = valid.len();
-        if n == 0 { return f64::NAN; }
+        if n < 2 { return f64::NAN; }
         let mean = valid.iter().sum::<f64>() / n as f64;
-        valid.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / n as f64
+        valid.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64
     }
 
-    /// Standard deviation ignoring NaN values (population, ddof=0).
+    /// Sample standard deviation ignoring NaN values (ddof=1), like `std`.
     pub fn nanstd(&self) -> f64 {
         self.nanvar().sqrt()
     }

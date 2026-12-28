@@ -733,12 +733,14 @@ def test_npy_int_and_bool_kinds(tmp_path):
     assert c.to_flat_list() == pytest.approx([1.0, 0.0, 1.0])
 
 
-def test_npy_fortran_order_errors(tmp_path):
+@pytest.mark.parametrize("dtype", ["float64", "float32", "int64"])
+@pytest.mark.parametrize("shape", [(2, 3), (2, 3, 4)])
+def test_npy_fortran_order_loads(tmp_path, dtype, shape):
     import numpy as np
-    fa = np.asfortranarray(np.arange(6.0).reshape(2, 3))
+    fa = np.asfortranarray(np.arange(np.prod(shape), dtype=dtype).reshape(shape))
     np.save(str(tmp_path / "fort.npy"), fa)
-    with pytest.raises(Exception):
-        ra.Array.load_npy(str(tmp_path / "fort.npy"))
+    loaded = ra.Array.load_npy(str(tmp_path / "fort.npy"))
+    np.testing.assert_array_equal(np.asarray(loaded.to_numpy()), fa)
 
 
 def test_npz_roundtrip_both_ways(tmp_path):

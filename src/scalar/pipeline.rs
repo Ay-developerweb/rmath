@@ -282,6 +282,26 @@ impl LazyPipeline {
         (mean, m2, count)
     }
 
+    /// Sum of squared deviations from the mean, and the number of values.
+    fn sum_sq_dev(&self) -> (f64, usize) {
+        let n = self.source_len();
+        let acc = if n < PARALLEL_THRESHOLD {
+            self.welford_serial(0, n)
+        } else {
+            let n_threads = rayon::current_num_threads();
+            let chunk = (n + n_threads - 1) / n_threads;
+            (0..n_threads)
+                .into_par_iter()
+                .map(|t| {
+                    let s = t * chunk;
+                    let e = (s + chunk).min(n);
+                    if s < e { self.welford_serial(s, e) } else { (0.0, 0.0, 0) }
+                })
+                .reduce(|| (0.0, 0.0, 0), Self::welford_merge)
+        };
+        (acc.1, acc.2)
+    }
+
     // Merge two Welford accumulators (for parallel reduction)
     fn welford_merge(
         (ma, m2a, na): (f64, f64, usize),
@@ -419,44 +439,38 @@ impl LazyPipeline {
         }
     }
 
-    /// Population variance (divided by N).
+    /// Sample variance (divided by N-1), like `Vector` and `Array`.
     ///
-    /// Triggers immediate evaluation. Returns `NaN` for an empty pipeline.
+    /// Triggers immediate evaluation. Returns `NaN` for fewer than two values.
     ///
     /// Examples:
     ///     >>> from rmath import loop_range
     ///     >>> loop_range(5).var()
-    ///     2.0
+    ///     2.5
     pub fn var(&self) -> f64 {
-        let n = self.source_len();
-        if n == 0 { return f64::NAN; }
-
-        if n < PARALLEL_THRESHOLD {
-            let (_, m2, count) = self.welford_serial(0, n);
-            if count == 0 { f64::NAN } else { m2 / count as f64 }
-        } else {
-            let n_threads = rayon::current_num_threads();
-            let chunk = (n + n_threads - 1) / n_threads;
-            let acc = (0..n_threads)
-                .into_par_iter()
-                .map(|t| {
-                    let s = t * chunk;
-                    let e = (s + chunk).min(n);
-                    if s < e { self.welford_serial(s, e) } else { (0.0, 0.0, 0) }
-                })
-                .reduce(|| (0.0, 0.0, 0), Self::welford_merge);
-            if acc.2 == 0 { f64::NAN } else { acc.1 / acc.2 as f64 }
-        }
+        let (m2, count) = self.sum_sq_dev();
+        if count < 2 { f64::NAN } else { m2 / (count - 1) as f64 }
     }
 
-    /// Population standard deviation.
+    /// Sample standard deviation.
     ///
     /// Examples:
     ///     >>> from rmath import loop_range
     ///     >>> loop_range(5).std()
-    ///     1.4142135623730951
+    ///     1.5811388300841898
     pub fn std(&self) -> f64 {
         self.var().sqrt()
+    }
+
+    /// Population variance (divided by N). `NaN` for an empty pipeline.
+    pub fn pop_var(&self) -> f64 {
+        let (m2, count) = self.sum_sq_dev();
+        if count == 0 { f64::NAN } else { m2 / count as f64 }
+    }
+
+    /// Population standard deviation.
+    pub fn pop_std(&self) -> f64 {
+        self.pop_var().sqrt()
     }
 
     /// Maximum value in the pipeline.
