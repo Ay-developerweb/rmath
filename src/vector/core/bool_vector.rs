@@ -1724,12 +1724,12 @@ impl VectorBool {
         }
         if let Ok(s) = other.extract::<bool>() {
             if !s {
-                slf.borrow_mut().fill(false);
+                crate::borrow_mut_waiting(slf).fill(false);
             }
             return Ok(());
         }
         let rhs = slf.borrow().resolve_mask(other)?;
-        slf.borrow_mut().iand(&rhs);
+        crate::borrow_mut_waiting(slf).iand(&rhs);
         Ok(())
     }
 
@@ -1740,30 +1740,30 @@ impl VectorBool {
         }
         if let Ok(s) = other.extract::<bool>() {
             if s {
-                slf.borrow_mut().fill(true);
+                crate::borrow_mut_waiting(slf).fill(true);
             }
             return Ok(());
         }
         let rhs = slf.borrow().resolve_mask(other)?;
-        slf.borrow_mut().ior(&rhs);
+        crate::borrow_mut_waiting(slf).ior(&rhs);
         Ok(())
     }
 
     /// In-place ``^=`` (self-rhs clears everything).
     pub fn __ixor__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().fill(false);
+            crate::borrow_mut_waiting(slf).fill(false);
             return Ok(());
         }
         if let Ok(s) = other.extract::<bool>() {
             if s {
                 let new = slf.borrow().not_owned();
-                *slf.borrow_mut() = new;
+                *crate::borrow_mut_waiting(slf) = new;
             }
             return Ok(());
         }
         let rhs = slf.borrow().resolve_mask(other)?;
-        slf.borrow_mut().ixor(&rhs);
+        crate::borrow_mut_waiting(slf).ixor(&rhs);
         Ok(())
     }
 

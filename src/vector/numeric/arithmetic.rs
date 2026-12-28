@@ -132,37 +132,37 @@ impl Vector {
     // Python In-Place Dunders
     pub fn __iadd__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<f64>() {
-            slf.borrow_mut().add_assign_scalar(s);
+            crate::borrow_mut_waiting(slf).add_assign_scalar(s);
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
             let data: Vec<f64> = slf.borrow().with_slice(|s| s.to_vec());
             let tmp = Vector::new(data);
-            slf.borrow_mut().add_assign_vec(&tmp)?;
+            crate::borrow_mut_waiting(slf).add_assign_vec(&tmp)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<Vector>>() {
-            slf.borrow_mut().add_assign_vec(&v)?;
+            crate::borrow_mut_waiting(slf).add_assign_vec(&v)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let o = v.to_f64();
-            slf.borrow_mut().add_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).add_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
             let o = v.to_f64();
-            slf.borrow_mut().add_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).add_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
             let o = v.to_f64();
-            slf.borrow_mut().add_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).add_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
             let tmp = Vector::new(seq);
-            slf.borrow_mut().add_assign_vec(&tmp)?;
+            crate::borrow_mut_waiting(slf).add_assign_vec(&tmp)?;
             return Ok(());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, VectorInt32, or sequence"))
@@ -170,37 +170,37 @@ impl Vector {
 
     pub fn __isub__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<f64>() {
-            slf.borrow_mut().sub_assign_scalar(s);
+            crate::borrow_mut_waiting(slf).sub_assign_scalar(s);
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
             let data: Vec<f64> = slf.borrow().with_slice(|s| s.to_vec());
             let tmp = Vector::new(data);
-            slf.borrow_mut().sub_assign_vec(&tmp)?;
+            crate::borrow_mut_waiting(slf).sub_assign_vec(&tmp)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<Vector>>() {
-            slf.borrow_mut().sub_assign_vec(&v)?;
+            crate::borrow_mut_waiting(slf).sub_assign_vec(&v)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let o = v.to_f64();
-            slf.borrow_mut().sub_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).sub_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
             let o = v.to_f64();
-            slf.borrow_mut().sub_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).sub_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
             let o = v.to_f64();
-            slf.borrow_mut().sub_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).sub_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
             let tmp = Vector::new(seq);
-            slf.borrow_mut().sub_assign_vec(&tmp)?;
+            crate::borrow_mut_waiting(slf).sub_assign_vec(&tmp)?;
             return Ok(());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, VectorInt32, or sequence"))
@@ -208,37 +208,37 @@ impl Vector {
 
     pub fn __imul__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<f64>() {
-            slf.borrow_mut().mul_assign_scalar(s);
+            crate::borrow_mut_waiting(slf).mul_assign_scalar(s);
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
             let data: Vec<f64> = slf.borrow().with_slice(|s| s.to_vec());
             let tmp = Vector::new(data);
-            slf.borrow_mut().mul_assign_vec(&tmp)?;
+            crate::borrow_mut_waiting(slf).mul_assign_vec(&tmp)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<Vector>>() {
-            slf.borrow_mut().mul_assign_vec(&v)?;
+            crate::borrow_mut_waiting(slf).mul_assign_vec(&v)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let o = v.to_f64();
-            slf.borrow_mut().mul_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).mul_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
             let o = v.to_f64();
-            slf.borrow_mut().mul_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).mul_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
             let o = v.to_f64();
-            slf.borrow_mut().mul_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).mul_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
             let tmp = Vector::new(seq);
-            slf.borrow_mut().mul_assign_vec(&tmp)?;
+            crate::borrow_mut_waiting(slf).mul_assign_vec(&tmp)?;
             return Ok(());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, VectorInt32, or sequence"))
@@ -249,37 +249,37 @@ impl Vector {
             if s == 0.0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
             }
-            slf.borrow_mut().div_assign_scalar(s);
+            crate::borrow_mut_waiting(slf).div_assign_scalar(s);
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
             let data: Vec<f64> = slf.borrow().with_slice(|s| s.to_vec());
             let tmp = Vector::new(data);
-            slf.borrow_mut().div_assign_vec(&tmp)?;
+            crate::borrow_mut_waiting(slf).div_assign_vec(&tmp)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<Vector>>() {
-            slf.borrow_mut().div_assign_vec(&v)?;
+            crate::borrow_mut_waiting(slf).div_assign_vec(&v)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let o = v.to_f64();
-            slf.borrow_mut().div_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).div_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
             let o = v.to_f64();
-            slf.borrow_mut().div_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).div_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
             let o = v.to_f64();
-            slf.borrow_mut().div_assign_vec(&o)?;
+            crate::borrow_mut_waiting(slf).div_assign_vec(&o)?;
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
             let tmp = Vector::new(seq);
-            slf.borrow_mut().div_assign_vec(&tmp)?;
+            crate::borrow_mut_waiting(slf).div_assign_vec(&tmp)?;
             return Ok(());
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Expected float, Vector, Vector32, VectorInt, VectorInt32, or sequence"))
@@ -301,7 +301,11 @@ impl Vector {
     ///     >>> v.add_(10); v
     ///     Vector([11.0, 12.0, 13.0], dtype=float64)
     pub fn add_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__iadd__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<f64>() {
             slf_mut.add_assign_scalar(s);
             drop(slf_mut);
@@ -329,7 +333,11 @@ impl Vector {
     ///     >>> v.sub_(5); v
     ///     Vector([5.0, 15.0, 25.0], dtype=float64)
     pub fn sub_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__isub__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<f64>() {
             slf_mut.sub_assign_scalar(s);
             drop(slf_mut);
@@ -357,7 +365,11 @@ impl Vector {
     ///     >>> v.mul_(2); v
     ///     Vector([2.0, 4.0, 6.0], dtype=float64)
     pub fn mul_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__imul__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<f64>() {
             slf_mut.mul_assign_scalar(s);
             drop(slf_mut);
@@ -385,7 +397,11 @@ impl Vector {
     ///     >>> v.div_(2); v
     ///     Vector([5.0, 10.0, 15.0], dtype=float64)
     pub fn div_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__itruediv__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<f64>() {
             if s == 0.0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
@@ -416,7 +432,7 @@ impl Vector {
     ///     >>> v.add_scalar_(10); v
     ///     Vector([11.0, 12.0, 13.0], dtype=float64)
     pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
-        slf.borrow_mut().add_assign_scalar(s);
+        crate::borrow_mut_waiting(slf).add_assign_scalar(s);
         slf.clone()
     }
 
@@ -428,7 +444,7 @@ impl Vector {
     ///     >>> v.sub_scalar_(5); v
     ///     Vector([5.0, 15.0, 25.0], dtype=float64)
     pub fn sub_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
-        slf.borrow_mut().sub_assign_scalar(s);
+        crate::borrow_mut_waiting(slf).sub_assign_scalar(s);
         slf.clone()
     }
 
@@ -440,7 +456,7 @@ impl Vector {
     ///     >>> v.mul_scalar_(2); v
     ///     Vector([2.0, 4.0, 6.0], dtype=float64)
     pub fn mul_scalar_<'py>(slf: &Bound<'py, Self>, s: f64) -> Bound<'py, Self> {
-        slf.borrow_mut().mul_assign_scalar(s);
+        crate::borrow_mut_waiting(slf).mul_assign_scalar(s);
         slf.clone()
     }
 
@@ -455,7 +471,7 @@ impl Vector {
         if s == 0.0 {
             return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
         }
-        slf.borrow_mut().div_assign_scalar(s);
+        crate::borrow_mut_waiting(slf).div_assign_scalar(s);
         Ok(slf.clone())
     }
 
@@ -467,7 +483,7 @@ impl Vector {
     ///     >>> v.sin_(); v
     ///     Vector([0.0, 0.84147098, 0.90929743], dtype=float64)
     pub fn sin_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().sin_assign();
+        crate::borrow_mut_waiting(slf).sin_assign();
         slf.clone()
     }
 
@@ -479,7 +495,7 @@ impl Vector {
     ///     >>> v.cos_(); v
     ///     Vector([1.0, 0.54030231, -0.41614684], dtype=float64)
     pub fn cos_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().cos_assign();
+        crate::borrow_mut_waiting(slf).cos_assign();
         slf.clone()
     }
 
@@ -491,7 +507,7 @@ impl Vector {
     ///     >>> v.exp_(); v
     ///     Vector([1.0, 2.71828183, 7.3890561], dtype=float64)
     pub fn exp_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().exp_assign();
+        crate::borrow_mut_waiting(slf).exp_assign();
         slf.clone()
     }
 
@@ -503,7 +519,7 @@ impl Vector {
     ///     >>> v.sqrt_(); v
     ///     Vector([1.0, 2.0, 3.0], dtype=float64)
     pub fn sqrt_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().sqrt_assign();
+        crate::borrow_mut_waiting(slf).sqrt_assign();
         slf.clone()
     }
 
@@ -515,7 +531,7 @@ impl Vector {
     ///     >>> v.abs_(); v
     ///     Vector([1.0, 2.0, 3.0], dtype=float64)
     pub fn abs_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().abs_assign();
+        crate::borrow_mut_waiting(slf).abs_assign();
         slf.clone()
     }
 
@@ -527,7 +543,7 @@ impl Vector {
     ///     >>> v.clamp_(-1, 2); v
     ///     Vector([-1.0, 0.0, 2.0], dtype=float64)
     pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: f64, max: f64) -> Bound<'py, Self> {
-        slf.borrow_mut().clamp_assign(min, max);
+        crate::borrow_mut_waiting(slf).clamp_assign(min, max);
         slf.clone()
     }
 
@@ -1148,7 +1164,11 @@ impl Vector32 {
     // -----------------------------------------------------------------------
 
     pub fn add_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__iadd__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<f32>() {
             slf_mut.with_mut_slice(|slice| {
                 for x in slice.iter_mut() { *x += s; }
@@ -1186,7 +1206,11 @@ impl Vector32 {
     }
 
     pub fn sub_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__isub__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<f32>() {
             slf_mut.with_mut_slice(|slice| {
                 for x in slice.iter_mut() { *x -= s; }
@@ -1211,7 +1235,11 @@ impl Vector32 {
     }
 
     pub fn mul_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__imul__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<f32>() {
             slf_mut.with_mut_slice(|slice| {
                 for x in slice.iter_mut() { *x *= s; }
@@ -1236,7 +1264,11 @@ impl Vector32 {
     }
 
     pub fn div_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__itruediv__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<f32>() {
             if s == 0.0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
@@ -1264,21 +1296,21 @@ impl Vector32 {
     }
 
     pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: f32) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x += s; }
         });
         slf.clone()
     }
 
     pub fn sub_scalar_<'py>(slf: &Bound<'py, Self>, s: f32) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x -= s; }
         });
         slf.clone()
     }
 
     pub fn mul_scalar_<'py>(slf: &Bound<'py, Self>, s: f32) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x *= s; }
         });
         slf.clone()
@@ -1288,49 +1320,49 @@ impl Vector32 {
         if s == 0.0 {
             return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
         }
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x /= s; }
         });
         Ok(slf.clone())
     }
 
     pub fn sin_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             kernels::apply_kernel_inplace_f32(s, kernels::fast_sin_f32);
         });
         slf.clone()
     }
 
     pub fn cos_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             kernels::apply_kernel_inplace_f32(s, kernels::fast_cos_f32);
         });
         slf.clone()
     }
 
     pub fn exp_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             kernels::apply_kernel_inplace_f32(s, kernels::fast_exp_f32);
         });
         slf.clone()
     }
 
     pub fn sqrt_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             kernels::apply_kernel_inplace_f32(s, kernels::fast_sqrt_f32);
         });
         slf.clone()
     }
 
     pub fn abs_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             for x in s.iter_mut() { *x = x.abs(); }
         });
         slf.clone()
     }
 
     pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: f32, max: f32) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             for x in s.iter_mut() { *x = crate::clip_value(*x, min, max); }
         });
         slf.clone()
@@ -1339,15 +1371,15 @@ impl Vector32 {
     // In-Place Dunders
     pub fn __iadd__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<f32>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x += *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x += *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<Vector32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1356,7 +1388,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1365,7 +1397,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1374,7 +1406,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1383,7 +1415,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != seq.len() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| { for (a, b) in s1.iter_mut().zip(seq.iter()) { *a += *b as f32; } });
@@ -1394,15 +1426,15 @@ impl Vector32 {
 
     pub fn __isub__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<f32>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x -= *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x -= *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<Vector32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1411,7 +1443,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1420,7 +1452,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1429,7 +1461,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1438,7 +1470,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != seq.len() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| { for (a, b) in s1.iter_mut().zip(seq.iter()) { *a -= *b as f32; } });
@@ -1449,15 +1481,15 @@ impl Vector32 {
 
     pub fn __imul__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<f32>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x *= *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x *= *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<Vector32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1466,7 +1498,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1475,7 +1507,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1484,7 +1516,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1493,7 +1525,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != seq.len() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| { for (a, b) in s1.iter_mut().zip(seq.iter()) { *a *= *b as f32; } });
@@ -1505,15 +1537,15 @@ impl Vector32 {
     pub fn __itruediv__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<f32>() {
             if s == 0.0 { return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero")); }
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x /= *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x /= *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<Vector32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1522,7 +1554,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1531,7 +1563,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1540,7 +1572,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != v.len_internal() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| {
@@ -1549,7 +1581,7 @@ impl Vector32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let n = g.len_internal();
             if n != seq.len() { return Err(pyo3::exceptions::PyValueError::new_err("lengths must match")); }
             g.with_mut_slice(|s1| { for (a, b) in s1.iter_mut().zip(seq.iter()) { *a /= *b as f32; } });
@@ -1948,7 +1980,11 @@ impl VectorInt {
     // ── In-Place Arithmetic ─────────────────────────────────────────────────
 
     pub fn add_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__iadd__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<i64>() {
             slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
             drop(slf_mut);
@@ -1990,7 +2026,11 @@ impl VectorInt {
     }
 
     pub fn sub_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__isub__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<i64>() {
             slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
             drop(slf_mut);
@@ -2032,7 +2072,11 @@ impl VectorInt {
     }
 
     pub fn mul_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__imul__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<i64>() {
             slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
             drop(slf_mut);
@@ -2074,7 +2118,11 @@ impl VectorInt {
     }
 
     pub fn div_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__itruediv__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<i64>() {
             if s == 0 {
                 drop(slf_mut);
@@ -2601,20 +2649,20 @@ impl VectorInt {
 
     pub fn __iadd__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<i64>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
             let c = s as i64;
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += c; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x += c; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x += *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x += *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -2630,7 +2678,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
             let b = v.to_i64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2645,7 +2693,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
             let b = v.to_f64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2660,7 +2708,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let b = v.to_f32();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2673,7 +2721,7 @@ impl VectorInt {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<i64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -2684,7 +2732,7 @@ impl VectorInt {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -2699,20 +2747,20 @@ impl VectorInt {
 
     pub fn __isub__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<i64>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
             let c = s as i64;
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= c; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= c; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x -= *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x -= *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -2728,7 +2776,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
             let b = v.to_i64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2743,7 +2791,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
             let b = v.to_f64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2758,7 +2806,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let b = v.to_f32();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2771,7 +2819,7 @@ impl VectorInt {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<i64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -2782,7 +2830,7 @@ impl VectorInt {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -2797,20 +2845,20 @@ impl VectorInt {
 
     pub fn __imul__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<i64>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
             let c = s as i64;
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= c; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= c; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x *= *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x *= *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -2826,7 +2874,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
             let b = v.to_i64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2841,7 +2889,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
             let b = v.to_f64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2856,7 +2904,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let b = v.to_f32();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2869,7 +2917,7 @@ impl VectorInt {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<i64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -2880,7 +2928,7 @@ impl VectorInt {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -2898,7 +2946,7 @@ impl VectorInt {
             if s == 0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
@@ -2906,15 +2954,15 @@ impl VectorInt {
             if d == 0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= d; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= d; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { if *x != 0 { *x = 1; } } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { if *x != 0 { *x = 1; } } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -2932,7 +2980,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
             let b = v.to_i64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2949,7 +2997,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
             let b = v.to_f64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2967,7 +3015,7 @@ impl VectorInt {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let b = v.to_f32();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -2983,7 +3031,7 @@ impl VectorInt {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<i64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -2996,7 +3044,7 @@ impl VectorInt {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -3071,21 +3119,21 @@ impl VectorInt {
     // ── In-Place Scalar Ops ──────────────────────────────────────────────────
 
     pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: i64) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x += s; }
         });
         slf.clone()
     }
 
     pub fn sub_scalar_<'py>(slf: &Bound<'py, Self>, s: i64) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x -= s; }
         });
         slf.clone()
     }
 
     pub fn mul_scalar_<'py>(slf: &Bound<'py, Self>, s: i64) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x *= s; }
         });
         slf.clone()
@@ -3095,21 +3143,21 @@ impl VectorInt {
         if s == 0 {
             return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
         }
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x /= s; }
         });
         Ok(slf.clone())
     }
 
     pub fn abs_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             for x in s.iter_mut() { *x = x.abs(); }
         });
         slf.clone()
     }
 
     pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: i64, max: i64) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             for x in s.iter_mut() { *x = crate::clip_value(*x, min, max); }
         });
         slf.clone()
@@ -3120,7 +3168,11 @@ impl VectorInt32 {
     // ── In-Place Arithmetic ─────────────────────────────────────────────────
 
     pub fn add_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__iadd__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<i32>() {
             slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
             drop(slf_mut);
@@ -3146,7 +3198,11 @@ impl VectorInt32 {
     }
 
     pub fn sub_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__isub__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<i32>() {
             slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
             drop(slf_mut);
@@ -3172,7 +3228,11 @@ impl VectorInt32 {
     }
 
     pub fn mul_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__imul__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<i32>() {
             slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
             drop(slf_mut);
@@ -3198,7 +3258,11 @@ impl VectorInt32 {
     }
 
     pub fn div_<'py>(slf: &Bound<'py, Self>, other: &Bound<'_, PyAny>) -> PyResult<Bound<'py, Self>> {
-        let mut slf_mut = slf.borrow_mut();
+        if other.as_ptr() == slf.as_ptr() {
+            Self::__itruediv__(slf, other)?;
+            return Ok(slf.clone());
+        }
+        let mut slf_mut = crate::borrow_mut_waiting(slf);
         if let Ok(s) = other.extract::<i32>() {
             if s == 0 {
                 drop(slf_mut);
@@ -3750,20 +3814,20 @@ impl VectorInt32 {
 
     pub fn __iadd__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<i32>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x += s; } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
             let c = s as i32;
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x += c; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x += c; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x += *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x += *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -3777,7 +3841,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -3793,7 +3857,7 @@ impl VectorInt32 {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
             let b = v.to_f64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -3808,7 +3872,7 @@ impl VectorInt32 {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let b = v.to_f32();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -3821,7 +3885,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<i64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -3832,7 +3896,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -3847,20 +3911,20 @@ impl VectorInt32 {
 
     pub fn __isub__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<i32>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= s; } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
             let c = s as i32;
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= c; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x -= c; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x = 0; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x = 0; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -3874,7 +3938,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -3890,7 +3954,7 @@ impl VectorInt32 {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
             let b = v.to_f64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -3905,7 +3969,7 @@ impl VectorInt32 {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let b = v.to_f32();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -3918,7 +3982,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<i64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -3929,7 +3993,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -3944,20 +4008,20 @@ impl VectorInt32 {
 
     pub fn __imul__(slf: &Bound<'_, Self>, other: &Bound<'_, PyAny>) -> PyResult<()> {
         if let Ok(s) = other.extract::<i32>() {
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= s; } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
             let c = s as i32;
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= c; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x *= c; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { *x *= *x; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { *x *= *x; } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -3971,7 +4035,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -3987,7 +4051,7 @@ impl VectorInt32 {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
             let b = v.to_f64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -4002,7 +4066,7 @@ impl VectorInt32 {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let b = v.to_f32();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -4015,7 +4079,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<i64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -4026,7 +4090,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -4044,7 +4108,7 @@ impl VectorInt32 {
             if s == 0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
@@ -4052,15 +4116,15 @@ impl VectorInt32 {
             if d == 0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            slf.borrow_mut().with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= d; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= d; } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
-            slf.borrow_mut().with_mut_slice(|s| { for x in s.iter_mut() { if *x != 0 { *x = 1; } } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|s| { for x in s.iter_mut() { if *x != 0 { *x = 1; } } });
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<VectorInt32>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -4076,7 +4140,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::VectorInt>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let v_len = v.len_internal();
             let slf_len = g.len_internal();
             if v_len != slf_len {
@@ -4095,7 +4159,7 @@ impl VectorInt32 {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector>>() {
             let b = v.to_f64();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -4113,7 +4177,7 @@ impl VectorInt32 {
         if let Ok(v) = other.extract::<PyRef<crate::vector::core::Vector32>>() {
             let b = v.to_f32();
             let b_len = b.len_internal();
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if b_len != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, b_len)));
@@ -4129,7 +4193,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<i64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -4143,7 +4207,7 @@ impl VectorInt32 {
             return Ok(());
         }
         if let Ok(seq) = other.extract::<Vec<f64>>() {
-            let mut g = slf.borrow_mut();
+            let mut g = crate::borrow_mut_waiting(slf);
             let slf_len = g.len_internal();
             if seq.len() != slf_len {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!("Length mismatch: {} vs {}", slf_len, seq.len())));
@@ -4215,21 +4279,21 @@ impl VectorInt32 {
     // ── In-Place Scalar Ops ──────────────────────────────────────────────────
 
     pub fn add_scalar_<'py>(slf: &Bound<'py, Self>, s: i32) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x += s; }
         });
         slf.clone()
     }
 
     pub fn sub_scalar_<'py>(slf: &Bound<'py, Self>, s: i32) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x -= s; }
         });
         slf.clone()
     }
 
     pub fn mul_scalar_<'py>(slf: &Bound<'py, Self>, s: i32) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x *= s; }
         });
         slf.clone()
@@ -4239,21 +4303,21 @@ impl VectorInt32 {
         if s == 0 {
             return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
         }
-        slf.borrow_mut().with_mut_slice(|slice| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
             for x in slice.iter_mut() { *x /= s; }
         });
         Ok(slf.clone())
     }
 
     pub fn abs_<'py>(slf: &Bound<'py, Self>) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             for x in s.iter_mut() { *x = x.abs(); }
         });
         slf.clone()
     }
 
     pub fn clamp_<'py>(slf: &Bound<'py, Self>, min: i32, max: i32) -> Bound<'py, Self> {
-        slf.borrow_mut().with_mut_slice(|s| {
+        crate::borrow_mut_waiting(slf).with_mut_slice(|s| {
             for x in s.iter_mut() { *x = crate::clip_value(*x, min, max); }
         });
         slf.clone()
