@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A process created by `fork` no longer hangs on large operations; it runs them on the calling thread.
+- In-place `Vector` operations wait for other threads instead of raising `PanicException: Already borrowed`.
+- `add_`, `sub_`, `mul_` and `div_` accept the vector itself as the argument.
 - `norm` and `std` of `Array` and `Vector` no longer return inf or 0 for very large or very small values.
 - Boolean-mask selection keeps float32.
 - `var`/`std` divide by N-1 everywhere, including `LazyPipeline` and `Array.nanvar`/`nanstd`; `LazyPipeline.pop_var`/`pop_std` give the N divisor.

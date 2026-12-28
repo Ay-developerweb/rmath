@@ -82,6 +82,24 @@ fn _use_current_thread_pool() {
     }
 }
 
+/// `borrow_mut` that waits for other threads instead of panicking. A reader on
+/// another thread keeps its borrow while it computes with the GIL released.
+/// After the time limit (two threads waiting on each other's operands) this
+/// falls back to `borrow_mut`, so it can never hang.
+pub(crate) fn borrow_mut_waiting<'py, T>(obj: &Bound<'py, T>) -> PyRefMut<'py, T>
+where
+    T: pyo3::PyClass<Frozen = pyo3::pyclass::boolean_struct::False>,
+{
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(5) {
+        if let Ok(guard) = obj.try_borrow_mut() {
+            return guard;
+        }
+        obj.py().allow_threads(std::thread::yield_now);
+    }
+    obj.borrow_mut()
+}
+
 #[pymodule]
 fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
