@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- `Vector32.dot` returned NaN and integer `zip_map` truncated on mismatched lengths; both now raise `ValueError`
+- `Vector` and `Vector32` `median`/`percentile` now return NaN when the data holds NaN
+- `VectorInt32.sum` wrapped on overflow; it now returns the 64-bit total
+- `norm_lp(inf)` and `minkowski_distance(p=inf)` returned 1.0
+- `VectorInt.diff` kept one value for large orders; `from_numpy` rejected strided input and flattened 2-D; the `VectorInt` constructor turned NaN into 0 and saturated huge values
 - `Array.min`, `max`, `ptp` and the `*_no_axis` reductions returned `inf`, `-inf` or `0` for an empty array; they now raise `ValueError`
 - The soft-target gradient of `cross_entropy_loss` had the wrong sign
 - `Tensor ** Tensor` raised `TypeError`, and `Tensor ** Array` silently dropped gradients; both operands are now differentiable

@@ -143,6 +143,19 @@ impl VectorInt {
     }
 }
 
+/// Truncate towards zero, rejecting values that `as` would turn into 0 or saturate.
+fn float_to_i64(x: f64) -> PyResult<i64> {
+    if x.is_nan() {
+        return Err(pyo3::exceptions::PyValueError::new_err("cannot convert NaN to int"));
+    }
+    if !(x >= i64::MIN as f64 && x < i64::MAX as f64) {
+        return Err(pyo3::exceptions::PyOverflowError::new_err(format!(
+            "{x} is out of range for int64"
+        )));
+    }
+    Ok(x as i64)
+}
+
 #[pymethods]
 impl VectorInt {
     #[new]
@@ -181,7 +194,7 @@ impl VectorInt {
                 if let Ok(val) = item.extract::<i64>() {
                     out.push(val);
                 } else if let Ok(fval) = item.extract::<f64>() {
-                    out.push(fval as i64);
+                    out.push(float_to_i64(fval)?);
                 } else {
                     return Err(pyo3::exceptions::PyTypeError::new_err("Expected int or float sequence"));
                 }
@@ -199,7 +212,8 @@ impl VectorInt {
         // Fast path 4: NumPy f64 array (truncate to int)
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f64>>(&data) {
             if let Ok(slice) = np_arr.as_slice() {
-                let int_vec: Vec<i64> = slice.iter().map(|&x| x as i64).collect();
+                let int_vec: Vec<i64> =
+                    slice.iter().map(|&x| float_to_i64(x)).collect::<PyResult<_>>()?;
                 return Ok(VectorInt::new(int_vec));
             }
         }

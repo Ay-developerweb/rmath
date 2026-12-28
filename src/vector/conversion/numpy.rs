@@ -19,6 +19,15 @@ fn dtype_name(dtype: &Bound<'_, PyAny>) -> PyResult<String> {
     ))
 }
 
+fn require_1d(ndim: usize) -> PyResult<()> {
+    if ndim == 1 {
+        return Ok(());
+    }
+    Err(pyo3::exceptions::PyValueError::new_err(format!(
+        "expected a 1-D array, got {ndim} dimensions"
+    )))
+}
+
 #[pymethods]
 impl Vector {
     /// Cast vector to a different dtype.
@@ -168,15 +177,16 @@ impl Vector32 {
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
         crate::np_guard::require_numpy(arr.py())?;
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f32>>(&arr) {
-            if let Ok(slice) = np_arr.as_slice() {
-                return Ok(Vector32::from_slice(slice));
-            }
+            let view = np_arr.as_array();
+            require_1d(view.ndim())?;
+            // Iterating the view follows strides, so reversed and sliced inputs work.
+            return Ok(Vector32::new(view.iter().copied().collect()));
         }
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f64>>(&arr) {
-            if let Ok(slice) = np_arr.as_slice() {
-                let f32_vec: Vec<f32> = slice.iter().map(|&x| x as f32).collect();
-                return Ok(Vector32::new(f32_vec));
-            }
+            let view = np_arr.as_array();
+            require_1d(view.ndim())?;
+            // Iterating the view follows strides, so reversed and sliced inputs work.
+            return Ok(Vector32::new(view.iter().map(|&x| x as f32).collect()));
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Expected a numpy array of float32 or float64"))
     }
@@ -218,15 +228,16 @@ impl VectorInt {
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
         crate::np_guard::require_numpy(arr.py())?;
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i64>>(&arr) {
-            if let Ok(slice) = np_arr.as_slice() {
-                return Ok(VectorInt::from_slice(slice));
-            }
+            let view = np_arr.as_array();
+            require_1d(view.ndim())?;
+            // Iterating the view follows strides, so reversed and sliced inputs work.
+            return Ok(VectorInt::new(view.iter().copied().collect()));
         }
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i32>>(&arr) {
-            if let Ok(slice) = np_arr.as_slice() {
-                let i64_vec: Vec<i64> = slice.iter().map(|&x| x as i64).collect();
-                return Ok(VectorInt::new(i64_vec));
-            }
+            let view = np_arr.as_array();
+            require_1d(view.ndim())?;
+            // Iterating the view follows strides, so reversed and sliced inputs work.
+            return Ok(VectorInt::new(view.iter().map(|&x| i64::from(x)).collect()));
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Expected a numpy array of int64 or int32"))
     }
@@ -267,22 +278,24 @@ impl VectorInt32 {
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
         crate::np_guard::require_numpy(arr.py())?;
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i32>>(&arr) {
-            if let Ok(slice) = np_arr.as_slice() {
-                return Ok(VectorInt32::from_slice(slice));
-            }
+            let view = np_arr.as_array();
+            require_1d(view.ndim())?;
+            // Iterating the view follows strides, so reversed and sliced inputs work.
+            return Ok(VectorInt32::new(view.iter().copied().collect()));
         }
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<i64>>(&arr) {
-            if let Ok(slice) = np_arr.as_slice() {
-                let mut out = Vec::with_capacity(slice.len());
-                for &x in slice {
-                    out.push(i32::try_from(x).map_err(|_| {
-                        pyo3::exceptions::PyOverflowError::new_err(format!(
-                            "int {} out of range for int32", x
-                        ))
-                    })?);
-                }
-                return Ok(VectorInt32::new(out));
+            let view = np_arr.as_array();
+            require_1d(view.ndim())?;
+            // Iterating the view follows strides, so reversed and sliced inputs work.
+            let mut out = Vec::with_capacity(view.len());
+            for &x in view.iter() {
+                out.push(i32::try_from(x).map_err(|_| {
+                    pyo3::exceptions::PyOverflowError::new_err(format!(
+                        "int {} out of range for int32", x
+                    ))
+                })?);
             }
+            return Ok(VectorInt32::new(out));
         }
         Err(pyo3::exceptions::PyTypeError::new_err("Expected a numpy array of int32 or int64"))
     }
