@@ -13,6 +13,9 @@ Modules:
     - calculus: Automatic differentiation (AD) and integration.
     - nn: Neural network layers, losses, and optimizers.
 """
+import os as _os
+import threading as _threading
+
 from ._rmath import (
     loop_range, sum, mean, min, max,
     profile, memory_usage, benchmark,
@@ -100,3 +103,25 @@ if hasattr(_this_mod, "_sys"):
     delattr(_this_mod, "_sys")
 if hasattr(_this_mod, "_this_mod"):
     delattr(_this_mod, "_this_mod")
+
+
+def _after_fork_in_child():
+    # The parent's worker threads do not exist here. Each thread that runs
+    # rmath code gets a one-thread pool of its own instead.
+    from ._rmath import _use_current_thread_pool
+
+    _use_current_thread_pool()
+    bootstrap = getattr(_threading.Thread, "_bootstrap_inner", None)
+    if bootstrap is None or getattr(bootstrap, "_rmath", False):
+        return
+
+    def bootstrap_with_pool(thread):
+        _use_current_thread_pool()
+        bootstrap(thread)
+
+    bootstrap_with_pool._rmath = True
+    _threading.Thread._bootstrap_inner = bootstrap_with_pool
+
+
+if hasattr(_os, "register_at_fork"):
+    _os.register_at_fork(after_in_child=_after_fork_in_child)

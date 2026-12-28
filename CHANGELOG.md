@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
 
 ### Fixed
+- A process created by `fork` no longer hangs on large operations; it runs them on the calling thread.
 - In-place `Vector` operations wait for other threads instead of raising `PanicException: Already borrowed`.
 - `add_`, `sub_`, `mul_` and `div_` accept the vector itself as the argument.
 - `norm` and `std` of `Array` and `Vector` no longer return inf or 0 for very large or very small values.

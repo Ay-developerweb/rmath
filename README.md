@@ -188,6 +188,12 @@ CI builds and tests on Linux, Windows and macOS for every pull request. To repro
 
 **Ayomide Adediran** ([@Ay-developerweb](https://github.com/Ay-developerweb)), ayomideadediran45@gmail.com
 
+## Multiprocessing
+
+rmath works with every `multiprocessing` start method. A child created by `fork` runs each rmath
+operation on the calling thread, because the parent's worker threads are not copied into it. Use
+`spawn` or `forkserver` if the children should use several threads.
+
 ## License
 
 [MIT](LICENSE)
