@@ -637,7 +637,7 @@ pub fn vector_range(
 ///     >>> v = rand(100)
 #[pyfunction(name = "rand", signature = (n, seed = None))]
 pub fn vector_rand(n: usize, seed: Option<u64>) -> Vector {
-    let seed = seed.or_else(crate::rng::global_seed);
+    let seed = seed.or_else(crate::rng::next_global_seed);
     Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, seed))
 }
 
@@ -648,7 +648,7 @@ pub fn vector_rand(n: usize, seed: Option<u64>) -> Vector {
 ///     >>> v = randn(100)
 #[pyfunction(name = "randn", signature = (n, seed = None))]
 pub fn vector_randn(n: usize, seed: Option<u64>) -> Vector {
-    let seed = seed.or_else(crate::rng::global_seed);
+    let seed = seed.or_else(crate::rng::next_global_seed);
     Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, seed))
 }
 

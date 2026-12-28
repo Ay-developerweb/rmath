@@ -158,7 +158,7 @@ pub fn glorot_uniform(shape: Vec<usize>, seed: Option<u64>) -> Array {
     let (fan_in, fan_out) = get_fan_in_out(&shape);
     let limit = (6.0 / (fan_in as f64 + fan_out as f64)).sqrt();
     let n: usize = shape.iter().product();
-    let data = match seed {
+    let data = match seed.or_else(crate::rng::next_global_seed) {
         Some(s) => {
             let mut rng = rand::rngs::StdRng::seed_from_u64(s);
             (0..n).map(|_| rng.gen_range(-limit..limit)).collect()
@@ -177,7 +177,7 @@ pub fn glorot_normal(shape: Vec<usize>, seed: Option<u64>) -> Array {
     let (fan_in, fan_out) = get_fan_in_out(&shape);
     let std = (2.0 / (fan_in as f64 + fan_out as f64)).sqrt();
     let n: usize = shape.iter().product();
-    let data = match seed {
+    let data = match seed.or_else(crate::rng::next_global_seed) {
         Some(s) => {
             let mut rng = rand::rngs::StdRng::seed_from_u64(s);
             (0..n).map(|_| rng.sample::<f64, _>(rand_distr::StandardNormal) * std).collect()
@@ -196,7 +196,7 @@ pub fn he_uniform(shape: Vec<usize>, seed: Option<u64>) -> Array {
     let (fan_in, _) = get_fan_in_out(&shape);
     let limit = (6.0 / fan_in as f64).sqrt();
     let n: usize = shape.iter().product();
-    let data = match seed {
+    let data = match seed.or_else(crate::rng::next_global_seed) {
         Some(s) => {
             let mut rng = rand::rngs::StdRng::seed_from_u64(s);
             (0..n).map(|_| rng.gen_range(-limit..limit)).collect()
@@ -215,7 +215,7 @@ pub fn he_normal(shape: Vec<usize>, seed: Option<u64>) -> Array {
     let (fan_in, _) = get_fan_in_out(&shape);
     let std = (2.0 / fan_in as f64).sqrt();
     let n: usize = shape.iter().product();
-    let data = match seed {
+    let data = match seed.or_else(crate::rng::next_global_seed) {
         Some(s) => {
             let mut rng = rand::rngs::StdRng::seed_from_u64(s);
             (0..n).map(|_| rng.sample::<f64, _>(rand_distr::StandardNormal) * std).collect()
@@ -985,6 +985,20 @@ impl Array {
         }
         use rand::Rng;
         let scale = 1.0 / (1.0 - p);
+        if let Some(seed) = crate::rng::next_global_seed() {
+            let u = crate::rng::fill_f64(self.len(), &crate::rng::Dist::Uniform01, Some(seed));
+            return Ok(if self.is_f32() {
+                let data = self.to_vec_f32().into_iter().zip(u)
+                    .map(|(x, u)| if u > p { x * scale as f32 } else { 0.0 })
+                    .collect();
+                Self::from_flat_f32(data, self.shape.clone())
+            } else {
+                let data = self.to_vec_f64().into_iter().zip(u)
+                    .map(|(x, u)| if u > p { x * scale } else { 0.0 })
+                    .collect();
+                Self::from_flat(data, self.shape.clone())
+            });
+        }
         if self.is_f32() {
             let data: Vec<f32> = self.to_vec_f32().into_par_iter()
                 .map_init(rand::thread_rng, |rng, x| if rng.r#gen::<f32>() > p as f32 { x * scale as f32 } else { 0.0 })
