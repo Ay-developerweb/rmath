@@ -593,7 +593,11 @@ impl Vector {
     }
 
     pub fn std_dev(&self) -> f64 {
-        self.variance().sqrt()
+        let first = self.variance().sqrt();
+        if crate::in_safe_range(first) {
+            return first;
+        }
+        self.with_slice(|s| crate::rescale_if_extreme(first, s, crate::sample_std_of))
     }
     pub fn pop_std_dev(&self) -> f64 {
         self.pop_variance().sqrt()
@@ -664,6 +668,14 @@ impl Vector {
     ///
     /// Optimized with manual loop unrolling and parallelization.
     pub fn norm(&self) -> f64 {
+        let first = self.direct_norm();
+        if crate::in_safe_range(first) {
+            return first;
+        }
+        self.with_slice(|s| crate::rescale_if_extreme(first, s, crate::l2_of))
+    }
+
+    fn direct_norm(&self) -> f64 {
         match &self.storage {
             VectorStorage::Projected { mapping, count } => {
                 let n = *count;

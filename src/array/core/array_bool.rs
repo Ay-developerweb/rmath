@@ -124,6 +124,10 @@ impl ArrayBool {
                 }
             });
         }
+        if arr.is_f32() {
+            // Exact: these values were widened from f32 above.
+            return Array::from_flat_f32(out.iter().map(|&v| v as f32).collect(), vec![cnt]);
+        }
         Array::from_flat(out, vec![cnt])
     }
 
