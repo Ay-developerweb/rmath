@@ -991,7 +991,7 @@ impl Vector {
     }
 
     pub fn clamp_assign(&mut self, min: f64, max: f64) {
-        self.map_inplace(|x| x.clamp(min, max));
+        self.map_inplace(|x| crate::clip_value(x, min, max));
     }
 
     // --- Reduction helpers (serial for small, parallel for large) ---

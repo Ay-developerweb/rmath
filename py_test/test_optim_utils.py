@@ -79,8 +79,9 @@ def _adam_reference(p, g0, lr, b1, b2, eps, wd, decoupled, steps):
             g = g0 + wd * p
         m = b1 * m + (1 - b1) * g
         v = b2 * v + (1 - b2) * g * g
-        lr_t = lr * math.sqrt(1 - b2 ** t) / (1 - b1 ** t)
-        p = p - lr_t * m / (np.sqrt(v) + eps)
+        m_hat = m / (1 - b1 ** t)
+        v_hat = v / (1 - b2 ** t)
+        p = p - lr * m_hat / (np.sqrt(v_hat) + eps)
     return p
 
 

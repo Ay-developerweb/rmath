@@ -1481,7 +1481,7 @@ impl Array {
         self.map_elements(|x| x.powf(p))
     }
     pub fn clamp(&self, lo: f64, hi: f64) -> Self {
-        self.map_elements(|x| x.clamp(lo, hi))
+        self.map_elements(|x| crate::clip_value(x, lo, hi))
     }
     pub fn hypot_scalar(&self, other: f64) -> Self {
         self.map_elements(|x| x.hypot(other))

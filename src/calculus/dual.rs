@@ -18,7 +18,9 @@ use pyo3::prelude::*;
 #[pyclass(module = "rmath")]
 #[derive(Clone, Copy, Debug)]
 pub struct Dual {
+    #[pyo3(get)]
     pub val: f64,
+    #[pyo3(get)]
     pub der: f64,
 }
 

@@ -63,7 +63,7 @@ pub fn signum(x: f64) -> f64 {
 
 #[pyfunction]
 pub fn clamp(x: f64, low: f64, high: f64) -> PyResult<f64> {
-    if low > high {
+    if low > high || low.is_nan() || high.is_nan() {
         return Err(pyo3::exceptions::PyValueError::new_err("clamp: low must be <= high"));
     }
     Ok(x.clamp(low, high))

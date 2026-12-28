@@ -30,8 +30,8 @@ pub fn integrate_trapezoidal(x: &Vector, y: &Vector) -> PyResult<f64> {
 
 /// Compute the definite integral of evenly spaced data using Simpson's Rule.
 ///
-/// Uses Simpson's 1/3 rule. For even numbers of points, falls back to the
-/// trapezoidal rule for the final interval.
+/// Uses Simpson's 1/3 rule. For even numbers of points the last three
+/// intervals use the 3/8 rule, so cubics stay exact.
 ///
 /// Examples:
 ///     >>> from rmath.vector import Vector
@@ -44,26 +44,17 @@ pub fn integrate_simpson_array(y: &Vector, dx: f64) -> PyResult<f64> {
     y.with_slice(|s| {
         let n = s.len();
         if n < 3 { return Err(pyo3::exceptions::PyValueError::new_err("Simpson needs n>=3")); }
-        if n % 2 == 0 {
-            // Simpson's rule requires odd number of points (even intervals)
-            // We use Simpson's 3/8 on the last 4 points or just fallback to trapezoid for last bit
-            // For now, let's keep it simple: Simpson's 1/3 + Trapezoid for the last interval
-            let mut area = 0.0;
-            // Simpson's 1/3 on 0..n-2
-            let limit = n - 2;
-            for i in (0..limit).step_by(2) {
-                area += (dx / 3.0) * (s[i] + 4.0 * s[i+1] + s[i+2]);
-            }
-            // Trapezoid on last
-            area += (dx / 2.0) * (s[n-2] + s[n-1]);
-            Ok(area)
-        } else {
-            let mut area = 0.0;
-            for i in (0..n-1).step_by(2) {
-                area += (dx / 3.0) * (s[i] + 4.0 * s[i+1] + s[i+2]);
-            }
-            Ok(area)
+        // Number of points covered by the 1/3 rule.
+        let third = if n % 2 == 0 { n - 3 } else { n };
+        let mut area = 0.0;
+        for i in (0..third - 1).step_by(2) {
+            area += (dx / 3.0) * (s[i] + 4.0 * s[i+1] + s[i+2]);
         }
+        if third != n {
+            let t = &s[n - 4..];
+            area += (3.0 * dx / 8.0) * (t[0] + 3.0 * t[1] + 3.0 * t[2] + t[3]);
+        }
+        Ok(area)
     })
 }
 
@@ -77,8 +68,8 @@ pub fn integrate_simpson_array(y: &Vector, dx: f64) -> PyResult<f64> {
 ///     0.3333333333333333
 #[pyfunction]
 pub fn integrate_simpson(f: PyObject, a: f64, b: f64, n: usize) -> PyResult<f64> {
-    if n % 2 != 0 {
-        return Err(pyo3::exceptions::PyValueError::new_err("n must be even for Simpson's Rule"));
+    if n == 0 || n % 2 != 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err("n must be even and positive for Simpson's Rule"));
     }
     
     Python::with_gil(|py| {

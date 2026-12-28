@@ -50,8 +50,8 @@ impl Quaternion {
             }
             // q * v * q_inv
             let q_vec = Quaternion { w: 0.0, x: s[0], y: s[1], z: s[2] };
-            let q_inv = Quaternion { w: self.w, x: -self.x, y: -self.y, z: -self.z };
-            
+            let q_inv = self.inverse()?;
+
             let res = self.mul_internal(&q_vec).mul_internal(&q_inv);
             Ok(Vector::new(vec![res.x, res.y, res.z]))
         })
