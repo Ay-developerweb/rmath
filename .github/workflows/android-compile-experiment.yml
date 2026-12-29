@@ -1,0 +1,48 @@
+name: Android ARM64 compile experiment
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/android-compile-experiment.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**'
+
+permissions:
+  contents: read
+
+jobs:
+  android-arm64:
+    name: Cross-compile Rust/PyO3 for Android ARM64
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PYO3_CROSS: "1"
+      PYO3_CROSS_PYTHON_VERSION: "3.8"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust Android target
+        run: rustup target add aarch64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Show toolchain
+        run: |
+          rustc --version
+          cargo --version
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+      - name: Build Android ARM64 shared library
+        run: cargo ndk -t arm64-v8a -p 24 build --release --locked
+      - name: Inspect Android binary
+        if: success()
+        run: |
+          file target/aarch64-linux-android/release/lib_rmath.so
+          ls -lh target/aarch64-linux-android/release/lib_rmath.so
+      - name: Upload Android binary
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rmath-android-arm64-experimental
+          path: target/aarch64-linux-android/release/lib_rmath.so
+          retention-days: 7
