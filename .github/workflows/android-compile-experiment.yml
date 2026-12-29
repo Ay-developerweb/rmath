@@ -77,7 +77,7 @@ jobs:
           base = "https://packages.termux.dev/apt/termux-main"
           url = f"{base}/dists/stable/main/binary-{arch}/Packages.gz"
           with urllib.request.urlopen(url, timeout=45) as r:
-              entries = gzip.decompress(r.read()).decode().split("\\n\\n")
+              entries = gzip.decompress(r.read()).decode().split("\n\n")
           for entry in entries:
               fields = dict(line.split(": ", 1) for line in entry.splitlines() if ": " in line and not line.startswith(" "))
               if fields.get("Package") == "python":
@@ -93,7 +93,7 @@ jobs:
           fi
           test -f "$PY_LIB_DIR/libpython3.14.so"
           echo "PY_LIB_DIR=$PY_LIB_DIR" >> "$GITHUB_ENV"
-          cat > /tmp/pyo3-android-config.txt <<'EOF'
+          cat > /tmp/pyo3-android-config.txt <<EOF
           implementation=CPython
           version=3.14
           shared=true
