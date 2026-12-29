@@ -11,9 +11,9 @@ class _Tape:
     def __init__(self):
         self.program = []
 
-    def emit(self, op, a=0, b=0, value=0.0):
-        self.program.append((op, a, b, value))
-        return _Expr(self, len(self.program) - 1)
+    def emit(self, op, a=0, b=0, c=0, value=0.0, condition=False):
+        self.program.append((op, a, b, c, value))
+        return _Expr(self, len(self.program) - 1, condition)
 
 
 def _is_number(value):
@@ -38,6 +38,28 @@ def _binary(op, reflected=False):
     return method
 
 
+def _compare(op):
+    def method(self, other):
+        other = self._require(other)
+        return self._tape.emit(op, self._index, other._index, condition=True)
+    method.__name__ = op
+    return method
+
+
+def _logical(op):
+    def method(self, other):
+        if isinstance(other, bool):
+            other = self._tape.emit("const", value=float(other), condition=True)
+        if not (self._condition and isinstance(other, _Expr) and other._condition):
+            raise TypeError(
+                "`&` and `|` combine conditions; put each comparison in brackets, "
+                "as in (x > 0) & (x < 1)"
+            )
+        return self._tape.emit(op, self._index, self._require(other)._index, condition=True)
+    method.__name__ = op
+    return method
+
+
 def _named_binary(op):
     def method(self, other):
         return self._tape.emit(op, self._index, self._require(other)._index)
@@ -48,13 +70,14 @@ def _named_binary(op):
 class _Expr:
     """Stands for one value while the formula is being recorded."""
 
-    __slots__ = ("_tape", "_index")
+    __slots__ = ("_tape", "_index", "_condition")
     __array_ufunc__ = None  # makes NumPy scalars defer to the reflected operators
     __hash__ = None
 
-    def __init__(self, tape, index):
+    def __init__(self, tape, index, condition=False):
         self._tape = tape
         self._index = index
+        self._condition = condition
 
     def _lift(self, value):
         if isinstance(value, _Expr):
@@ -80,6 +103,17 @@ class _Expr:
     __pow__, __rpow__ = _binary("pow"), _binary("pow", True)
     __neg__ = _unary("neg")
     __abs__ = _unary("abs")
+
+    __lt__, __le__ = _compare("lt"), _compare("le")
+    __gt__, __ge__ = _compare("gt"), _compare("ge")
+    __eq__, __ne__ = _compare("eq"), _compare("ne")
+    __and__ = __rand__ = _logical("and")
+    __or__ = __ror__ = _logical("or")
+
+    def __invert__(self):
+        if not self._condition:
+            raise TypeError("`~` negates a condition, such as ~(x > 0)")
+        return self._tape.emit("not", self._index, condition=True)
 
     def __pos__(self):
         return self
@@ -111,11 +145,11 @@ class _Expr:
     def _no_value(self, *_):
         raise TypeError(
             "a compiled function has no value while it is recorded: use methods such as "
-            "x.sin() instead of math.sin(x), and do not branch on x"
+            "x.sin() instead of math.sin(x), scalar.where(condition, a, b) instead of "
+            "`if`, and `&` / `|` instead of `and` / `or`"
         )
 
     __bool__ = __float__ = __int__ = __index__ = _no_value
-    __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _no_value
 
 
 def _as_vector(value):
@@ -133,6 +167,29 @@ def _as_vector(value):
     if hasattr(value, "tolist"):
         return Vector(value.tolist())
     return Vector(list(value))
+
+
+def where(condition, a, b):
+    """`a` where `condition` is true, otherwise `b`.
+
+    Use it for branches in a compiled function, where `if` cannot be recorded.
+    Both `a` and `b` are computed for every value. Also works on plain numbers.
+
+    Example:
+        >>> f = rmath.scalar.compile(lambda x: rmath.scalar.where(x > 0, x.sqrt(), 0))
+        >>> f([4.0, -1.0]).to_list()
+        [2.0, 0.0]
+    """
+    if not isinstance(condition, _Expr):
+        if _is_number(condition):
+            return a if float(condition) != 0 else b
+        if getattr(condition, "ndim", None) == 0:  # NumPy booleans
+            return a if condition else b
+        raise TypeError("where takes a single condition; use it inside scalar.compile for sequences")
+    tape = condition._tape
+    a, b = condition._require(a), condition._require(b)
+    both = a._condition and b._condition
+    return tape.emit("select", condition._index, a._index, b._index, condition=both)
 
 
 class Compiled:
@@ -161,8 +218,8 @@ class Compiled:
 def compile(function):
     """Record `function` once and return a version of it that runs in Rust.
 
-    Operators and methods such as `x.sin()` are recorded. The function cannot
-    branch on its arguments. Results follow float rules: invalid inputs give
+    Arithmetic, comparisons and methods such as `x.sin()` are recorded. Use
+    `where` instead of `if`, and `&`, `|`, `~` instead of `and`, `or`, `not`. Results follow float rules: invalid inputs give
     `nan` or `inf` instead of raising.
 
     Example:

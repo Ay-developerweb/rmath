@@ -75,6 +75,13 @@ def test_float_rules_do_not_raise():
     [
         lambda x: math.sin(x),
         lambda x: x if x > 0 else -x,
+        lambda x: x > 0 and x < 1,
+        lambda x: 0 < x < 1,
+        lambda x: max(x, 0),
+        lambda x: x > 0 & x < 1,
+        lambda x: x & (x > 0),
+        lambda x: ~x,
+        lambda x: x == "a",
         lambda x: x + "a",
         lambda x: "nope",
     ],
@@ -94,3 +101,52 @@ def test_wrong_inputs_raise():
         f(Array([[1.0, 2.0]]), 1.0)
     with pytest.raises(TypeError):
         scalar.compile(lambda: 1.0)
+
+
+@pytest.mark.parametrize(
+    "function,reference",
+    [
+        (lambda x, y: x < y, np.less),
+        (lambda x, y: x <= y, np.less_equal),
+        (lambda x, y: x > y, np.greater),
+        (lambda x, y: x >= y, np.greater_equal),
+        (lambda x, y: x == y, np.equal),
+        (lambda x, y: x != y, np.not_equal),
+        (lambda x, y: 0.5 < x, lambda x, y: 0.5 < x),
+        (lambda x, y: np.float64(0.5) >= x, lambda x, y: 0.5 >= x),
+        (lambda x, y: (x > 0) & (y > 0), lambda x, y: (x > 0) & (y > 0)),
+        (lambda x, y: (x > 0) | (y > 0), lambda x, y: (x > 0) | (y > 0)),
+        (lambda x, y: ~(x > y) & True, lambda x, y: ~(x > y)),
+        (lambda x, y: (x > 0) * x, lambda x, y: (x > 0) * x),
+    ],
+)
+def test_conditions(function, reference):
+    values = np.array([-1.0, 0.0, 0.5, 2.0, np.nan, np.inf, -np.inf])
+    x, y = np.repeat(values, len(values)), np.tile(values, len(values))
+    with np.errstate(invalid="ignore"):
+        expected = np.asarray(reference(x, y), dtype=float)
+    got = scalar.compile(function)(x, y)
+    np.testing.assert_array_equal(np.asarray(got.to_list()), expected)
+
+
+def test_where():
+    check(
+        lambda x: scalar.where(x > 0, x.sqrt(), -x),
+        lambda x: np.where(x > 0, np.sqrt(np.abs(x)), -x),
+        Y,
+    )
+    check(
+        lambda x, y: scalar.where((x > 0.5) & (y < 0), x, scalar.where(y > 1, 2, y)),
+        lambda x, y: np.where((x > 0.5) & (y < 0), x, np.where(y > 1, 2, y)),
+        X, Y,
+    )
+    assert scalar.compile(lambda x: scalar.where(x, 1, 2))([0.0, -3.0, math.nan]).to_list() == [2, 1, 1]
+
+
+def test_where_on_plain_numbers():
+    assert scalar.where(True, 1, 2) == 1
+    assert scalar.where(0.0, 1, 2) == 2
+    assert scalar.where(np.bool_(False), 1, 2) == 2
+    assert scalar.where(scalar.Scalar(0.0), 1, 2) == 2
+    with pytest.raises(TypeError):
+        scalar.where([True], 1, 2)
