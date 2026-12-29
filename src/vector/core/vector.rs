@@ -270,8 +270,11 @@ impl Vector {
     ///     >>> Vector.zeros(3)
     ///     Vector([0.0, 0.0, 0.0])
     #[staticmethod]
-    pub fn zeros(n: usize) -> Self {
+    pub fn zeros(n: usize) -> PyResult<Self> {
+        crate::alloc::check_vector_len(n)?;
+        Ok({
         Vector::zeros_internal(n)
+        })
     }
 
     /// Create a Vector filled with ones.
@@ -281,8 +284,11 @@ impl Vector {
     ///     >>> Vector.ones(3)
     ///     Vector([1.0, 1.0, 1.0])
     #[staticmethod]
-    pub fn ones(n: usize) -> Self {
+    pub fn ones(n: usize) -> PyResult<Self> {
+        crate::alloc::check_vector_len(n)?;
+        Ok({
         Vector::ones_internal(n)
+        })
     }
 
     /// Create a Vector filled with a specific value.
@@ -292,8 +298,11 @@ impl Vector {
     ///     >>> Vector.full(3, 42.0)
     ///     Vector([42.0, 42.0, 42.0])
     #[staticmethod]
-    pub fn full(n: usize, val: f64) -> Self {
+    pub fn full(n: usize, val: f64) -> PyResult<Self> {
+        crate::alloc::check_vector_len(n)?;
+        Ok({
         Vector::full_internal(n, val)
+        })
     }
 
     /// Create a Vector of `n` uniform random values in [0, 1).
@@ -304,8 +313,9 @@ impl Vector {
     ///     5
     #[staticmethod]
     #[pyo3(signature = (n, seed = None))]
-    pub fn random(n: usize, seed: Option<u64>) -> Self {
-        vector_rand(n, seed)
+    pub fn random(n: usize, seed: Option<u64>) -> PyResult<Self> {
+        crate::alloc::check_fits::<f64>(n)?;
+        Ok(vector_rand(n, seed)?)
     }
 
     /// Create a Vector of `n` standard-normal (Z ~ N(0,1)) samples.
@@ -316,8 +326,9 @@ impl Vector {
     ///     5
     #[staticmethod]
     #[pyo3(signature = (n, seed = None))]
-    pub fn randn(n: usize, seed: Option<u64>) -> Self {
-        vector_randn(n, seed)
+    pub fn randn(n: usize, seed: Option<u64>) -> PyResult<Self> {
+        crate::alloc::check_fits::<f64>(n)?;
+        Ok(vector_randn(n, seed)?)
     }
 
     /// Create a reproducible uniform-random Vector using a fixed seed.
@@ -327,8 +338,9 @@ impl Vector {
     ///     >>> Vector.rand_seeded(3, 42)
     ///     Vector([0.52655741, 0.54272521, 0.6364651], dtype=float64)
     #[staticmethod]
-    pub fn rand_seeded(n: usize, seed: u64) -> Self {
-        vector_rand_seeded(n, seed)
+    pub fn rand_seeded(n: usize, seed: u64) -> PyResult<Self> {
+        crate::alloc::check_fits::<f64>(n)?;
+        Ok(vector_rand_seeded(n, seed))
     }
 
     /// Create a Vector with a range of values.
@@ -396,12 +408,14 @@ impl Vector {
     ///     >>> Vector.linspace(0, 1, 5)
     ///     Vector([0.0, 0.25, 0.5, 0.75, 1.0])
     #[staticmethod]
-    pub fn linspace(start: f64, stop: f64, num: usize) -> Self {
+    pub fn linspace(start: f64, stop: f64, num: usize) -> PyResult<Self> {
+        crate::alloc::check_vector_len(num)?;
+        Ok({
         if num == 0 {
-            return Vector::new(vec![]);
+            return Ok(Vector::new(vec![]));
         }
         if num == 1 {
-            return Vector::new(vec![start]);
+            return Ok(Vector::new(vec![start]));
         }
         if num > SAFE_ALLOC_LIMIT {
             panic!("MEMORY PROTECTION: Refusing to allocate linspace for {} elements (~{} GB). Use range() for virtual sequences.", 
@@ -417,6 +431,7 @@ impl Vector {
             (0..num).map(|i| start + i as f64 * step).collect()
         };
         Vector::new(data)
+        })
     }
 
     /// Closed-form arithmetic sum of a range.
@@ -456,7 +471,7 @@ impl Vector {
 ///     >>> linspace(0, 1, 5)
 ///     Vector([0.0, 0.25, 0.5, 0.75, 1.0])
 #[pyfunction]
-pub fn linspace(start: f64, stop: f64, num: usize) -> Vector {
+pub fn linspace(start: f64, stop: f64, num: usize) -> PyResult<Vector> {
     Vector::linspace(start, stop, num)
 }
 
@@ -466,6 +481,13 @@ enum FillDType {
     F32,
     I64,
     I32,
+}
+
+fn check_fill(n: usize, kind: &FillDType) -> PyResult<()> {
+    match kind {
+        FillDType::F64 => crate::alloc::check_vector_len(n),
+        _ => crate::alloc::check_fits::<i64>(n),
+    }
 }
 
 /// Parse a fill-constructor dtype argument. `None` means `"float64"`.
@@ -497,6 +519,7 @@ fn parse_fill_dtype(dtype: Option<&str>) -> PyResult<FillDType> {
 #[pyo3(signature = (n, dtype = None))]
 pub fn zeros(n: usize, dtype: Option<&str>) -> PyResult<PyObject> {
     let kind = parse_fill_dtype(dtype)?;
+    check_fill(n, &kind)?;
     Ok(Python::with_gil(|py| match kind {
         FillDType::F64 => Vector::zeros_internal(n).into_py(py),
         FillDType::F32 => crate::vector::core::Vector32::zeros_internal(n).into_py(py),
@@ -515,6 +538,7 @@ pub fn zeros(n: usize, dtype: Option<&str>) -> PyResult<PyObject> {
 #[pyo3(signature = (n, dtype = None))]
 pub fn ones(n: usize, dtype: Option<&str>) -> PyResult<PyObject> {
     let kind = parse_fill_dtype(dtype)?;
+    check_fill(n, &kind)?;
     Ok(Python::with_gil(|py| match kind {
         FillDType::F64 => Vector::ones_internal(n).into_py(py),
         FillDType::F32 => crate::vector::core::Vector32::full_internal(n, 1.0_f32).into_py(py),
@@ -533,8 +557,10 @@ pub fn ones(n: usize, dtype: Option<&str>) -> PyResult<PyObject> {
 pub fn full(n: usize, val: &Bound<'_, PyAny>) -> PyResult<PyObject> {
     Python::with_gil(|py| {
         if let Ok(i) = val.extract::<i64>() {
+            crate::alloc::check_fits::<i64>(n)?;
             Ok(VectorInt::full_internal(n, i).into_py(py))
         } else if let Ok(f) = val.extract::<f64>() {
+            crate::alloc::check_vector_len(n)?;
             Ok(Vector::full_internal(n, f).into_py(py))
         } else {
             Err(pyo3::exceptions::PyTypeError::new_err(
@@ -636,9 +662,10 @@ pub fn vector_range(
 ///     >>> from rmath.vector import rand
 ///     >>> v = rand(100)
 #[pyfunction(name = "rand", signature = (n, seed = None))]
-pub fn vector_rand(n: usize, seed: Option<u64>) -> Vector {
+pub fn vector_rand(n: usize, seed: Option<u64>) -> PyResult<Vector> {
+    crate::alloc::check_fits::<f64>(n)?;
     let seed = seed.or_else(crate::rng::next_global_seed);
-    Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, seed))
+    Ok(Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, seed)))
 }
 
 /// Standard-normal random vector (mean=0, std=1).
@@ -647,21 +674,24 @@ pub fn vector_rand(n: usize, seed: Option<u64>) -> Vector {
 ///     >>> from rmath.vector import randn
 ///     >>> v = randn(100)
 #[pyfunction(name = "randn", signature = (n, seed = None))]
-pub fn vector_randn(n: usize, seed: Option<u64>) -> Vector {
+pub fn vector_randn(n: usize, seed: Option<u64>) -> PyResult<Vector> {
+    crate::alloc::check_fits::<f64>(n)?;
     let seed = seed.or_else(crate::rng::next_global_seed);
-    Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, seed))
+    Ok(Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, seed)))
 }
 
 /// Seeded uniform random vector — reproducible AND parallel.
 #[pyfunction]
-pub fn rand_seeded(n: usize, seed: u64) -> Vector {
-    vector_rand_seeded(n, seed)
+pub fn rand_seeded(n: usize, seed: u64) -> PyResult<Vector> {
+    crate::alloc::check_fits::<f64>(n)?;
+    Ok(vector_rand_seeded(n, seed))
 }
 
 /// Seeded standard-normal random vector — reproducible AND parallel.
 #[pyfunction]
-pub fn randn_seeded(n: usize, seed: u64) -> Vector {
-    Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, Some(seed)))
+pub fn randn_seeded(n: usize, seed: u64) -> PyResult<Vector> {
+    crate::alloc::check_fits::<f64>(n)?;
+    Ok(Vector::new(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, Some(seed))))
 }
 
 /// Internal — callable from core.rs without PyO3 overhead.

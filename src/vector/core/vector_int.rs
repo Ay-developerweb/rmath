@@ -244,15 +244,24 @@ impl VectorInt {
 
     #[staticmethod]
     #[pyo3(signature = (n))]
-    pub fn zeros(n: usize) -> VectorInt { VectorInt::zeros_internal(n) }
+    pub fn zeros(n: usize) -> PyResult<VectorInt> {
+        crate::alloc::check_fits::<i64>(n)?;
+        Ok(VectorInt::zeros_internal(n))
+    }
 
     #[staticmethod]
     #[pyo3(signature = (n))]
-    pub fn ones(n: usize) -> VectorInt { VectorInt::ones_internal(n) }
+    pub fn ones(n: usize) -> PyResult<VectorInt> {
+        crate::alloc::check_fits::<i64>(n)?;
+        Ok(VectorInt::ones_internal(n))
+    }
 
     #[staticmethod]
     #[pyo3(signature = (n, val))]
-    pub fn full(n: usize, val: i64) -> VectorInt { VectorInt::full_internal(n, val) }
+    pub fn full(n: usize, val: i64) -> PyResult<VectorInt> {
+        crate::alloc::check_fits::<i64>(n)?;
+        Ok(VectorInt::full_internal(n, val))
+    }
 
     #[staticmethod]
     #[pyo3(signature = (start, stop = None, step = None))]
