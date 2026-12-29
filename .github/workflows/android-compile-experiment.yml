@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 45
     env:
       PYO3_CROSS: "1"
-      PYO3_CROSS_PYTHON_VERSION: "3.8"
+      PYO3_CROSS_PYTHON_VERSION: "3.14"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "2"
       CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
@@ -37,6 +37,28 @@ jobs:
           rustc --version
           cargo --version
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+      - name: Download Android CPython runtime for linking
+        run: |
+          curl --fail --location --retry 3 --output /tmp/android-python.tar.gz \
+            https://www.python.org/ftp/python/3.14.3/python-3.14.3-aarch64-linux-android.tar.gz
+          mkdir -p /tmp/android-python
+          tar -xzf /tmp/android-python.tar.gz -C /tmp/android-python
+          find /tmp/android-python -name 'libpython3.14.so' -print
+          test -f /tmp/android-python/prefix/lib/libpython3.14.so
+          cat > /tmp/pyo3-android-config.txt <<'EOF'
+          implementation=CPython
+          version=3.14
+          shared=true
+          abi3=true
+          lib_name=python3.14
+          lib_dir=/tmp/android-python/prefix/lib
+          pointer_width=64
+          build_flags=
+          suppress_build_script_link_lines=false
+          EOF
+          echo "PYO3_CONFIG_FILE=/tmp/pyo3-android-config.txt" >> "$GITHUB_ENV"
+          echo "PYO3_CROSS_LIB_DIR=/tmp/android-python/prefix/lib" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-C target-cpu=generic -L native=/tmp/android-python/prefix/lib" >> "$GITHUB_ENV"
       - name: Build Android ARM64 shared library
         run: cargo ndk -t arm64-v8a --platform 24 build --release --locked -j 2
       - name: Inspect Android binary
