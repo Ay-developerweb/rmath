@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `rmath.scalar.compile` records a formula written as scalar code and runs it in Rust over whole inputs
 - `rmath.__version__`
 - `Array.cumsum`, `cumprod` and `take` accept `axis`
 - `Array` and the `Vector` types can be pickled and copied, so they can be passed to `multiprocessing`

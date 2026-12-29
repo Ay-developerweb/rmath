@@ -3,6 +3,7 @@
 use pyo3::prelude::*;
 
 mod alloc;
+mod program;
 mod array;
 mod np_guard;
 mod constants;
@@ -105,6 +106,7 @@ where
 fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     m.add_function(wrap_pyfunction!(_use_current_thread_pool, m)?)?;
+    m.add_function(wrap_pyfunction!(program::_eval_program, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
 
     // 1. Constants (rmath.constants)

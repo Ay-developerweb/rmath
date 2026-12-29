@@ -35,7 +35,7 @@ Note:
     zero-overhead arithmetic with other Scalar instances.
 """
 
-from typing import Optional, Union, Tuple, List, Sequence, Any
+from typing import Optional, Union, Tuple, List, Sequence, Any, Callable, Any
 
 # ── Classes ──────────────────────────────────────────────────────────────────
 
@@ -665,3 +665,7 @@ def tan(x: Any) -> Vector: ...
 def tanh(x: Any) -> Vector: ...
 def trunc(x: Any) -> Vector: ...
 def ulp(x: Any) -> Any: ...
+
+def compile(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Record `function` once and return a version of it that runs in Rust."""
+    ...
