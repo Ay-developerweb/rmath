@@ -12,7 +12,9 @@ from rmath.vector import Vector, VectorInt
 @pytest.mark.parametrize("lo,hi", [(2.0, 1.0), (float("nan"), 1.0), (0.0, float("nan"))])
 def test_clamp_bad_bounds_follow_numpy(lo, hi):
     data = [0.0, 1.5, 3.0]
-    np.testing.assert_array_equal(np.asarray(Vector(data).clamp(lo, hi)), np.clip(data, lo, hi))
+    # Spelled out because older NumPy releases treat a NaN bound in np.clip differently.
+    expected = [math.nan] * 3 if math.isnan(lo) or math.isnan(hi) else [hi] * 3
+    np.testing.assert_array_equal(np.asarray(Vector(data).clamp(lo, hi)), expected)
 
 
 def test_integer_clamp_inverted_bounds():
