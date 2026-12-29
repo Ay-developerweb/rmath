@@ -2271,12 +2271,12 @@ class Array:
         Derivative of clamp: 1 inside bounds, 0 outside
         """
         ...
-    def cumprod(self) -> "Array":
+    def cumprod(self, axis: Optional[int] = None) -> "Array":
         """
         Cumulative product along flattened array.
         """
         ...
-    def cumsum(self) -> "Array":
+    def cumsum(self, axis: Optional[int] = None) -> "Array":
         """
         Cumulative sum (prefix sum) along flattened array.
         Uses parallel Blelloch scan for large arrays â€” O(n/p + p) work.
@@ -2590,7 +2590,7 @@ class Array:
         Last N elements.
         """
         ...
-    def take(self, key: str) -> Any:
+    def take(self, key: Any, axis: Optional[int] = None) -> "Array":
         """
         Public take() method — mirrors np.take / ndarray.take
         """

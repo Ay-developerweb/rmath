@@ -149,6 +149,7 @@ impl Array {
             }
             res[i] = dim1.max(dim2);
         }
+        crate::alloc::checked_len(&res)?;
         Ok(res)
     }
 
@@ -170,7 +171,7 @@ impl Array {
             }
         }
         let nd = shape.len();
-        let out_len: usize = shape.iter().product();
+        let out_len = crate::alloc::checked_len(&shape)?;
         let mut out_strides = vec![1usize; nd];
         for i in (0..nd.saturating_sub(1)).rev() {
             out_strides[i] = out_strides[i + 1] * shape[i + 1];
@@ -1498,6 +1499,7 @@ impl Array {
         shape: Vec<usize>,
         kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
     ) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
         let mut arr = Self::zeros_internal(&shape);
         if let Some(kw) = kwargs {
             if let Ok(Some(dt)) = kw.get_item("dtype") {
@@ -1514,6 +1516,7 @@ impl Array {
         shape: Vec<usize>,
         kwargs: Option<&Bound<'_, pyo3::types::PyDict>>,
     ) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
         let mut arr = Self::ones_internal(&shape);
         if let Some(kw) = kwargs {
             if let Ok(Some(dt)) = kw.get_item("dtype") {
@@ -1540,6 +1543,7 @@ impl Array {
         for i in 0..n_args - 1 {
             shape.push(args.get_item(i)?.extract::<usize>()?);
         }
+        crate::alloc::checked_len(&shape)?;
         Ok(Self::full_internal(&shape, val))
     }
 
@@ -1549,64 +1553,85 @@ impl Array {
     ///     >>> ra.Array.eye(3)
     ///     Array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     #[staticmethod]
-    pub fn eye(n: usize) -> Self {
+    pub fn eye(n: usize) -> PyResult<Self> {
+        crate::alloc::checked_len(&[n, n])?;
+        Ok({
         let mut data = vec![0.0; n * n];
         for i in 0..n {
             data[i * n + i] = 1.0;
         }
         Self::from_flat(data, vec![n, n])
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (*shape, seed = None))]
-    pub fn randn(shape: Vec<usize>, seed: Option<u64>) -> Self {
+    pub fn randn(shape: Vec<usize>, seed: Option<u64>) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
+        Ok({
         let n: usize = shape.iter().product();
         let seed = seed.or_else(crate::rng::next_global_seed);
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, seed), shape)
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (*shape, seed = None))]
-    pub fn rand_uniform(shape: Vec<usize>, seed: Option<u64>) -> Self {
+    pub fn rand_uniform(shape: Vec<usize>, seed: Option<u64>) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
+        Ok({
         let n: usize = shape.iter().product();
         let seed = seed.or_else(crate::rng::next_global_seed);
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, seed), shape)
+        })
     }
 
     #[staticmethod]
     #[pyo3(name = "rand", signature = (*shape, seed = None))]
-    pub fn rand_alias(shape: Vec<usize>, seed: Option<u64>) -> Self {
+    pub fn rand_alias(shape: Vec<usize>, seed: Option<u64>) -> PyResult<Self> {
         Self::rand_uniform(shape, seed)
     }
 
     /// Seeded uniform — reproducible AND parallel (chunk-subseed engine).
     #[staticmethod]
-    pub fn rand_seeded(shape: Vec<usize>, seed: u64) -> Self {
+    pub fn rand_seeded(shape: Vec<usize>, seed: u64) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
+        Ok({
         let n: usize = shape.iter().product();
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Uniform01, Some(seed)), shape)
+        })
     }
 
     /// Seeded standard-normal — reproducible AND parallel (chunk-subseed engine).
     #[staticmethod]
-    pub fn randn_seeded(shape: Vec<usize>, seed: u64) -> Self {
+    pub fn randn_seeded(shape: Vec<usize>, seed: u64) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
+        Ok({
         let n: usize = shape.iter().product();
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::Normal01, Some(seed)), shape)
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (low, high, *shape, seed = None))]
-    pub fn uniform(low: f64, high: f64, shape: Vec<usize>, seed: Option<u64>) -> Self {
+    pub fn uniform(low: f64, high: f64, shape: Vec<usize>, seed: Option<u64>) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
+        Ok({
         let n: usize = shape.iter().product();
         let seed = seed.or_else(crate::rng::next_global_seed);
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::UniformRange(low, high), seed), shape)
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (loc, scale, *shape, seed = None))]
-    pub fn normal(loc: f64, scale: f64, shape: Vec<usize>, seed: Option<u64>) -> Self {
+    pub fn normal(loc: f64, scale: f64, shape: Vec<usize>, seed: Option<u64>) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
+        Ok({
         let n: usize = shape.iter().product();
         let seed = seed.or_else(crate::rng::next_global_seed);
         Self::from_flat(crate::rng::fill_f64(n, &crate::rng::Dist::NormalLocScale(loc, scale), seed), shape)
+        })
     }
 
     /// Create a 1D Array with a range of values.
@@ -1618,8 +1643,9 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err("step=0"));
         }
         let n = ((stop - start) / step).ceil().max(0.0) as usize;
+        crate::alloc::check_fits::<f64>(n)?;
         let data: Vec<f64> = (0..n).map(|i| start + i as f64 * step).collect();
-        Ok(Self::from_flat(data.clone(), vec![1, data.len()]))
+        Ok(Self::from_flat(data, vec![1, n]))
     }
 
     #[staticmethod]
@@ -1629,29 +1655,38 @@ impl Array {
     }
 
     #[staticmethod]
-    pub fn linspace(start: f64, stop: f64, n: usize) -> Self {
+    pub fn linspace(start: f64, stop: f64, n: usize) -> PyResult<Self> {
+        crate::alloc::check_fits::<f64>(n)?;
+        Ok({
         if n == 0 {
-            return Self::from_flat(vec![], vec![1, 0]);
+            return Ok(Self::from_flat(vec![], vec![1, 0]));
         }
         if n == 1 {
-            return Self::from_flat(vec![start], vec![1, 1]);
+            return Ok(Self::from_flat(vec![start], vec![1, 1]));
         }
         let step = (stop - start) / (n - 1) as f64;
         let data: Vec<f64> = (0..n).map(|i| start + i as f64 * step).collect();
         Self::from_flat(data, vec![1, n])
+        })
     }
 
     /// N-D zeros: shape as list e.g. [2,3,4]
     #[staticmethod]
-    pub fn zeros_nd(shape: Vec<usize>) -> Self {
+    pub fn zeros_nd(shape: Vec<usize>) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
+        Ok({
         let n: usize = shape.iter().product();
         Self::from_flat(vec![0.0; n], shape)
+        })
     }
 
     #[staticmethod]
-    pub fn ones_nd(shape: Vec<usize>) -> Self {
+    pub fn ones_nd(shape: Vec<usize>) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
+        Ok({
         let n: usize = shape.iter().product();
         Self::from_flat(vec![1.0; n], shape)
+        })
     }
 
     // ── Shape / metadata ─────────────────────────────────────────────────
@@ -2790,7 +2825,16 @@ impl Array {
     }
 
     /// Public take() method — mirrors np.take / ndarray.take
-    pub fn take(&self, key: Bound<'_, PyAny>) -> PyResult<Self> {
+    #[pyo3(signature = (key, axis=None))]
+    pub fn take(&self, key: Bound<'_, PyAny>, axis: Option<isize>) -> PyResult<Self> {
+        // Selection works on the first axis, so bring the requested one there.
+        if let Some(axis) = axis {
+            let ax = self.split_at_axis(axis)?.0 as isize;
+            if ax != 0 {
+                let moved = self.swapaxes_internal(0, ax)?;
+                return moved.take(key, None)?.swapaxes_internal(0, ax);
+            }
+        }
         // Try Python list of ints
         if let Ok(list) = key.downcast::<pyo3::types::PyList>() {
             if let Ok(raw) = list

@@ -377,18 +377,27 @@ impl Vector32 {
     // -----------------------------------------------------------------------
 
     #[staticmethod]
-    pub fn zeros(n: usize) -> Self {
+    pub fn zeros(n: usize) -> PyResult<Self> {
+        crate::alloc::check_fits::<f32>(n)?;
+        Ok({
         Vector32::zeros_internal(n)
+        })
     }
 
     #[staticmethod]
-    pub fn ones(n: usize) -> Self {
+    pub fn ones(n: usize) -> PyResult<Self> {
+        crate::alloc::check_fits::<f32>(n)?;
+        Ok({
         Vector32::full_internal(n, 1.0_f32)
+        })
     }
 
     #[staticmethod]
-    pub fn full(n: usize, val: f32) -> Self {
+    pub fn full(n: usize, val: f32) -> PyResult<Self> {
+        crate::alloc::check_fits::<f32>(n)?;
+        Ok({
         Vector32::full_internal(n, val)
+        })
     }
 
     #[staticmethod]
@@ -417,36 +426,40 @@ impl Vector32 {
     }
 
     #[staticmethod]
-    pub fn linspace(start: f32, stop: f32, num: usize) -> Self {
+    pub fn linspace(start: f32, stop: f32, num: usize) -> PyResult<Self> {
+        crate::alloc::check_fits::<f32>(num)?;
+        Ok({
         if num == 0 {
-            return Vector32::new(vec![]);
+            return Ok(Vector32::new(vec![]));
         }
         if num == 1 {
-            return Vector32::new(vec![start]);
+            return Ok(Vector32::new(vec![start]));
         }
         let step = (stop - start) / (num - 1) as f32;
         let data: Vec<f32> = (0..num).map(|i| start + i as f32 * step).collect();
         Vector32::new(data)
+        })
     }
 
     #[staticmethod]
     #[pyo3(signature = (n, seed = None))]
-    pub fn random(n: usize, seed: Option<u64>) -> Self {
-        let v64 = super::vector::vector_rand(n, seed);
-        v64.to_f32()
+    pub fn random(n: usize, seed: Option<u64>) -> PyResult<Self> {
+        let v64 = super::vector::vector_rand(n, seed)?;
+        Ok(v64.to_f32())
     }
 
     #[staticmethod]
     #[pyo3(signature = (n, seed = None))]
-    pub fn randn(n: usize, seed: Option<u64>) -> Self {
-        let v64 = super::vector::vector_randn(n, seed);
-        v64.to_f32()
+    pub fn randn(n: usize, seed: Option<u64>) -> PyResult<Self> {
+        let v64 = super::vector::vector_randn(n, seed)?;
+        Ok(v64.to_f32())
     }
 
     #[staticmethod]
-    pub fn rand_seeded(n: usize, seed: u64) -> Self {
+    pub fn rand_seeded(n: usize, seed: u64) -> PyResult<Self> {
+        crate::alloc::check_fits::<f64>(n)?;
         let v64 = super::vector::vector_rand_seeded(n, seed);
-        v64.to_f32()
+        Ok(v64.to_f32())
     }
 
 

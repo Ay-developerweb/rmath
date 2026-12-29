@@ -369,30 +369,30 @@ impl Generator {
 
     /// Uniform [0, 1) samples (varargs shape, same as module `rand`).
     #[pyo3(signature = (*shape))]
-    pub fn rand(&self, shape: Vec<usize>) -> Array {
-        let n = shape.iter().product();
-        Array::from_flat(self.draw(n, Dist::Uniform01), shape)
+    pub fn rand(&self, shape: Vec<usize>) -> PyResult<Array> {
+        let n = crate::alloc::checked_len(&shape)?;
+        Ok(Array::from_flat(self.draw(n, Dist::Uniform01), shape))
     }
 
     /// Standard-normal samples.
     #[pyo3(signature = (*shape))]
-    pub fn randn(&self, shape: Vec<usize>) -> Array {
-        let n = shape.iter().product();
-        Array::from_flat(self.draw(n, Dist::Normal01), shape)
+    pub fn randn(&self, shape: Vec<usize>) -> PyResult<Array> {
+        let n = crate::alloc::checked_len(&shape)?;
+        Ok(Array::from_flat(self.draw(n, Dist::Normal01), shape))
     }
 
     /// Uniform [low, high) samples.
     #[pyo3(signature = (low, high, *shape))]
-    pub fn uniform(&self, low: f64, high: f64, shape: Vec<usize>) -> Array {
-        let n = shape.iter().product();
-        Array::from_flat(self.draw(n, Dist::UniformRange(low, high)), shape)
+    pub fn uniform(&self, low: f64, high: f64, shape: Vec<usize>) -> PyResult<Array> {
+        let n = crate::alloc::checked_len(&shape)?;
+        Ok(Array::from_flat(self.draw(n, Dist::UniformRange(low, high)), shape))
     }
 
     /// Normal(loc, scale) samples.
     #[pyo3(signature = (loc, scale, *shape))]
-    pub fn normal(&self, loc: f64, scale: f64, shape: Vec<usize>) -> Array {
-        let n = shape.iter().product();
-        Array::from_flat(self.draw(n, Dist::NormalLocScale(loc, scale)), shape)
+    pub fn normal(&self, loc: f64, scale: f64, shape: Vec<usize>) -> PyResult<Array> {
+        let n = crate::alloc::checked_len(&shape)?;
+        Ok(Array::from_flat(self.draw(n, Dist::NormalLocScale(loc, scale)), shape))
     }
 
     /// Uniform integers in [low, high) — 1-D VectorInt (Array has no int storage).

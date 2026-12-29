@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `rmath.__version__`
+- `Array.cumsum`, `cumprod` and `take` accept `axis`
+- `Array` and the `Vector` types can be pickled and copied, so they can be passed to `multiprocessing`
+
+### Fixed
+- Requests too large to allocate raise `MemoryError` instead of killing the process or raising a Rust panic
+- A shape whose size overflows raises `ValueError` instead of returning an empty array
+- `Array.diff` ignored `axis`
 
 ## [0.2.3] - 2026-12-29
 

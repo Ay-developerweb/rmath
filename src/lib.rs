@@ -2,6 +2,7 @@
 #![allow(unused_imports, deprecated, dead_code)]
 use pyo3::prelude::*;
 
+mod alloc;
 mod array;
 mod np_guard;
 mod constants;
