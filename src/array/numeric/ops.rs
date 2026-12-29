@@ -3047,145 +3047,32 @@ impl Array {
 
     /// Cumulative sum (prefix sum) along flattened array.
     /// Uses parallel Blelloch scan for large arrays â€” O(n/p + p) work.
-    pub fn cumsum(&self) -> Self {
-        let flat = self.to_contiguous();
-        let data = flat.flat_f64();
-        let n = data.len();
-
-        if n == 0 {
-            return self.clone();
+    #[pyo3(signature = (axis=None))]
+    pub fn cumsum(&self, axis: Option<isize>) -> PyResult<Self> {
+        match axis {
+            None => Ok(self.cumsum_flat()),
+            Some(axis) => self.cumulate_axis(axis, |a, b| a + b),
         }
-
-        let mut result = vec![0.0f64; n];
-
-        if n < 4096 {
-            // Serial path for small arrays
-            let mut acc = 0.0;
-            for i in 0..n {
-                acc += data[i];
-                result[i] = acc;
-            }
-        } else {
-            let num_threads = rayon::current_num_threads();
-            let chunk_size = (n + num_threads - 1) / num_threads;
-            let actual_chunks = (n + chunk_size - 1) / chunk_size;
-
-            // Phase 1: Each thread computes local cumsum within its chunk
-            result
-                .par_chunks_mut(chunk_size)
-                .enumerate()
-                .for_each(|(chunk_idx, chunk_out)| {
-                    let start = chunk_idx * chunk_size;
-                    let end = (start + chunk_size).min(n);
-                    let chunk_in = &data[start..end];
-                    let mut acc = 0.0;
-                    for i in 0..chunk_in.len() {
-                        acc += chunk_in[i];
-                        chunk_out[i] = acc;
-                    }
-                });
-
-            // Phase 2: Compute prefix sums of chunk tails (serial â€” small)
-            let mut chunk_prefixes = vec![0.0f64; actual_chunks];
-            for c in 0..actual_chunks {
-                let end_idx = ((c + 1) * chunk_size).min(n) - 1;
-                chunk_prefixes[c] = result[end_idx];
-            }
-            for c in 1..actual_chunks {
-                chunk_prefixes[c] += chunk_prefixes[c - 1];
-            }
-
-            // Phase 3: Add chunk prefix to each element (except first chunk)
-            result
-                .par_chunks_mut(chunk_size)
-                .enumerate()
-                .for_each(|(chunk_idx, chunk_out)| {
-                    if chunk_idx == 0 {
-                        return; // First chunk unchanged
-                    }
-                    let offset = chunk_prefixes[chunk_idx - 1];
-                    for val in chunk_out.iter_mut() {
-                        *val += offset;
-                    }
-                });
-        }
-
-        self.same_dtype(Self::from_flat(result, vec![n]))
     }
 
     /// Cumulative product along flattened array.
-    pub fn cumprod(&self) -> Self {
-        let flat = self.to_contiguous();
-        let data = flat.flat_f64();
-        let n = data.len();
-
-        if n == 0 {
-            return self.clone();
+    #[pyo3(signature = (axis=None))]
+    pub fn cumprod(&self, axis: Option<isize>) -> PyResult<Self> {
+        match axis {
+            None => Ok(self.cumprod_flat()),
+            Some(axis) => self.cumulate_axis(axis, |a, b| a * b),
         }
-
-        let mut result = vec![0.0f64; n];
-
-        if n < 4096 {
-            let mut acc = 1.0;
-            for i in 0..n {
-                acc *= data[i];
-                result[i] = acc;
-            }
-        } else {
-            let num_threads = rayon::current_num_threads();
-            let chunk_size = (n + num_threads - 1) / num_threads;
-            let actual_chunks = (n + chunk_size - 1) / chunk_size;
-
-            // Phase 1: Local cumprod within each chunk
-            result
-                .par_chunks_mut(chunk_size)
-                .enumerate()
-                .for_each(|(chunk_idx, chunk_out)| {
-                    let start = chunk_idx * chunk_size;
-                    let end = (start + chunk_size).min(n);
-                    let chunk_in = &data[start..end];
-                    let mut acc = 1.0;
-                    for i in 0..chunk_in.len() {
-                        acc *= chunk_in[i];
-                        chunk_out[i] = acc;
-                    }
-                });
-
-            // Phase 2: Prefix product of chunk tails
-            let mut chunk_prefixes = vec![1.0f64; actual_chunks];
-            for c in 0..actual_chunks {
-                let end_idx = ((c + 1) * chunk_size).min(n) - 1;
-                chunk_prefixes[c] = result[end_idx];
-            }
-            for c in 1..actual_chunks {
-                chunk_prefixes[c] *= chunk_prefixes[c - 1];
-            }
-
-            // Phase 3: Multiply chunk prefix into each element
-            result
-                .par_chunks_mut(chunk_size)
-                .enumerate()
-                .for_each(|(chunk_idx, chunk_out)| {
-                    if chunk_idx == 0 {
-                        return;
-                    }
-                    let multiplier = chunk_prefixes[chunk_idx - 1];
-                    for val in chunk_out.iter_mut() {
-                        *val *= multiplier;
-                    }
-                });
-        }
-
-        self.same_dtype(Self::from_flat(result, vec![n]))
     }
 
     /// Finite differences: diff[i] = data[i+1] - data[i].
     /// Returns array of length n-1 (or empty if n < 2).
     #[pyo3(signature = (n=1, axis=None))]
     pub fn diff(&self, n: usize, axis: Option<isize>) -> PyResult<Self> {
-        let _ = axis; // reserved for future per-axis diff
         if n == 0 {
             return Err(pyo3::exceptions::PyValueError::new_err("diff requires n >= 1"));
+        }
+        if let Some(axis) = axis {
+            return self.diff_axis(n, axis);
         }
 
         let flat = self.to_contiguous();
@@ -3798,8 +3685,11 @@ pub fn array_range(start: f64, stop: f64, step: f64) -> PyResult<Array> {
 ///     >>> ra.zeros(2, 3)
 ///     Array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
 #[pyfunction]
-pub fn zeros(rows: usize, cols: usize) -> Array {
+pub fn zeros(rows: usize, cols: usize) -> PyResult<Array> {
+    crate::alloc::checked_len(&[rows, cols])?;
+    Ok({
     Array::zeros_internal(&[rows, cols])
+    })
 }
 
 /// Create a new Array of ones with given rows and columns.
@@ -3808,8 +3698,11 @@ pub fn zeros(rows: usize, cols: usize) -> Array {
 ///     >>> ra.ones(2, 2)
 ///     Array([[1.0, 1.0], [1.0, 1.0]])
 #[pyfunction]
-pub fn ones(rows: usize, cols: usize) -> Array {
+pub fn ones(rows: usize, cols: usize) -> PyResult<Array> {
+    crate::alloc::checked_len(&[rows, cols])?;
+    Ok({
     Array::ones_internal(&[rows, cols])
+    })
 }
 
 /// Create a new Array with samples from the standard normal distribution.
@@ -3817,37 +3710,37 @@ pub fn ones(rows: usize, cols: usize) -> Array {
 /// Example:
 ///     >>> ra.randn(100, 100) # Create 100x100 weight matrix
 #[pyfunction(signature = (*shape, seed = None))]
-pub fn randn(shape: Vec<usize>, seed: Option<u64>) -> Array {
+pub fn randn(shape: Vec<usize>, seed: Option<u64>) -> PyResult<Array> {
     Array::randn(shape, seed)
 }
 
 #[pyfunction(signature = (*shape, seed = None))]
-pub fn rand_uniform(shape: Vec<usize>, seed: Option<u64>) -> Array {
+pub fn rand_uniform(shape: Vec<usize>, seed: Option<u64>) -> PyResult<Array> {
     Array::rand_uniform(shape, seed)
 }
 
 #[pyfunction(name = "rand", signature = (*shape, seed = None))]
-pub fn array_rand(shape: Vec<usize>, seed: Option<u64>) -> Array {
+pub fn array_rand(shape: Vec<usize>, seed: Option<u64>) -> PyResult<Array> {
     Array::rand_uniform(shape, seed)
 }
 
 #[pyfunction]
-pub fn rand_seeded(shape: Vec<usize>, seed: u64) -> Array {
+pub fn rand_seeded(shape: Vec<usize>, seed: u64) -> PyResult<Array> {
     Array::rand_seeded(shape, seed)
 }
 
 #[pyfunction]
-pub fn randn_seeded(shape: Vec<usize>, seed: u64) -> Array {
+pub fn randn_seeded(shape: Vec<usize>, seed: u64) -> PyResult<Array> {
     Array::randn_seeded(shape, seed)
 }
 
 #[pyfunction(signature = (low, high, *shape, seed = None))]
-pub fn uniform(low: f64, high: f64, shape: Vec<usize>, seed: Option<u64>) -> Array {
+pub fn uniform(low: f64, high: f64, shape: Vec<usize>, seed: Option<u64>) -> PyResult<Array> {
     Array::uniform(low, high, shape, seed)
 }
 
 #[pyfunction(signature = (loc, scale, *shape, seed = None))]
-pub fn normal(loc: f64, scale: f64, shape: Vec<usize>, seed: Option<u64>) -> Array {
+pub fn normal(loc: f64, scale: f64, shape: Vec<usize>, seed: Option<u64>) -> PyResult<Array> {
     Array::normal(loc, scale, shape, seed)
 }
 
@@ -4506,6 +4399,7 @@ impl Array {
             let m = self.nrows();
             let k = self.ncols();
             let n = other.ncols();
+            crate::alloc::checked_len(&[m, n])?;
             if k != other.nrows() {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!(
                     "matmul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n
@@ -4763,6 +4657,7 @@ impl Array {
             let m = self.nrows();
             let k = self.ncols();
             let n = other.ncols();
+            crate::alloc::checked_len(&[m, n])?;
             if k != other.nrows() {
                 return Err(pyo3::exceptions::PyValueError::new_err(format!(
                     "matmul dim mismatch: {}x{} @ {}x{}", m, k, other.nrows(), n
@@ -6005,3 +5900,196 @@ fn fast_prod_f32(s: &[f32]) -> f64 {
     total as f64
 }
 
+
+// ── Axis helpers ────────────────────────────────────────────────────────────
+
+impl Array {
+    /// Resolve `axis` and return it with the number of elements before it,
+    /// along it and after it.
+    pub(crate) fn split_at_axis(&self, axis: isize) -> PyResult<(usize, usize, usize, usize)> {
+        let nd = self.shape.len() as isize;
+        let ax = if axis < 0 { axis + nd } else { axis };
+        if ax < 0 || ax >= nd {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "axis {} is out of bounds for array of dimension {}", axis, nd
+            )));
+        }
+        let ax = ax as usize;
+        Ok((
+            ax,
+            self.shape[..ax].iter().product(),
+            self.shape[ax],
+            self.shape[ax + 1..].iter().product(),
+        ))
+    }
+
+    fn cumulate_axis(&self, axis: isize, f: fn(f64, f64) -> f64) -> PyResult<Self> {
+        let (_, outer, len, inner) = self.split_at_axis(axis)?;
+        let mut out = self.to_vec_f64();
+        for o in 0..outer {
+            for i in 1..len {
+                for j in 0..inner {
+                    let at = (o * len + i) * inner + j;
+                    out[at] = f(out[at - inner], out[at]);
+                }
+            }
+        }
+        Ok(self.same_dtype(Self::from_flat(out, self.shape.clone())))
+    }
+
+    fn diff_axis(&self, n: usize, axis: isize) -> PyResult<Self> {
+        let (ax, outer, mut len, inner) = self.split_at_axis(axis)?;
+        let mut data = self.to_vec_f64();
+        for _ in 0..n {
+            if len == 0 {
+                break;
+            }
+            let next = len - 1;
+            let mut out = Vec::with_capacity(outer * next * inner);
+            for o in 0..outer {
+                for i in 0..next {
+                    for j in 0..inner {
+                        let at = (o * len + i) * inner + j;
+                        out.push(data[at + inner] - data[at]);
+                    }
+                }
+            }
+            data = out;
+            len = next;
+        }
+        let mut shape = self.shape.clone();
+        shape[ax] = len;
+        Ok(self.same_dtype(Self::from_flat(data, shape)))
+    }
+
+    fn cumsum_flat(&self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.flat_f64();
+        let n = data.len();
+
+        if n == 0 {
+            return self.clone();
+        }
+
+        let mut result = vec![0.0f64; n];
+
+        if n < 4096 {
+            // Serial path for small arrays
+            let mut acc = 0.0;
+            for i in 0..n {
+                acc += data[i];
+                result[i] = acc;
+            }
+        } else {
+            let num_threads = rayon::current_num_threads();
+            let chunk_size = (n + num_threads - 1) / num_threads;
+            let actual_chunks = (n + chunk_size - 1) / chunk_size;
+
+            // Phase 1: Each thread computes local cumsum within its chunk
+            result
+                .par_chunks_mut(chunk_size)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk_out)| {
+                    let start = chunk_idx * chunk_size;
+                    let end = (start + chunk_size).min(n);
+                    let chunk_in = &data[start..end];
+                    let mut acc = 0.0;
+                    for i in 0..chunk_in.len() {
+                        acc += chunk_in[i];
+                        chunk_out[i] = acc;
+                    }
+                });
+
+            // Phase 2: Compute prefix sums of chunk tails (serial â€” small)
+            let mut chunk_prefixes = vec![0.0f64; actual_chunks];
+            for c in 0..actual_chunks {
+                let end_idx = ((c + 1) * chunk_size).min(n) - 1;
+                chunk_prefixes[c] = result[end_idx];
+            }
+            for c in 1..actual_chunks {
+                chunk_prefixes[c] += chunk_prefixes[c - 1];
+            }
+
+            // Phase 3: Add chunk prefix to each element (except first chunk)
+            result
+                .par_chunks_mut(chunk_size)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk_out)| {
+                    if chunk_idx == 0 {
+                        return; // First chunk unchanged
+                    }
+                    let offset = chunk_prefixes[chunk_idx - 1];
+                    for val in chunk_out.iter_mut() {
+                        *val += offset;
+                    }
+                });
+        }
+
+        self.same_dtype(Self::from_flat(result, vec![n]))
+    }
+
+    fn cumprod_flat(&self) -> Self {
+        let flat = self.to_contiguous();
+        let data = flat.flat_f64();
+        let n = data.len();
+
+        if n == 0 {
+            return self.clone();
+        }
+
+        let mut result = vec![0.0f64; n];
+
+        if n < 4096 {
+            let mut acc = 1.0;
+            for i in 0..n {
+                acc *= data[i];
+                result[i] = acc;
+            }
+        } else {
+            let num_threads = rayon::current_num_threads();
+            let chunk_size = (n + num_threads - 1) / num_threads;
+            let actual_chunks = (n + chunk_size - 1) / chunk_size;
+
+            // Phase 1: Local cumprod within each chunk
+            result
+                .par_chunks_mut(chunk_size)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk_out)| {
+                    let start = chunk_idx * chunk_size;
+                    let end = (start + chunk_size).min(n);
+                    let chunk_in = &data[start..end];
+                    let mut acc = 1.0;
+                    for i in 0..chunk_in.len() {
+                        acc *= chunk_in[i];
+                        chunk_out[i] = acc;
+                    }
+                });
+
+            // Phase 2: Prefix product of chunk tails
+            let mut chunk_prefixes = vec![1.0f64; actual_chunks];
+            for c in 0..actual_chunks {
+                let end_idx = ((c + 1) * chunk_size).min(n) - 1;
+                chunk_prefixes[c] = result[end_idx];
+            }
+            for c in 1..actual_chunks {
+                chunk_prefixes[c] *= chunk_prefixes[c - 1];
+            }
+
+            // Phase 3: Multiply chunk prefix into each element
+            result
+                .par_chunks_mut(chunk_size)
+                .enumerate()
+                .for_each(|(chunk_idx, chunk_out)| {
+                    if chunk_idx == 0 {
+                        return;
+                    }
+                    let multiplier = chunk_prefixes[chunk_idx - 1];
+                    for val in chunk_out.iter_mut() {
+                        *val *= multiplier;
+                    }
+                });
+        }
+
+        self.same_dtype(Self::from_flat(result, vec![n]))
+    }
+}

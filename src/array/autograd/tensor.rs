@@ -1784,6 +1784,7 @@ impl Tensor {
     #[staticmethod]
     #[pyo3(signature = (*shape, requires_grad = false, **kwargs))]
     pub fn zeros(shape: Vec<usize>, requires_grad: bool, kwargs: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
         let mut arr = Array::zeros_internal(&shape);
         if let Some(kw) = kwargs {
             if let Ok(Some(dt)) = kw.get_item("dtype") {
@@ -1796,6 +1797,7 @@ impl Tensor {
     #[staticmethod]
     #[pyo3(signature = (*shape, requires_grad = false, **kwargs))]
     pub fn ones(shape: Vec<usize>, requires_grad: bool, kwargs: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
+        crate::alloc::checked_len(&shape)?;
         let mut arr = Array::ones_internal(&shape);
         if let Some(kw) = kwargs {
             if let Ok(Some(dt)) = kw.get_item("dtype") {
@@ -1812,8 +1814,8 @@ impl Tensor {
             .and_then(|kw| kw.get_item("seed").ok().flatten())
             .and_then(|v| v.extract::<u64>().ok());
         let mut arr = match seed {
-            Some(s) => Array::randn_seeded(shape, s),
-            None => Array::randn(shape, None),
+            Some(s) => Array::randn_seeded(shape, s)?,
+            None => Array::randn(shape, None)?,
         };
         if let Some(kw) = kwargs {
             if let Ok(Some(dt)) = kw.get_item("dtype") {
