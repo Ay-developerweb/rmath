@@ -114,6 +114,26 @@ jobs:
           path: dist/*.whl
           retention-days: 7
 
+      # macOS arm64 is smoke-tested here, on the runner that built the wheel, so
+      # a release does not queue for a second Mac.
+      - uses: actions/setup-python@v5
+        if: matrix.name == 'macos-arm64'
+        with:
+          python-version: '3.12'
+
+      - name: Install the built wheel
+        if: matrix.name == 'macos-arm64'
+        run: |
+          pip install pytest numpy
+          pip install --no-index --find-links dist --only-binary=:all: rmath-py
+
+      - name: Run tests against the wheel
+        if: matrix.name == 'macos-arm64'
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -c "import rmath; print(rmath.__file__)"
+          pytest "${{ github.workspace }}/py_test" -q -ra -p no:cacheprovider
+
   sdist:
     name: Source distribution
     needs: prepare
@@ -173,7 +193,6 @@ jobs:
           - { os: ubuntu-22.04,   python: '3.8' }
           - { os: ubuntu-latest,  python: '3.13' }
           - { os: windows-latest, python: '3.12' }
-          - { os: macos-latest,   python: '3.12' }
     steps:
       - uses: actions/checkout@v4
 

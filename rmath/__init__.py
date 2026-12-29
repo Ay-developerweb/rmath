@@ -17,6 +17,7 @@ import os as _os
 import threading as _threading
 
 from ._rmath import (
+    __version__,
     loop_range, sum, mean, min, max,
     profile, memory_usage, benchmark,
     is_grad_enabled, set_grad_enabled

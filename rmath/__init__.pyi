@@ -13,6 +13,8 @@ Modules:
     - calculus: Automatic differentiation (AD) and integration.
     - nn: Neural network layers, losses, and optimizers.
 """
+__version__: str
+
 from . import scalar as scalar
 from . import stats as stats
 from . import vector as vector
