@@ -30,7 +30,7 @@ use pyo3::prelude::*;
 /// print(x + y)          # Scalar(5.14)
 /// print(float(x))       # 3.14
 /// ```
-#[pyclass(module = "rmath.scalar")]
+#[pyclass(module = "rmath.scalar", frozen)]
 #[derive(Debug, Clone, Copy)]
 pub struct Scalar(pub f64);
 
@@ -56,8 +56,9 @@ impl PartialOrd for Scalar {
 // ---------------------------------------------------------------------------
 #[inline(always)]
 pub(crate) fn extract_f64(obj: &Bound<'_, PyAny>) -> PyResult<f64> {
-    if let Ok(s) = obj.extract::<Scalar>() {
-        return Ok(s.0);
+    // `downcast` rather than `extract`: a miss then costs no Python error object.
+    if let Ok(s) = obj.downcast::<Scalar>() {
+        return Ok(s.get().0);
     }
     if let Ok(f) = obj.extract::<f64>() {
         return Ok(f);

@@ -414,6 +414,11 @@ pub fn harmonic_mean(data: Bound<'_, PyAny>) -> PyResult<f64> {
                 "harmonic_mean requires all values to be non-zero",
             ));
         }
+        if slice.iter().any(|&x| x < 0.0) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "harmonic_mean requires all values to be positive",
+            ));
+        }
         let recip_sum: f64 = slice.par_iter().map(|x| 1.0 / x).sum();
         Ok(slice.len() as f64 / recip_sum)
     })

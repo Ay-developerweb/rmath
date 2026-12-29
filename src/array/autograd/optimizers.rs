@@ -40,6 +40,15 @@ pub struct SGD {
     pub velocities: Vec<Option<Array>>,
 }
 
+fn check_lr(lr: f64) -> PyResult<()> {
+    if !(lr >= 0.0 && lr.is_finite()) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "lr must be a finite number >= 0, got {}", lr
+        )));
+    }
+    Ok(())
+}
+
 #[pymethods]
 impl SGD {
     #[new]
@@ -50,6 +59,7 @@ impl SGD {
                 "Nesterov momentum requires a momentum greater than zero",
             ));
         }
+        check_lr(lr)?;
         let n = params.len();
         Ok(SGD { params, lr, momentum, weight_decay, nesterov, velocities: vec![None; n] })
     }
@@ -177,9 +187,10 @@ impl Adam {
         eps: f64,
         weight_decay: f64,
         betas: Option<(f64, f64)>,
-    ) -> Self {
+    ) -> PyResult<Self> {
         let (beta1, beta2) = betas.unwrap_or((beta1, beta2));
-        Adam::build(params, lr, beta1, beta2, eps, weight_decay, false)
+        check_lr(lr)?;
+        Ok(Adam::build(params, lr, beta1, beta2, eps, weight_decay, false))
     }
 
     pub fn step(&mut self) -> PyResult<()> {
@@ -280,9 +291,10 @@ impl AdamW {
         eps: f64,
         weight_decay: f64,
         betas: Option<(f64, f64)>,
-    ) -> Self {
+    ) -> PyResult<Self> {
         let (beta1, beta2) = betas.unwrap_or((beta1, beta2));
-        AdamW { inner: Adam::build(params, lr, beta1, beta2, eps, weight_decay, true) }
+        check_lr(lr)?;
+        Ok(AdamW { inner: Adam::build(params, lr, beta1, beta2, eps, weight_decay, true) })
     }
 
     #[getter]
