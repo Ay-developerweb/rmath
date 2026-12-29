@@ -53,6 +53,13 @@ def test_input_kinds():
     assert f([], 2.0).to_list() == []
 
 
+@pytest.mark.parametrize(
+    "values", [np.arange(6.0)[::2], np.arange(6.0)[::-1], np.arange(3), np.arange(3, dtype=np.float32)]
+)
+def test_numpy_inputs_of_any_layout(values):
+    assert scalar.compile(lambda x: x + 1)(values).to_list() == (values + 1.0).tolist()
+
+
 def test_constant_and_identity():
     assert scalar.compile(lambda x: 7)([1.0, 2.0]).to_list() == [7.0, 7.0]
     assert scalar.compile(lambda x, y: x)([1.0], [2.0]).to_list() == [1.0]
