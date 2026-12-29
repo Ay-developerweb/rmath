@@ -21,6 +21,11 @@ jobs:
       PYO3_CROSS: "1"
       PYO3_CROSS_PYTHON_VERSION: "3.8"
       CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+      RUSTFLAGS: "-C target-cpu=generic"
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust Android target
@@ -33,7 +38,7 @@ jobs:
           cargo --version
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
       - name: Build Android ARM64 shared library
-        run: cargo ndk -t arm64-v8a --platform 24 build --release --locked
+        run: cargo ndk -t arm64-v8a --platform 24 build --release --locked -j 2
       - name: Inspect Android binary
         if: success()
         run: |
