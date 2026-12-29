@@ -1,4 +1,4 @@
-name: Android ARM64 compile experiment
+name: Android multi-ABI compile experiment
 
 on:
   workflow_dispatch:
@@ -13,10 +13,30 @@ permissions:
   contents: read
 
 jobs:
-  android-arm64:
-    name: Cross-compile Rust/PyO3 for Android ARM64
+  android:
+    name: Android ${{ matrix.abi }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+            python_arch: aarch64
+            bits: 64
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+            python_arch: armv7
+            bits: 32
+          - abi: x86
+            target: i686-linux-android
+            python_arch: i686
+            bits: 32
+          - abi: x86_64
+            target: x86_64-linux-android
+            python_arch: x86_64
+            bits: 64
     env:
       PYO3_CROSS: "1"
       PYO3_CROSS_PYTHON_VERSION: "3.14"
@@ -28,22 +48,18 @@ jobs:
       RUSTFLAGS: "-C target-cpu=generic"
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust Android target
-        run: rustup target add aarch64-linux-android
+      - name: Install Rust target
+        run: rustup target add ${{ matrix.target }}
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
-      - name: Show toolchain
+      - name: Download matching Android CPython runtime
+        shell: bash
         run: |
-          rustc --version
-          cargo --version
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
-      - name: Download Android CPython runtime for linking
-        run: |
+          set -euxo pipefail
           curl --fail --location --retry 3 --output /tmp/android-python.tar.gz \
-            https://www.python.org/ftp/python/3.14.3/python-3.14.3-aarch64-linux-android.tar.gz
+            "https://www.python.org/ftp/python/3.14.3/python-3.14.3-${{ matrix.python_arch }}-linux-android.tar.gz"
           mkdir -p /tmp/android-python
           tar -xzf /tmp/android-python.tar.gz -C /tmp/android-python
-          find /tmp/android-python -name 'libpython3.14.so' -print
           test -f /tmp/android-python/prefix/lib/libpython3.14.so
           cat > /tmp/pyo3-android-config.txt <<'EOF'
           implementation=CPython
@@ -52,24 +68,23 @@ jobs:
           abi3=true
           lib_name=python3.14
           lib_dir=/tmp/android-python/prefix/lib
-          pointer_width=64
+          pointer_width=${{ matrix.bits }}
           build_flags=
           suppress_build_script_link_lines=false
           EOF
           echo "PYO3_CONFIG_FILE=/tmp/pyo3-android-config.txt" >> "$GITHUB_ENV"
           echo "PYO3_CROSS_LIB_DIR=/tmp/android-python/prefix/lib" >> "$GITHUB_ENV"
           echo "RUSTFLAGS=-C target-cpu=generic -L native=/tmp/android-python/prefix/lib" >> "$GITHUB_ENV"
-      - name: Build Android ARM64 shared library
-        run: cargo ndk -t arm64-v8a --platform 24 build --release --locked -j 2
-      - name: Inspect Android binary
-        if: success()
+      - name: Compile native extension
+        run: cargo ndk -t ${{ matrix.abi }} --platform 24 build --release --locked -j 2
+      - name: Inspect library and dependencies
         run: |
-          file target/aarch64-linux-android/release/lib_rmath.so
-          ls -lh target/aarch64-linux-android/release/lib_rmath.so
-      - name: Upload Android binary
-        if: success()
+          file target/${{ matrix.target }}/release/lib_rmath.so
+          ls -lh target/${{ matrix.target }}/release/lib_rmath.so
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d target/${{ matrix.target }}/release/lib_rmath.so | grep NEEDED || true
+      - name: Upload compiled library
         uses: actions/upload-artifact@v4
         with:
-          name: rmath-android-arm64-experimental
-          path: target/aarch64-linux-android/release/lib_rmath.so
+          name: rmath-android-${{ matrix.abi }}-experimental
+          path: target/${{ matrix.target }}/release/lib_rmath.so
           retention-days: 7
