@@ -80,6 +80,11 @@ from . import constants
 from . import diagnostics
 from . import _results  # adds result types to rmath.stats
 from . import _pickle  # lets Array and Vector be pickled and copied
+from ._compile import compile as _compile
+
+# `rmath.scalar` is the compiled submodule, so the Python helper is attached here.
+scalar.compile = _compile
+del _compile
 
 # Standard __all__ for clean exports
 __all__ = [
