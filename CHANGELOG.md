@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Behaviour changes
+Check these when upgrading from 0.2.2.
+- `var`/`std` divide by N-1 everywhere; use `pop_var`/`pop_std` for the N divisor.
+- `Adam`/`AdamW` updates follow PyTorch, so training runs give different numbers.
+- The same seed gives different values past 65,536 elements, and unseeded draws after `manual_seed` no longer repeat.
+- Some calls that returned a wrong or partial result now raise: reductions on empty arrays, unsupported methods on a gradient-tracking `Tensor`, ragged CSV files, mismatched lengths and out-of-range probabilities or percentiles.
+- `det`, `trace`, `norm` and other linear algebra on a gradient-tracking `Tensor` return a `Tensor`, not a `float`.
+
 ### Added
 - `Array` supports `%` and `//`, with NumPy sign rules and broadcasting
 - `Tensor.trace`, `norm`, `norm_frobenius`, `inv`, `solve`, `det`, `slogdet` and `cholesky` are differentiable. On a gradient-tracking `Tensor` (or a tracking `b` for `solve`) they return a `Tensor` (`slogdet` returns the sign and a `Tensor`); otherwise their results are unchanged (#97)
