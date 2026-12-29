@@ -16,12 +16,13 @@ const PARALLEL_FROM: usize = 16 * CHUNK;
 #[derive(Clone, Copy)]
 enum Unary {
     Copy, Neg, Abs, Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh, Asinh, Acosh, Atanh,
-    Exp, Exp2, Expm1, Ln, Log2, Log10, Log1p, Sqrt, Cbrt, Floor, Ceil, Round, Trunc, Fract, Signum,
+    Exp, Exp2, Expm1, Ln, Log2, Log10, Log1p, Sqrt, Cbrt, Floor, Ceil, Round, Trunc, Fract, Signum, Not,
 }
 
 #[derive(Clone, Copy)]
 enum Binary {
     Add, Sub, Mul, Div, FloorDiv, Mod, Pow, Atan2, Hypot, ClampLow, ClampHigh,
+    Lt, Le, Gt, Ge, Eq, Ne, And, Or,
 }
 
 enum Instruction {
@@ -29,6 +30,8 @@ enum Instruction {
     Const(f64),
     Unary(Unary, usize),
     Binary(Binary, usize, usize),
+    /// Condition, value if it is non-zero, value otherwise.
+    Select(usize, usize, usize),
 }
 
 fn unary_from(name: &str) -> Option<Unary> {
@@ -39,7 +42,7 @@ fn unary_from(name: &str) -> Option<Unary> {
         "tanh" => Tanh, "asinh" => Asinh, "acosh" => Acosh, "atanh" => Atanh, "exp" => Exp,
         "exp2" => Exp2, "expm1" => Expm1, "ln" => Ln, "log2" => Log2, "log10" => Log10,
         "log1p" => Log1p, "sqrt" => Sqrt, "cbrt" => Cbrt, "floor" => Floor, "ceil" => Ceil,
-        "round" => Round, "trunc" => Trunc, "fract" => Fract, "signum" => Signum,
+        "round" => Round, "trunc" => Trunc, "fract" => Fract, "signum" => Signum, "not" => Not,
         _ => return None,
     })
 }
@@ -50,17 +53,20 @@ fn binary_from(name: &str) -> Option<Binary> {
         "add" => Add, "sub" => Sub, "mul" => Mul, "div" => Div, "floordiv" => FloorDiv,
         "mod" => Mod, "pow" => Pow, "atan2" => Atan2, "hypot" => Hypot,
         "clamp_low" => ClampLow, "clamp_high" => ClampHigh,
+        "lt" => Lt, "le" => Le, "gt" => Gt, "ge" => Ge, "eq" => Eq, "ne" => Ne,
+        "and" => And, "or" => Or,
         _ => return None,
     })
 }
 
-fn parse(program: Vec<(String, usize, usize, f64)>, inputs: usize) -> PyResult<Vec<Instruction>> {
+fn parse(program: Vec<(String, usize, usize, usize, f64)>, inputs: usize) -> PyResult<Vec<Instruction>> {
     let bad = || PyValueError::new_err("invalid compiled program");
     let mut out = Vec::with_capacity(program.len());
-    for (i, (name, a, b, value)) in program.into_iter().enumerate() {
+    for (i, (name, a, b, c, value)) in program.into_iter().enumerate() {
         out.push(match name.as_str() {
             "input" if a < inputs => Instruction::Input(a),
             "const" => Instruction::Const(value),
+            "select" if a < i && b < i && c < i => Instruction::Select(a, b, c),
             other => {
                 if let Some(op) = unary_from(other).filter(|_| a < i) {
                     Instruction::Unary(op, a)
@@ -90,6 +96,12 @@ fn map2(out: &mut [f64], a: &[f64], b: &[f64], f: impl Fn(f64, f64) -> f64) {
     for ((o, &x), &y) in out.iter_mut().zip(a).zip(b) {
         *o = f(x, y);
     }
+}
+
+/// Conditions are stored as 1.0 (true) and 0.0 (false).
+#[inline]
+fn truth(value: bool) -> f64 {
+    if value { 1.0 } else { 0.0 }
 }
 
 fn unary(op: Unary, out: &mut [f64], a: &[f64]) {
@@ -125,6 +137,7 @@ fn unary(op: Unary, out: &mut [f64], a: &[f64]) {
         Trunc => map1(out, a, f64::trunc),
         Fract => map1(out, a, f64::fract),
         Signum => map1(out, a, f64::signum),
+        Not => map1(out, a, |x| truth(x == 0.0)),
     }
 }
 
@@ -165,6 +178,15 @@ fn binary(op: Binary, out: &mut [f64], a: &[f64], b: &[f64]) {
         // NumPy's clip rules: NaN stays NaN, and a NaN bound gives NaN.
         ClampLow => map2(out, a, b, |x, low| if low.is_nan() || x < low { low } else { x }),
         ClampHigh => map2(out, a, b, |x, high| if high.is_nan() || x > high { high } else { x }),
+        // Comparisons with NaN are false, except `!=`.
+        Lt => map2(out, a, b, |x, y| truth(x < y)),
+        Le => map2(out, a, b, |x, y| truth(x <= y)),
+        Gt => map2(out, a, b, |x, y| truth(x > y)),
+        Ge => map2(out, a, b, |x, y| truth(x >= y)),
+        Eq => map2(out, a, b, |x, y| truth(x == y)),
+        Ne => map2(out, a, b, |x, y| truth(x != y)),
+        And => map2(out, a, b, |x, y| truth(x != 0.0 && y != 0.0)),
+        Or => map2(out, a, b, |x, y| truth(x != 0.0 || y != 0.0)),
     }
 }
 
@@ -184,6 +206,12 @@ fn run_chunk(
             Instruction::Const(value) => out.fill(value),
             Instruction::Unary(op, a) => unary(op, out, &done[a][..len]),
             Instruction::Binary(op, a, b) => binary(op, out, &done[a][..len], &done[b][..len]),
+            Instruction::Select(c, a, b) => {
+                let branches = done[a][..len].iter().zip(&done[b][..len]);
+                for ((o, &condition), (&x, &y)) in out.iter_mut().zip(&done[c][..len]).zip(branches) {
+                    *o = if condition != 0.0 { x } else { y };
+                }
+            }
         }
     }
     result.copy_from_slice(&registers[program.len() - 1][..len]);
@@ -192,7 +220,7 @@ fn run_chunk(
 #[pyfunction]
 pub(crate) fn _eval_program(
     py: Python<'_>,
-    program: Vec<(String, usize, usize, f64)>,
+    program: Vec<(String, usize, usize, usize, f64)>,
     inputs: Vec<PyRef<'_, Vector>>,
     length: usize,
 ) -> PyResult<Vector> {
