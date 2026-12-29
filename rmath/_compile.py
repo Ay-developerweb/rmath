@@ -125,6 +125,11 @@ def _as_vector(value):
         raise ValueError("compiled functions take 1-D inputs")
     if isinstance(value, Array):
         return Vector(value.to_flat_list())
+    if type(value).__module__ == "numpy":
+        import numpy  # already loaded, since the caller passed one of its arrays
+
+        # Copies the buffer directly, far faster than going through a list.
+        return Vector.from_numpy(numpy.ascontiguousarray(value, dtype=numpy.float64))
     if hasattr(value, "tolist"):
         return Vector(value.tolist())
     return Vector(list(value))
