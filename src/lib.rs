@@ -4,6 +4,7 @@ use pyo3::prelude::*;
 
 mod alloc;
 mod program;
+mod sampling;
 mod array;
 mod np_guard;
 mod constants;

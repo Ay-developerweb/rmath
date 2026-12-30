@@ -271,6 +271,33 @@ choice   VectorInt([2, 7, 4, 0], dtype=int64)
 type     VectorInt
 ```
 
+## Distributions for synthetic data
+
+These are `Generator` methods. The result type follows the data: yes/no values are a `VectorBool`, counts and categories a `VectorInt`, and measurements an `Array`.
+
+| Method | Returns |
+|---|---|
+| `bernoulli(p, n)` | `VectorBool` |
+| `binomial(trials, p, n)` | `VectorInt` |
+| `poisson(lam, n)` | `VectorInt` |
+| `categorical(weights, n)` | `VectorInt` of indices |
+| `exponential(rate, *shape)` | `Array` |
+| `gamma(shape_k, scale, *shape)` | `Array` |
+| `beta(a, b, *shape)` | `Array` |
+| `lognormal(mu, sigma, *shape)` | `Array` |
+| `multivariate_normal(mean, cov, n)` | `Array` of `n` rows |
+
+```python
+from rmath.array import Generator
+
+g = Generator(42)
+churned = g.bernoulli(0.2, 1000)
+plan = g.categorical([0.7, 0.2, 0.1], 1000)
+visits = g.poisson(3.5, 1000)
+# income and spending that move together
+rows = g.multivariate_normal([50.0, 20.0], [[100.0, 60.0], [60.0, 50.0]], 1000)
+```
+
 ## Available from rmath.vector
 
 The stateless functions are also exported from `rmath.vector` and behave

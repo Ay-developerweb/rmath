@@ -8,12 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `Generator` methods `bernoulli`, `binomial`, `poisson`, `categorical`, `exponential`, `gamma`, `beta`, `lognormal` and `multivariate_normal`
 - `Generator.spawn(n)` for independent parallel streams; generators can be pickled
 
 ### Fixed
 - Huge requests to `integers`, `permutation`, `choice` and the distribution samplers raise `MemoryError` instead of killing the process
 - `uniform` and `normal` raise `ValueError` for reversed, negative or non-finite parameters
 - `integers` works across the whole 64-bit range
+- `Generator.integers`, `permutation` and `choice` no longer share a random stream with `rand`; their seeded values differ from earlier releases
 
 ## [0.2.4] - 2026-12-30
 
