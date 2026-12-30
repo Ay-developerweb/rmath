@@ -23,8 +23,9 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::array::Array;
+use crate::processes::finite;
 use crate::sampling::{array_from, cumulative, fill, invalid, numbers, pick};
-use crate::vector::VectorBool;
+use crate::vector::{Vector, VectorBool};
 use crate::vector::VectorInt;
 
 /// Elements per independently-seeded chunk.
@@ -584,6 +585,94 @@ impl Generator {
         let mean = numbers(mean)?;
         let used = n.saturating_mul(mean.len());
         crate::sampling::multivariate_normal(&mean, cov, n, self.call_seed(used))
+    }
+
+    /// Random walks: each step adds `drift` plus Normal(0, `volatility`) noise.
+    #[pyo3(signature = (steps, paths=1, start=0.0, drift=0.0, volatility=1.0))]
+    pub fn random_walk(
+        &self,
+        steps: usize,
+        paths: usize,
+        start: f64,
+        drift: f64,
+        volatility: f64,
+    ) -> PyResult<Array> {
+        finite("random_walk", &[("start", start), ("drift", drift), ("volatility", volatility)])?;
+        if volatility < 0.0 {
+            return Err(invalid("random_walk: volatility must be >= 0".into()));
+        }
+        let seed = self.call_seed(steps.saturating_mul(paths));
+        crate::processes::paths(start, steps, paths, seed, |x, z| x + drift + volatility * z)
+    }
+
+    /// Market prices following geometric Brownian motion. `mu` and `sigma` are
+    /// yearly; the default `dt` is one trading day.
+    #[pyo3(signature = (start, mu, sigma, steps, paths=1, dt=1.0 / 252.0))]
+    pub fn price_paths(
+        &self,
+        start: f64,
+        mu: f64,
+        sigma: f64,
+        steps: usize,
+        paths: usize,
+        dt: f64,
+    ) -> PyResult<Array> {
+        finite("price_paths", &[("start", start), ("mu", mu), ("sigma", sigma), ("dt", dt)])?;
+        if !(start > 0.0 && sigma >= 0.0 && dt > 0.0) {
+            return Err(invalid("price_paths: require start > 0, sigma >= 0 and dt > 0".into()));
+        }
+        let drift = (mu - 0.5 * sigma * sigma) * dt;
+        let spread = sigma * dt.sqrt();
+        let seed = self.call_seed(steps.saturating_mul(paths));
+        crate::processes::paths(start, steps, paths, seed, |x, z| x * (drift + spread * z).exp())
+    }
+
+    /// Series pulled back towards `mean` (Ornstein-Uhlenbeck), such as
+    /// temperatures or interest rates.
+    #[pyo3(signature = (start, mean, speed, sigma, steps, paths=1, dt=1.0))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn mean_reverting(
+        &self,
+        start: f64,
+        mean: f64,
+        speed: f64,
+        sigma: f64,
+        steps: usize,
+        paths: usize,
+        dt: f64,
+    ) -> PyResult<Array> {
+        finite(
+            "mean_reverting",
+            &[("start", start), ("mean", mean), ("speed", speed), ("sigma", sigma), ("dt", dt)],
+        )?;
+        if !(speed > 0.0 && sigma >= 0.0 && dt > 0.0) {
+            return Err(invalid("mean_reverting: require speed > 0, sigma >= 0 and dt > 0".into()));
+        }
+        let keep = (-speed * dt).exp();
+        let spread = sigma * (-(-2.0 * speed * dt).exp_m1() / (2.0 * speed)).sqrt();
+        let seed = self.call_seed(steps.saturating_mul(paths));
+        crate::processes::paths(start, steps, paths, seed, |x, z| {
+            mean + (x - mean) * keep + spread * z
+        })
+    }
+
+    /// States of a Markov chain: `transition[i][j]` is the probability of
+    /// moving from state `i` to state `j`.
+    #[pyo3(signature = (transition, steps, start=0))]
+    pub fn markov_chain(
+        &self,
+        transition: &Bound<'_, PyAny>,
+        steps: usize,
+        start: usize,
+    ) -> PyResult<VectorInt> {
+        crate::processes::markov_chain(transition, steps, start, self.call_seed(steps))
+    }
+
+    /// Arrival times up to `until` of events that happen `rate` times per unit.
+    #[pyo3(signature = (rate, until))]
+    pub fn event_times(&self, rate: f64, until: f64) -> PyResult<Vector> {
+        let used = (rate * until) as usize;
+        crate::processes::event_times(rate, until, self.call_seed(used.max(1)))
     }
 }
 

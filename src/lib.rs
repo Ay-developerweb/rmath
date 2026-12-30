@@ -3,6 +3,7 @@
 use pyo3::prelude::*;
 
 mod alloc;
+mod processes;
 mod program;
 mod sampling;
 mod array;

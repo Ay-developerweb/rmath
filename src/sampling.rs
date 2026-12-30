@@ -65,6 +65,27 @@ pub(crate) fn numbers(value: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
     value.extract()
 }
 
+/// A square matrix given as a 2-D `Array` or nested lists: its cells and size.
+pub(crate) fn matrix(
+    name: &str,
+    parameter: &str,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<(Vec<f64>, usize)> {
+    let square = || invalid(format!("{name}: {parameter} must be a square matrix"));
+    if let Ok(a) = value.extract::<PyRef<Array>>() {
+        return match a.shape[..] {
+            [rows, cols] if rows == cols => Ok((a.to_vec_f64(), rows)),
+            _ => Err(square()),
+        };
+    }
+    let rows: Vec<Vec<f64>> = value.extract()?;
+    if rows.iter().any(|r| r.len() != rows.len()) {
+        return Err(square());
+    }
+    let size = rows.len();
+    Ok((rows.concat(), size))
+}
+
 /// Lower triangle `l` with `l * l^T = cov`. Unlike a plain Cholesky it accepts
 /// a singular covariance, such as two perfectly correlated variables.
 fn factor(cov: &[f64], d: usize) -> PyResult<Vec<f64>> {
@@ -106,20 +127,10 @@ pub(crate) fn multivariate_normal(
     seed: u64,
 ) -> PyResult<Array> {
     let d = mean.len();
-    let (cov, shape): (Vec<f64>, Vec<usize>) = match cov.extract::<PyRef<Array>>() {
-        Ok(a) => (a.to_vec_f64(), a.shape.clone()),
-        Err(_) => {
-            let rows: Vec<Vec<f64>> = cov.extract()?;
-            let shape = vec![rows.len(), rows.first().map_or(0, Vec::len)];
-            if rows.iter().any(|r| r.len() != shape[1]) {
-                return Err(invalid("multivariate_normal: cov rows differ in length".into()));
-            }
-            (rows.concat(), shape)
-        }
-    };
-    if d == 0 || shape != [d, d] {
+    let (cov, size) = matrix("multivariate_normal", "cov", cov)?;
+    if d == 0 || size != d {
         return Err(invalid(format!(
-            "multivariate_normal: cov must be {d} x {d} to match mean, got shape {shape:?}"
+            "multivariate_normal: cov must be {d} x {d} to match mean, got {size} x {size}"
         )));
     }
     if mean.iter().any(|m| !m.is_finite()) {
