@@ -298,6 +298,28 @@ visits = g.poisson(3.5, 1000)
 rows = g.multivariate_normal([50.0, 20.0], [[100.0, 60.0], [60.0, 50.0]], 1000)
 ```
 
+## Processes over time
+
+| Method | Returns |
+|---|---|
+| `random_walk(steps, paths=1, start=0.0, drift=0.0, volatility=1.0)` | `Array` |
+| `price_paths(start, mu, sigma, steps, paths=1, dt=1/252)` | `Array` |
+| `mean_reverting(start, mean, speed, sigma, steps, paths=1, dt=1.0)` | `Array` |
+| `markov_chain(transition, steps, start=0)` | `VectorInt` of states |
+| `event_times(rate, until)` | `Vector` of arrival times |
+
+Path methods return one row per path with `steps + 1` columns; the first column is `start`.
+
+```python
+g = Generator(42)
+# 1,000 possible years of a share price
+prices = g.price_paths(100.0, mu=0.08, sigma=0.2, steps=252, paths=1000)
+# weather: 0 = sunny, 1 = rainy
+weather = g.markov_chain([[0.9, 0.1], [0.5, 0.5]], 365)
+# customers arriving over an 8 hour day, 12 per hour on average
+arrivals = g.event_times(12.0, 8.0)
+```
+
 ## Available from rmath.vector
 
 The stateless functions are also exported from `rmath.vector` and behave
