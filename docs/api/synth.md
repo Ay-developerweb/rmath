@@ -52,3 +52,24 @@ import pandas as pd
 df = pd.DataFrame(t.columns)          # int64, float64 and bool columns
 df["plan"] = df["plan"].map({0: "free", 1: "pro", 2: "team"})
 ```
+
+## Simulation
+
+`synth.simulate` plays your own rules forward many times, to show how often each outcome happens.
+
+```python
+# A shop starts with 1,000 in cash, earns 5 per sale and pays 450 a day.
+sim = synth.simulate(
+    start={"cash": 1000},
+    random={"sales": lambda g, n: g.poisson(90, n)},
+    rules={"cash": lambda cash, sales: cash + 5 * sales - 450},
+    steps=30, runs=10_000, seed=42)
+
+sim.chance(lambda cash: cash < 0, ever=True)   # share of runs that ever run out
+sim.percentile("cash", 5)                      # a bad month
+sim.mean("cash")
+```
+
+- `random` names what to draw at each step, as `lambda g, n:` with a `Generator` and the number of runs.
+- Each rule gives a value's next number. Its argument names pick the values and draws it reads, all from the previous step.
+- `sim["cash"]` is an `Array` with one row per run; `sim.final("cash")` is the last step.

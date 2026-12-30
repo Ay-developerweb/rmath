@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Generator` methods `bernoulli`, `binomial`, `poisson`, `categorical`, `exponential`, `gamma`, `beta`, `lognormal` and `multivariate_normal`
 - `Generator` processes: `random_walk`, `price_paths`, `mean_reverting`, `markov_chain` and `event_times`
 - `rmath.synth.Table`: synthetic numeric tables with related columns, missing values and outliers
+- `rmath.synth.simulate`: run your own rules many times and ask how often outcomes happen
 - `Generator.spawn(n)` for independent parallel streams; generators can be pickled
 
 ### Fixed
