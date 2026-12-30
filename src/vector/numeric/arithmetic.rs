@@ -2128,7 +2128,7 @@ impl VectorInt {
                 drop(slf_mut);
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x = floordiv_i64(*x, s); } });
             drop(slf_mut);
             return Ok(slf.clone());
         }
@@ -2142,7 +2142,7 @@ impl VectorInt {
             v.with_slice(|v_slice| {
                 slf_mut.with_mut_slice(|s_slice| {
                     for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) {
-                        if *b == 0 { *a = 0; } else { *a /= *b; }
+                        if *b == 0 { *a = 0; } else { *a = floordiv_i64(*a, *b); }
                     }
                 });
             });
@@ -2160,7 +2160,7 @@ impl VectorInt {
             b.with_slice(|b_slice| {
                 slf_mut.with_mut_slice(|s_slice| {
                     for (a, c) in s_slice.iter_mut().zip(b_slice.iter()) {
-                        if *c == 0 { *a = 0; } else { *a /= *c; }
+                        if *c == 0 { *a = 0; } else { *a = floordiv_i64(*a, *c); }
                     }
                 });
             });
@@ -2946,15 +2946,20 @@ impl VectorInt {
             if s == 0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x = floordiv_i64(*x, s); } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
+            if s.fract() != 0.0 {
+                return Err(pyo3::exceptions::PyTypeError::new_err(
+                    "cannot divide an integer vector in place by a fraction; use `v / x`",
+                ));
+            }
             let d = s as i64;
             if d == 0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= d; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x = floordiv_i64(*x, d); } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
@@ -2971,7 +2976,7 @@ impl VectorInt {
             v.with_slice(|v_slice| {
                 g.with_mut_slice(|s_slice| {
                     for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) {
-                        if *b == 0 { *a = 0; } else { *a /= *b; }
+                        if *b == 0 { *a = 0; } else { *a = floordiv_i64(*a, *b); }
                     }
                 });
             });
@@ -2988,7 +2993,7 @@ impl VectorInt {
             b.with_slice(|b_slice| {
                 g.with_mut_slice(|s_slice| {
                     for (a, c) in s_slice.iter_mut().zip(b_slice.iter()) {
-                        if *c == 0 { *a = 0; } else { *a /= *c; }
+                        if *c == 0 { *a = 0; } else { *a = floordiv_i64(*a, *c); }
                     }
                 });
             });
@@ -3006,7 +3011,7 @@ impl VectorInt {
                 g.with_mut_slice(|s_slice| {
                     for (a, c) in s_slice.iter_mut().zip(b_slice.iter()) {
                         let d = *c as i64;
-                        if d == 0 { *a = 0; } else { *a /= d; }
+                        if d == 0 { *a = 0; } else { *a = floordiv_i64(*a, d); }
                     }
                 });
             });
@@ -3024,7 +3029,7 @@ impl VectorInt {
                 g.with_mut_slice(|s_slice| {
                     for (a, c) in s_slice.iter_mut().zip(b_slice.iter()) {
                         let d = *c as i64;
-                        if d == 0 { *a = 0; } else { *a /= d; }
+                        if d == 0 { *a = 0; } else { *a = floordiv_i64(*a, d); }
                     }
                 });
             });
@@ -3038,7 +3043,7 @@ impl VectorInt {
             }
             g.with_mut_slice(|s_slice| {
                 for (a, b) in s_slice.iter_mut().zip(seq.iter()) {
-                    if *b == 0 { *a = 0; } else { *a /= *b; }
+                    if *b == 0 { *a = 0; } else { *a = floordiv_i64(*a, *b); }
                 }
             });
             return Ok(());
@@ -3052,7 +3057,7 @@ impl VectorInt {
             g.with_mut_slice(|s_slice| {
                 for (a, b) in s_slice.iter_mut().zip(seq.iter()) {
                     let d = *b as i64;
-                    if d == 0 { *a = 0; } else { *a /= d; }
+                    if d == 0 { *a = 0; } else { *a = floordiv_i64(*a, d); }
                 }
             });
             return Ok(());
@@ -3144,7 +3149,7 @@ impl VectorInt {
             return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
         }
         crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
-            for x in slice.iter_mut() { *x /= s; }
+            for x in slice.iter_mut() { *x = floordiv_i64(*x, s); }
         });
         Ok(slf.clone())
     }
@@ -3268,7 +3273,7 @@ impl VectorInt32 {
                 drop(slf_mut);
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            slf_mut.with_mut_slice(|slice| { for x in slice.iter_mut() { *x = floordiv_i32(*x, s); } });
             drop(slf_mut);
             return Ok(slf.clone());
         }
@@ -3282,7 +3287,7 @@ impl VectorInt32 {
             v.with_slice(|v_slice| {
                 slf_mut.with_mut_slice(|s_slice| {
                     for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) {
-                        if *b == 0 { *a = 0; } else { *a /= *b; }
+                        if *b == 0 { *a = 0; } else { *a = floordiv_i32(*a, *b); }
                     }
                 });
             });
@@ -4108,15 +4113,20 @@ impl VectorInt32 {
             if s == 0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= s; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x = floordiv_i32(*x, s); } });
             return Ok(());
         }
         if let Ok(s) = other.extract::<f64>() {
+            if s.fract() != 0.0 {
+                return Err(pyo3::exceptions::PyTypeError::new_err(
+                    "cannot divide an integer vector in place by a fraction; use `v / x`",
+                ));
+            }
             let d = s as i32;
             if d == 0 {
                 return Err(pyo3::exceptions::PyZeroDivisionError::new_err("Division by zero"));
             }
-            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x /= d; } });
+            crate::borrow_mut_waiting(slf).with_mut_slice(|slice| { for x in slice.iter_mut() { *x = floordiv_i32(*x, d); } });
             return Ok(());
         }
         if other.as_ptr() == slf.as_ptr() {
@@ -4133,7 +4143,7 @@ impl VectorInt32 {
             v.with_slice(|v_slice| {
                 g.with_mut_slice(|s_slice| {
                     for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) {
-                        if *b == 0 { *a = 0; } else { *a /= *b; }
+                        if *b == 0 { *a = 0; } else { *a = floordiv_i32(*a, *b); }
                     }
                 });
             });
@@ -4150,7 +4160,7 @@ impl VectorInt32 {
                 g.with_mut_slice(|s_slice| {
                     for (a, b) in s_slice.iter_mut().zip(v_slice.iter()) {
                         let d = *b as i32;
-                        if d == 0 { *a = 0; } else { *a /= d; }
+                        if d == 0 { *a = 0; } else { *a = floordiv_i32(*a, d); }
                     }
                 });
             });
@@ -4168,7 +4178,7 @@ impl VectorInt32 {
                 g.with_mut_slice(|s_slice| {
                     for (a, c) in s_slice.iter_mut().zip(b_slice.iter()) {
                         let d = *c as i32;
-                        if d == 0 { *a = 0; } else { *a /= d; }
+                        if d == 0 { *a = 0; } else { *a = floordiv_i32(*a, d); }
                     }
                 });
             });
@@ -4186,7 +4196,7 @@ impl VectorInt32 {
                 g.with_mut_slice(|s_slice| {
                     for (a, c) in s_slice.iter_mut().zip(b_slice.iter()) {
                         let d = *c as i32;
-                        if d == 0 { *a = 0; } else { *a /= d; }
+                        if d == 0 { *a = 0; } else { *a = floordiv_i32(*a, d); }
                     }
                 });
             });
@@ -4201,7 +4211,7 @@ impl VectorInt32 {
             g.with_mut_slice(|s_slice| {
                 for (a, b) in s_slice.iter_mut().zip(seq.iter()) {
                     let d = *b as i32;
-                    if d == 0 { *a = 0; } else { *a /= d; }
+                    if d == 0 { *a = 0; } else { *a = floordiv_i32(*a, d); }
                 }
             });
             return Ok(());
@@ -4215,7 +4225,7 @@ impl VectorInt32 {
             g.with_mut_slice(|s_slice| {
                 for (a, b) in s_slice.iter_mut().zip(seq.iter()) {
                     let d = *b as i32;
-                    if d == 0 { *a = 0; } else { *a /= d; }
+                    if d == 0 { *a = 0; } else { *a = floordiv_i32(*a, d); }
                 }
             });
             return Ok(());
@@ -4304,7 +4314,7 @@ impl VectorInt32 {
             return Err(pyo3::exceptions::PyZeroDivisionError::new_err("division by zero"));
         }
         crate::borrow_mut_waiting(slf).with_mut_slice(|slice| {
-            for x in slice.iter_mut() { *x /= s; }
+            for x in slice.iter_mut() { *x = floordiv_i32(*x, s); }
         });
         Ok(slf.clone())
     }
