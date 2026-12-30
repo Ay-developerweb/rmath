@@ -264,7 +264,7 @@ impl Vector {
     /// Create a Vector from any buffer-protocol compliant Python object.
     #[staticmethod]
     pub fn from_buffer(buffer: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Self::py_new(buffer.clone())
+        Self::py_new(Some(buffer.clone()))
     }
 
     /// Create a Vector filled with zeros.
