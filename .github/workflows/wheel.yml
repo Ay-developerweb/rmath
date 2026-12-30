@@ -32,7 +32,6 @@ on:
       - 'pyproject.toml'
       - 'rust-toolchain.toml'
       - 'rmath/**'
-      - 'py_test/**'
       - '.github/workflows/wheel.yml'
 
 permissions:
