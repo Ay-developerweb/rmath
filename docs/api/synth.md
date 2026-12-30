@@ -63,7 +63,7 @@ sim = synth.simulate(
     start={"cash": 1000},
     random={"sales": lambda g, n: g.poisson(90, n)},
     rules={"cash": lambda cash, sales: cash + 5 * sales - 450},
-    steps=30, runs=10_000, seed=42)
+    steps=30, runs=10_000, seed=42, history=True)
 
 sim.chance(lambda cash: cash < 0, ever=True)   # share of runs that ever run out
 sim.percentile("cash", 5)                      # a bad month
@@ -72,4 +72,5 @@ sim.mean("cash")
 
 - `random` names what to draw at each step, as `lambda g, n:` with a `Generator` and the number of runs.
 - Each rule gives a value's next number. Its argument names pick the values and draws it reads, all from the previous step.
-- `sim["cash"]` is an `Array` with one row per run; `sim.final("cash")` is the last step.
+- `sim.final("cash")` is the last step of every run.
+- Only the latest values are kept, to save memory. With `history=True`, `sim["cash"]` is an `Array` with one row per run, and `chance(..., ever=True)` works.

@@ -16,7 +16,8 @@ import inspect
 import math
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Union
 
-from ._compile import compile as _compile
+from ._compile import compile as _compile, where as _where
+from ._rmath import _column_stack, _nonzero
 from .array import Array, Generator, Tensor
 from .vector import Vector, VectorBool, VectorInt
 
@@ -45,13 +46,13 @@ class Table:
                high: Optional[float] = None, integer: bool = False) -> "Table":
         """Numbers clustered around `mean`, such as heights or ages."""
         self._new(name)
-        values = Vector(self._random.normal(mean, std, self.rows).to_flat_list())
+        values = Vector(self._random.normal(mean, std, self.rows))
         return self._number(name, values, low, high, integer)
 
     def uniform(self, name: str, low: float, high: float) -> "Table":
         """Numbers spread evenly between `low` and `high`."""
         self._new(name)
-        self.columns[name] = Vector(self._random.uniform(low, high, self.rows).to_flat_list())
+        self.columns[name] = Vector(self._random.uniform(low, high, self.rows))
         return self
 
     def integer(self, name: str, low: int, high: int) -> "Table":
@@ -76,9 +77,9 @@ class Table:
         if not callable(probability):
             self.columns[name] = self._random.bernoulli(probability, self.rows)
             return self
-        chances = self._formula(probability).to_list()
-        draws = self._random.uniform(0.0, 1.0, self.rows).to_flat_list()
-        self.columns[name] = VectorBool([u < p for u, p in zip(draws, chances)])
+        chances = self._formula(probability)
+        draws = Vector(self._random.uniform(0.0, 1.0, self.rows))
+        self.columns[name] = _nonzero(_compile(lambda u, p: u < p)(draws, chances))
         return self
 
     def column(self, name: str, formula: Callable, noise: float = 0.0, low: Optional[float] = None,
@@ -94,7 +95,7 @@ class Table:
             raise ValueError("noise must be >= 0")
         values = self._formula(formula)
         if noise:
-            values = values.add_vec(Vector(self._random.normal(0.0, noise, self.rows).to_flat_list()))
+            values = values.add_vec(Vector(self._random.normal(0.0, noise, self.rows)))
         return self._number(name, values, low, high, integer)
 
     # -- imperfections -----------------------------------------------------
@@ -103,8 +104,8 @@ class Table:
         """Blank out about `fraction` of a column. The column becomes a
         `Vector` with NaN in the blank rows."""
         values = self._floats(name)
-        blank = self._random.bernoulli(fraction, self.rows).to_list()
-        self.columns[name] = Vector([math.nan if b else v for v, b in zip(values, blank)])
+        blank = Vector(self._random.bernoulli(fraction, self.rows))
+        self.columns[name] = _compile(lambda x, b: _where(b > 0, math.nan, x))(values, blank)
         return self
 
     def outliers(self, name: str, fraction: float, scale: float = 5.0) -> "Table":
@@ -114,16 +115,17 @@ class Table:
         if name in self._codes or isinstance(column, VectorBool):
             raise ValueError("outliers needs a numeric column")
         values = self._floats(name)
-        known = [v for v in values if v == v]
-        mean = math.fsum(known) / max(len(known), 1)
-        spread = scale * math.sqrt(math.fsum((v - mean) ** 2 for v in known) / max(len(known), 1))
-        chosen = self._random.bernoulli(fraction, self.rows).to_list()
-        up = self._random.bernoulli(0.5, self.rows).to_list()
-        changed = [v + (spread if u else -spread) if c else v for v, c, u in zip(values, chosen, up)]
+        known = max(_compile(lambda x: _where(x == x, 1.0, 0.0))(values).sum(), 1.0)
+        mean = _compile(lambda x: _where(x == x, x, 0.0))(values).sum() / known
+        squares = _compile(lambda x: _where(x == x, (x - mean) * (x - mean), 0.0))(values).sum()
+        spread = scale * math.sqrt(squares / known)
+        chosen = Vector(self._random.bernoulli(fraction, self.rows))
+        up = Vector(self._random.bernoulli(0.5, self.rows))
+        push = _compile(lambda x, c, u: _where(c > 0, x + _where(u > 0, spread, -spread), x))
+        changed = push(values, chosen, up)
         if isinstance(column, VectorInt):
-            self.columns[name] = VectorInt([round(v) for v in changed])
-        else:
-            self.columns[name] = Vector(changed)
+            changed = changed.round().astype("int64")
+        self.columns[name] = changed
         return self
 
     # -- reading -----------------------------------------------------------
@@ -138,8 +140,7 @@ class Table:
 
     def to_array(self, names: Optional[Sequence[str]] = None) -> Array:
         """A `rows x columns` Array of the named columns (default: all)."""
-        columns = [self._floats(n) for n in (names or list(self.columns))]
-        return Array([list(row) for row in zip(*columns)])
+        return _column_stack([self._floats(n) for n in (names or list(self.columns))])
 
     def to_tensor(self, names: Optional[Sequence[str]] = None) -> Tensor:
         """`to_array` as a `Tensor`, ready for `rmath.nn`."""
@@ -148,7 +149,7 @@ class Table:
     def head(self, n: int = 5) -> str:
         """The first `n` rows as text."""
         names = list(self.columns)
-        rows = [names] + self._rows(min(n, self.rows))
+        rows = [names] + self._rows(0, min(n, self.rows))
         widths = [max(len(row[i]) for row in rows) for i in range(len(names))]
         return "\n".join("  ".join(cell.rjust(w) for cell, w in zip(row, widths)) for row in rows)
 
@@ -159,21 +160,25 @@ class Table:
         `labels` writes a category column as text, without changing the table:
         `labels={"plan": ["free", "pro", "team"]}` writes code 0 as "free".
         """
-        rows = self._rows(self.rows, full=True)
+        labels = labels or {}
         names = list(self.columns)
-        for name, texts in (labels or {}).items():
+        for name, texts in labels.items():
             if name not in self._codes:
                 raise ValueError(f"labels: {name!r} is not a category column")
             if len(texts) != self._codes[name]:
                 raise ValueError(f"labels: {name!r} needs {self._codes[name]} labels, got {len(texts)}")
-            position = names.index(name)
-            for row in rows:
-                if row[position]:
-                    row[position] = str(texts[int(float(row[position]))])
         with open(path, "w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)
             writer.writerow(names)
-            writer.writerows(rows)
+            # In batches, so the text of a large table is not all held at once.
+            for start in range(0, self.rows, 100_000):
+                rows = self._rows(start, min(start + 100_000, self.rows), full=True)
+                for name, texts in labels.items():
+                    position = names.index(name)
+                    for row in rows:
+                        if row[position]:
+                            row[position] = str(texts[int(float(row[position]))])
+                writer.writerows(rows)
 
     def __repr__(self) -> str:
         return f"Table(rows={self.rows})\n{self.head()}"
@@ -184,28 +189,30 @@ class Table:
         if name in self.columns:
             raise ValueError(f"column {name!r} already exists")
 
-    def _floats(self, name: str) -> List[float]:
-        return [float(v) for v in self[name].to_list()]
+    def _floats(self, name: str) -> Vector:
+        return _vector(self[name])
 
     def _formula(self, formula: Callable) -> Vector:
         names = list(inspect.signature(formula).parameters)
         compiled = _compile(formula)
-        return compiled(*[Vector(self._floats(n)) for n in names])
+        return compiled(*[self._floats(n) for n in names])
 
     def _number(self, name, values, low, high, integer) -> "Table":
         low = -math.inf if low is None else low
         high = math.inf if high is None else high
         if not low <= high:
             raise ValueError("low must not be above high")
-        numbers = [v if v != v else min(max(v, low), high) for v in values.to_list()]
+        if low != -math.inf or high != math.inf:
+            values = values.clamp(low, high)
         if integer:
-            self.columns[name] = VectorInt([round(v) for v in numbers])
-        else:
-            self.columns[name] = Vector(numbers)
+            if _compile(lambda x: _where(x - x == 0, 0.0, 1.0))(values).sum():
+                raise ValueError(f"column {name!r} has blank or infinite values, so cannot be whole numbers")
+            values = values.round().astype("int64")
+        self.columns[name] = values
         return self
 
-    def _rows(self, count: int, full: bool = False) -> List[List[str]]:
-        cells = [[_text(v, full) for v in c.to_list()[:count]] for c in self.columns.values()]
+    def _rows(self, start: int, stop: int, full: bool = False) -> List[List[str]]:
+        cells = [[_text(v, full) for v in c[start:stop].to_list()] for c in self.columns.values()]
         return [list(row) for row in zip(*cells)]
 
 
@@ -223,7 +230,8 @@ def _text(value, full: bool) -> str:
 
 
 def simulate(start: Mapping[str, float], rules: Mapping[str, Callable], steps: int, runs: int = 1000,
-             random: Optional[Mapping[str, Callable]] = None, seed: Optional[int] = None) -> "Simulation":
+             random: Optional[Mapping[str, Callable]] = None, seed: Optional[int] = None,
+             history: bool = False) -> "Simulation":
     """Play your own rules forward `steps` times, in `runs` independent runs.
 
     `start` gives each value's starting number. `random` says what to draw at
@@ -232,12 +240,15 @@ def simulate(start: Mapping[str, float], rules: Mapping[str, Callable], steps: i
     and draws it reads. All rules read the previous step. Rules follow
     `rmath.scalar.compile`, so use `scalar.where` in place of `if`.
 
+    Only the latest values are kept, to save memory. Pass `history=True` to
+    read every step with `sim[name]` or `chance(..., ever=True)`.
+
     Example:
         >>> sim = synth.simulate(
         ...     start={"cash": 1000},
         ...     random={"sales": lambda g, n: g.poisson(90, n)},
         ...     rules={"cash": lambda cash, sales: cash + 5 * sales - 450},
-        ...     steps=30, runs=10_000, seed=42)
+        ...     steps=30, runs=10_000, seed=42, history=True)
         >>> sim.chance(lambda cash: cash < 0, ever=True)
     """
     random = dict(random or {})
@@ -259,8 +270,8 @@ def simulate(start: Mapping[str, float], rules: Mapping[str, Callable], steps: i
         compiled[name] = (_compile(rule), inputs)
 
     generator = Generator(seed)
-    state = {name: Vector([float(value)] * runs) for name, value in start.items()}
-    history = {name: [value] for name, value in state.items()}
+    state = {name: Vector.full(runs, float(value)) for name, value in start.items()}
+    past = {name: [value] for name, value in state.items()}
     for _ in range(steps):
         draws = {}
         for name, draw in random.items():
@@ -270,56 +281,59 @@ def simulate(start: Mapping[str, float], rules: Mapping[str, Callable], steps: i
         known = {**state, **draws}
         state = {**state, **{name: formula(*[known[n] for n in inputs])
                              for name, (formula, inputs) in compiled.items()}}
-        for name, value in state.items():
-            history[name].append(value)
-    return Simulation(history, steps, runs)
+        if history:
+            for name, value in state.items():
+                past[name].append(value)
+    if not history:
+        past = {name: [value] for name, value in state.items()}
+    return Simulation(past, steps, runs, history)
 
 
 class Simulation:
     """The result of `simulate`."""
 
-    def __init__(self, history: Dict[str, List[Vector]], steps: int, runs: int) -> None:
-        self._history = history
+    def __init__(self, values: Dict[str, List[Vector]], steps: int, runs: int, history: bool) -> None:
+        self._values = values
+        self._kept = history
         self.steps = steps
         self.runs = runs
 
     def __getitem__(self, name: str) -> Array:
-        """A `runs x (steps + 1)` Array: one row per run."""
-        return Array([list(row) for row in zip(*[v.to_list() for v in self._history[name]])])
+        """A `runs x (steps + 1)` Array: one row per run. Needs `history=True`."""
+        self._need_history()
+        return _column_stack(self._values[name])
+
+    def _need_history(self) -> None:
+        if not self._kept:
+            raise ValueError("only the final values were kept; call simulate with history=True")
 
     def final(self, name: str) -> Vector:
         """The value of `name` in every run after the last step."""
-        return self._history[name][-1]
+        return self._values[name][-1]
 
     def mean(self, name: str) -> float:
-        return math.fsum(self.final(name).to_list()) / self.runs
+        return self.final(name).mean()
 
     def percentile(self, name: str, q: float) -> float:
         """The final value that `q` percent of runs do not exceed."""
         if not 0 <= q <= 100:
             raise ValueError("q must be between 0 and 100")
-        values = sorted(self.final(name).to_list())
-        position = q / 100 * (len(values) - 1)
-        below = int(position)
-        above = min(below + 1, len(values) - 1)
-        return values[below] + (values[above] - values[below]) * (position - below)
+        return self.final(name).percentile(q)
 
     def chance(self, condition: Callable, ever: bool = False) -> float:
         """The share of runs where `condition` holds at the end, or with
         `ever=True`, at any step."""
         names = list(inspect.signature(condition).parameters)
         compiled = _compile(condition)
-        steps = range(self.steps + 1) if ever else [self.steps]
-        hit = [False] * self.runs
-        for step in steps:
-            result = compiled(*[self._history[n][step] for n in names]).to_list()
-            hit = [h or r != 0 for h, r in zip(hit, result)]
-        return sum(hit) / self.runs
+        if ever:
+            self._need_history()
+        either = _compile(lambda a, b: _where((a > 0) | (b != 0), 1.0, 0.0))
+        hit = Vector.full(self.runs, 0.0)
+        for step in range(self.steps + 1) if ever else [-1]:
+            hit = either(hit, compiled(*[self._values[n][step] for n in names]))
+        return hit.sum() / self.runs
 
 
 def _vector(values) -> Vector:
-    """A random draw of any rmath type as a `Vector`."""
-    if isinstance(values, Vector):
-        return values
-    items = values.to_flat_list() if isinstance(values, Array) else values.to_list()
-    return Vector([float(v) for v in items])
+    """Any rmath numbers, such as a random draw, as a `Vector`."""
+    return values if isinstance(values, Vector) else Vector(values)
