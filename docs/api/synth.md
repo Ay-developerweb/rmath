@@ -40,6 +40,7 @@ A formula's argument names choose the columns it reads. It follows the rules of 
 - `t["age"]` returns the column.
 - `t.head(n)`, `t.to_array(names)`, `t.to_tensor(names)`.
 - `t.to_csv(path)` writes True/False as 1/0, so `Array.load_csv_with_header` can read the file back.
+- `t.to_csv(path, labels={"plan": ["free", "pro", "team"]})` writes category codes as text. The table and its arrays stay numeric. A file with text columns cannot be read back with `load_csv_with_header`.
 
 ## With pandas
 

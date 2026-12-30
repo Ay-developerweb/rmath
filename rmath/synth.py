@@ -1,6 +1,6 @@
 """Make synthetic numeric tables: describe the columns, get back rows of data.
 
-Columns are numbers or True/False. Text belongs in pandas or Polars.
+Columns are numbers or True/False. Category names can be added when writing a CSV.
 
 Example:
     >>> from rmath import synth
@@ -14,7 +14,7 @@ Example:
 import csv
 import inspect
 import math
-from typing import Callable, Dict, List, Optional, Sequence, Set, Union
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from ._compile import compile as _compile
 from .array import Array, Generator, Tensor
@@ -36,7 +36,7 @@ class Table:
             raise ValueError("rows must be >= 0")
         self.rows = rows
         self.columns: Dict[str, Column] = {}
-        self._codes: Set[str] = set()
+        self._codes: Dict[str, int] = {}  # category column: number of codes
         self._random = Generator(seed)
 
     # -- new columns -------------------------------------------------------
@@ -64,8 +64,9 @@ class Table:
         """A code from 0 to `len(weights) - 1`, picked in proportion to its
         weight. Map the codes to names yourself, for example with pandas."""
         self._new(name)
-        self.columns[name] = self._random.categorical(list(weights), self.rows)
-        self._codes.add(name)
+        weights = list(weights)
+        self.columns[name] = self._random.categorical(weights, self.rows)
+        self._codes[name] = len(weights)
         return self
 
     def boolean(self, name: str, probability: Union[float, Callable]) -> "Table":
@@ -151,13 +152,28 @@ class Table:
         widths = [max(len(row[i]) for row in rows) for i in range(len(names))]
         return "\n".join("  ".join(cell.rjust(w) for cell, w in zip(row, widths)) for row in rows)
 
-    def to_csv(self, path: str) -> None:
-        """Write the table to a CSV file of numbers: True/False become 1/0 and
-        blank values are left empty."""
+    def to_csv(self, path: str, labels: Optional[Mapping[str, Sequence[str]]] = None) -> None:
+        """Write the table to a CSV file. True/False become 1/0 and blank values
+        are left empty.
+
+        `labels` writes a category column as text, without changing the table:
+        `labels={"plan": ["free", "pro", "team"]}` writes code 0 as "free".
+        """
+        rows = self._rows(self.rows, full=True)
+        names = list(self.columns)
+        for name, texts in (labels or {}).items():
+            if name not in self._codes:
+                raise ValueError(f"labels: {name!r} is not a category column")
+            if len(texts) != self._codes[name]:
+                raise ValueError(f"labels: {name!r} needs {self._codes[name]} labels, got {len(texts)}")
+            position = names.index(name)
+            for row in rows:
+                if row[position]:
+                    row[position] = str(texts[int(float(row[position]))])
         with open(path, "w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)
-            writer.writerow(self.columns)
-            writer.writerows(self._rows(self.rows, full=True))
+            writer.writerow(names)
+            writer.writerows(rows)
 
     def __repr__(self) -> str:
         return f"Table(rows={self.rows})\n{self.head()}"

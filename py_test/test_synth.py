@@ -90,6 +90,19 @@ def test_invalid(call, error):
         call(make(10))
 
 
+def test_csv_labels(tmp_path):
+    t = make(50)
+    t.missing("plan", 0.3)
+    path = tmp_path / "named.csv"
+    t.to_csv(str(path), labels={"plan": ["free", "pro", "team"]})
+    plans = [r[1] for r in list(csv.reader(path.open()))[1:]]
+    assert set(plans) <= {"free", "pro", "team", ""} and "" in plans and "free" in plans
+    assert all(isinstance(v, float) for v in t["plan"].to_list())
+    for bad in ({"age": ["a"]}, {"plan": ["a"]}, {"nope": ["a"]}):
+        with pytest.raises(ValueError):
+            t.to_csv(str(path), labels=bad)
+
+
 def test_pandas_types():
     pd = pytest.importorskip("pandas")
     kinds = pd.DataFrame(make(10).columns).dtypes
