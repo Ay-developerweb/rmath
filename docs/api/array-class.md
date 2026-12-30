@@ -127,8 +127,8 @@ All accept `axis=None` (scalar), `axis=0` (per-column), or `axis=1` (per-row).
 | `std_dev` | `(axis=None)` | `float` / `Vector` | Std dev |
 | `max` | `(axis=None)` | `float` / `Vector` | Max |
 | `min` | `(axis=None)` | `float` / `Vector` | Min |
-| `argmax` | `(axis=None)` | `float` / `Vector` | Index of max |
-| `argmin` | `(axis=None)` | `float` / `Vector` | Index of min |
+| `argmax` | `(axis=None)` | `int` / `VectorInt` | Index of max |
+| `argmin` | `(axis=None)` | `int` / `VectorInt` | Index of min |
 | `sum_all` | `()` | `float` | Sum all to scalar |
 
 ```python
@@ -144,7 +144,7 @@ print(A.max(axis=0))     # Vector([0.95, 0.66, 0.87])
 
 # per-row (axis=1)
 print(A.mean(axis=1))    # Vector([0.39, 0.20, 0.68, 0.83])
-print(A.argmax(axis=1))  # Vector([1.0, 2.0, 0.0, 0.0])
+print(A.argmax(axis=1))  # VectorInt([1, 2, 0, 0])
 
 # aliases (old style, still work)
 A.mean_axis0()  # same as A.mean(axis=0)
@@ -185,6 +185,8 @@ print(a.nanargmax())  # 2
 | `ptp()` | `float` | Peak-to-peak (`max - min`) |
 | `nunique()` | `int` | Number of distinct values |
 | `value_counts()` | `(values, counts)` | Unique values and counts, sorted by value |
+
+`cumsum`, `cumprod` and `take` also accept `axis`.
 
 ## Shape
 
@@ -330,7 +332,7 @@ print(logits.cross_entropy_loss([1, 1, 0]))  # 0.849
 | `det` | `() -> float` | Determinant |
 | `qr` | `() -> (Q, R)` | QR decomposition |
 | `svd` | `() -> (U, S, V)` | SVD |
-| `eigh` | `() -> (vals, vecs)` | Eigendecomposition (symmetric) |
+| `eigh` | `() -> (vals, vecs)` | Eigendecomposition; raises `ValueError` if not symmetric |
 | `cholesky` | `() -> Array` | Cholesky decomposition |
 | `pseudo_inv` | `(rcond=None) -> Array` | Moore-Penrose inverse |
 | `trace` | `() -> float` | Trace |
@@ -516,6 +518,8 @@ loaded = rm.Array.load_npz("model.npz")["weight"]
 | `load_npy` | `(path) -> Array` | Load NumPy `.npy` (static) |
 | `load_npz` | `(path) -> dict` | Load NumPy `.npz` (static) |
 | `load_safetensors` | `(path, key) -> Array` | Load safetensors (static) |
+
+Arrays can also be pickled and copied, so they can be passed to `multiprocessing`.
 
 ## Misc
 

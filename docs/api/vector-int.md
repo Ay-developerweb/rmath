@@ -85,6 +85,8 @@ v32 = rm.Vector32([1.0, 2.0, 3.0, 4.0, 5.0])
 (vi + v32).dtype      # float32 (Vector32)
 ```
 
+In-place division (`div_`, `div_scalar_`, `/=`) floors like `//`. A fractional divisor raises `TypeError`.
+
 ## Reductions
 
 | Method | Returns | Description |

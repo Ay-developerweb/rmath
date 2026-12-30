@@ -48,6 +48,7 @@ export default defineConfig({
           { text: 'stats', link: '/api/stats' },
           { text: 'Distributions', link: '/api/stats-distributions' },
           { text: 'linalg', link: '/api/linalg' },
+          { text: 'Compiled formulas', link: '/api/compile' },
           { text: 'scalar (module)', link: '/api/scalar' },
           { text: 'Scalar (class)', link: '/api/scalar-class' },
           { text: 'Complex (class)', link: '/api/scalar-complex' },
@@ -126,6 +127,7 @@ export default defineConfig({
             text: 'scalar',
             collapsed: false,
             items: [
+              { text: 'Compiled formulas', link: '/api/compile' },
               { text: 'scalar (module)', link: '/api/scalar' },
               { text: 'Scalar (class)', link: '/api/scalar-class' },
               { text: 'Complex (class)', link: '/api/scalar-complex' },

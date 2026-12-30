@@ -10,6 +10,8 @@ print(sc.sin(sc.pi / 2))  # 1.0
 print(sc.log(2.71828))    # 0.9999...
 ```
 
+To run a scalar-style formula over many values, see [Compiled formulas](/api/compile).
+
 ## Module Overview
 
 64 module-level functions, 8 constants, 3 classes (Scalar, Complex, LazyPipeline).
