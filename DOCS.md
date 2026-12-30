@@ -28,6 +28,23 @@ The multi-threaded powerhouse of RMath.
 ### 2. Vector (1-Dimensional)
 Specialized for 1D math. Under the hood, this is a refined subset of the Array engine, optimized for linear scan performance.
 
+## ⚡ Compiled formulas
+
+`rmath.scalar.compile` runs a formula written for one number over a whole `Vector`, list or 1-D NumPy array, and returns a `Vector`.
+
+```python
+from rmath import scalar
+
+f = scalar.compile(lambda x: scalar.where(x > 0, x.sqrt(), 0))
+f([4.0, -1.0]).to_list()  # [2.0, 0.0]
+```
+
+It is not a machine-code compiler like Numba. The function is called once, when you call `compile`, to record its operations, and Rust replays them on your data.
+
+- Use methods (`x.sin()`), not `math.sin(x)`.
+- Use `scalar.where` instead of `if`, and `&`, `|`, `~` instead of `and`, `or`, `not`.
+- Values read from outside the function are fixed when you call `compile`.
+
 ## 📈 Specialized Modules
 
 ### `rmath.linalg`
