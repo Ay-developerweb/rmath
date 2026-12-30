@@ -7,12 +7,19 @@ use pyo3::prelude::*;
 /// Buffers up to this many elements are not worth probing.
 const PROBE_ABOVE: usize = 1 << 20;
 
+/// No single buffer may exceed 4 TiB. Some systems, macOS among them, grant far
+/// larger reservations than they can back, so the probe alone is not enough.
+const MAX_BYTES: u64 = 1 << 42;
+
 fn out_of_memory(n: usize) -> PyErr {
     PyMemoryError::new_err(format!("cannot allocate {} elements", n))
 }
 
 /// Raise `MemoryError` if `n` elements of `T` cannot be allocated.
 pub(crate) fn check_fits<T>(n: usize) -> PyResult<()> {
+    if (n as u64).saturating_mul(std::mem::size_of::<T>() as u64) > MAX_BYTES {
+        return Err(out_of_memory(n));
+    }
     if n > PROBE_ABOVE {
         let mut probe: Vec<T> = Vec::new();
         probe.try_reserve_exact(n).map_err(|_| out_of_memory(n))?;
