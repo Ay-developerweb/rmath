@@ -80,6 +80,7 @@ impl Vector {
     /// Export directly to a 1D NumPy ndarray (fast native memcpy).
     pub fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::np_guard::require_numpy(py)?;
+        crate::alloc::check_vector_len(self.len_internal())?;
         self.with_slice(|s| {
             let py_arr = PyArray1::from_slice(py, s);
             Ok(py_arr.into_any())

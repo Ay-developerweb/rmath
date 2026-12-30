@@ -8,7 +8,8 @@ use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
-use crate::vector::Vector;
+use crate::vector::core::VectorStorage;
+use crate::vector::{simd_trig, Vector};
 
 const CHUNK: usize = 1024;
 const PARALLEL_FROM: usize = 16 * CHUNK;
@@ -110,22 +111,23 @@ fn unary(op: Unary, out: &mut [f64], a: &[f64]) {
         Copy => out.copy_from_slice(&a[..out.len()]),
         Neg => map1(out, a, |x| -x),
         Abs => map1(out, a, f64::abs),
-        Sin => map1(out, a, f64::sin),
-        Cos => map1(out, a, f64::cos),
+        // The same vectorised kernels that the `Vector` methods use.
+        Sin => simd_trig::sin_batch(&a[..out.len()], out),
+        Cos => simd_trig::cos_batch(&a[..out.len()], out),
         Tan => map1(out, a, f64::tan),
         Asin => map1(out, a, f64::asin),
         Acos => map1(out, a, f64::acos),
         Atan => map1(out, a, f64::atan),
         Sinh => map1(out, a, f64::sinh),
         Cosh => map1(out, a, f64::cosh),
-        Tanh => map1(out, a, f64::tanh),
+        Tanh => simd_trig::tanh_batch(&a[..out.len()], out),
         Asinh => map1(out, a, f64::asinh),
         Acosh => map1(out, a, f64::acosh),
         Atanh => map1(out, a, f64::atanh),
-        Exp => map1(out, a, f64::exp),
+        Exp => simd_trig::exp_batch(&a[..out.len()], out),
         Exp2 => map1(out, a, f64::exp2),
         Expm1 => map1(out, a, f64::exp_m1),
-        Ln => map1(out, a, f64::ln),
+        Ln => simd_trig::log_batch(&a[..out.len()], out),
         Log2 => map1(out, a, f64::log2),
         Log10 => map1(out, a, f64::log10),
         Log1p => map1(out, a, f64::ln_1p),
@@ -192,7 +194,7 @@ fn binary(op: Binary, out: &mut [f64], a: &[f64], b: &[f64]) {
 
 fn run_chunk(
     program: &[Instruction],
-    inputs: &[Vec<f64>],
+    inputs: &[Vector],
     start: usize,
     registers: &mut [Vec<f64>],
     result: &mut [f64],
@@ -202,7 +204,7 @@ fn run_chunk(
         let (done, rest) = registers.split_at_mut(i);
         let out = &mut rest[0][..len];
         match *instruction {
-            Instruction::Input(n) => out.copy_from_slice(&inputs[n][start..start + len]),
+            Instruction::Input(n) => inputs[n].with_slice(|s| out.copy_from_slice(&s[start..start + len])),
             Instruction::Const(value) => out.fill(value),
             Instruction::Unary(op, a) => unary(op, out, &done[a][..len]),
             Instruction::Binary(op, a, b) => binary(op, out, &done[a][..len], &done[b][..len]),
@@ -234,7 +236,11 @@ pub(crate) fn _eval_program(
         if length > crate::vector::core::SAFE_ALLOC_LIMIT {
             return Err(PyMemoryError::new_err(format!("cannot allocate {} elements", length)));
         }
-        data.push(input.with_slice(|s| s.to_vec()));
+        // Stored vectors are shared, not copied. Lazy ones are materialised once.
+        data.push(match input.storage {
+            VectorStorage::Heap(_) | VectorStorage::Inline(..) => (**input).clone(),
+            _ => input.with_slice(|s| Vector::new(s.to_vec())),
+        });
     }
     let result = py.allow_threads(move || {
         let registers = || vec![vec![0.0_f64; CHUNK]; program.len()];
