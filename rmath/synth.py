@@ -217,3 +217,109 @@ def _text(value, full: bool) -> str:
     if isinstance(value, float) and not full:
         return f"{value:.2f}"
     return str(value)
+
+
+# -- simulation ------------------------------------------------------------
+
+
+def simulate(start: Mapping[str, float], rules: Mapping[str, Callable], steps: int, runs: int = 1000,
+             random: Optional[Mapping[str, Callable]] = None, seed: Optional[int] = None) -> "Simulation":
+    """Play your own rules forward `steps` times, in `runs` independent runs.
+
+    `start` gives each value's starting number. `random` says what to draw at
+    every step, as `lambda g, n:` using a `Generator` and the number of runs.
+    Each rule returns a value's next number; its argument names pick the values
+    and draws it reads. All rules read the previous step. Rules follow
+    `rmath.scalar.compile`, so use `scalar.where` in place of `if`.
+
+    Example:
+        >>> sim = synth.simulate(
+        ...     start={"cash": 1000},
+        ...     random={"sales": lambda g, n: g.poisson(90, n)},
+        ...     rules={"cash": lambda cash, sales: cash + 5 * sales - 450},
+        ...     steps=30, runs=10_000, seed=42)
+        >>> sim.chance(lambda cash: cash < 0, ever=True)
+    """
+    random = dict(random or {})
+    if steps < 0 or runs < 1:
+        raise ValueError("simulate needs steps >= 0 and runs >= 1")
+    unknown = [n for n in rules if n not in start]
+    if unknown:
+        raise ValueError(f"rules for {unknown} have no starting value")
+    shared = [n for n in random if n in start]
+    if shared:
+        raise ValueError(f"{shared} cannot be both a value and a random draw")
+
+    compiled = {}
+    for name, rule in rules.items():
+        inputs = list(inspect.signature(rule).parameters)
+        missing = [n for n in inputs if n not in start and n not in random]
+        if missing:
+            raise ValueError(f"rule for {name!r} reads unknown names {missing}")
+        compiled[name] = (_compile(rule), inputs)
+
+    generator = Generator(seed)
+    state = {name: Vector([float(value)] * runs) for name, value in start.items()}
+    history = {name: [value] for name, value in state.items()}
+    for _ in range(steps):
+        draws = {}
+        for name, draw in random.items():
+            draws[name] = _vector(draw(generator, runs))
+            if len(draws[name]) != runs:
+                raise ValueError(f"random draw {name!r} must give {runs} values")
+        known = {**state, **draws}
+        state = {**state, **{name: formula(*[known[n] for n in inputs])
+                             for name, (formula, inputs) in compiled.items()}}
+        for name, value in state.items():
+            history[name].append(value)
+    return Simulation(history, steps, runs)
+
+
+class Simulation:
+    """The result of `simulate`."""
+
+    def __init__(self, history: Dict[str, List[Vector]], steps: int, runs: int) -> None:
+        self._history = history
+        self.steps = steps
+        self.runs = runs
+
+    def __getitem__(self, name: str) -> Array:
+        """A `runs x (steps + 1)` Array: one row per run."""
+        return Array([list(row) for row in zip(*[v.to_list() for v in self._history[name]])])
+
+    def final(self, name: str) -> Vector:
+        """The value of `name` in every run after the last step."""
+        return self._history[name][-1]
+
+    def mean(self, name: str) -> float:
+        return math.fsum(self.final(name).to_list()) / self.runs
+
+    def percentile(self, name: str, q: float) -> float:
+        """The final value that `q` percent of runs do not exceed."""
+        if not 0 <= q <= 100:
+            raise ValueError("q must be between 0 and 100")
+        values = sorted(self.final(name).to_list())
+        position = q / 100 * (len(values) - 1)
+        below = int(position)
+        above = min(below + 1, len(values) - 1)
+        return values[below] + (values[above] - values[below]) * (position - below)
+
+    def chance(self, condition: Callable, ever: bool = False) -> float:
+        """The share of runs where `condition` holds at the end, or with
+        `ever=True`, at any step."""
+        names = list(inspect.signature(condition).parameters)
+        compiled = _compile(condition)
+        steps = range(self.steps + 1) if ever else [self.steps]
+        hit = [False] * self.runs
+        for step in steps:
+            result = compiled(*[self._history[n][step] for n in names]).to_list()
+            hit = [h or r != 0 for h, r in zip(hit, result)]
+        return sum(hit) / self.runs
+
+
+def _vector(values) -> Vector:
+    """A random draw of any rmath type as a `Vector`."""
+    if isinstance(values, Vector):
+        return values
+    items = values.to_flat_list() if isinstance(values, Array) else values.to_list()
+    return Vector([float(v) for v in items])
