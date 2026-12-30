@@ -965,6 +965,7 @@ class Vector:
             Vector([2.0, 2.0], dtype=float64)
         """
         ...
+    def __matmul__(self, other: "Vector") -> float: ...
     def dot(self, other: "Vector") -> float:
         """Dot product of two vectors.
 

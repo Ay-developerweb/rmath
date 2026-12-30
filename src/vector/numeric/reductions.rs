@@ -251,6 +251,14 @@ impl Vector {
         py.allow_threads(move || Ok(this.norm_lp(p)))
     }
 
+    /// `a @ b` is the dot product of two vectors.
+    pub fn __matmul__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            return Ok(self.dot(&v)?.into_pyobject(py)?.into_any().unbind());
+        }
+        Ok(py.NotImplemented())
+    }
+
     /// Dot product.
     #[pyo3(name = "dot")]
     pub fn dot_py(&self, py: Python<'_>, other: &Vector) -> PyResult<f64> {
