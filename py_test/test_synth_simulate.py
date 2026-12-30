@@ -4,12 +4,12 @@ from rmath import synth
 from rmath.vector import Vector
 
 
-def shop(runs=5000, steps=30, seed=42):
+def shop(runs=5000, steps=30, seed=42, history=True):
     return synth.simulate(
         start={"cash": 100, "days": 0},
         random={"sales": lambda g, n: g.poisson(90, n)},
         rules={"cash": lambda cash, sales: cash + 5 * sales - 450, "days": lambda days: days + 1},
-        steps=steps, runs=runs, seed=seed)
+        steps=steps, runs=runs, seed=seed, history=history)
 
 
 def test_shop():
@@ -19,6 +19,16 @@ def test_shop():
     assert sim.mean("cash") == pytest.approx(100, abs=15)
     assert sim.percentile("cash", 5) < sim.percentile("cash", 50) < sim.percentile("cash", 95)
     assert 0 < sim.chance(lambda cash: cash < 0) < sim.chance(lambda cash: cash < 0, ever=True) < 1
+
+
+def test_final_values_only_by_default():
+    sim, full = shop(500, history=False), shop(500)
+    assert sim.final("cash").to_list() == full.final("cash").to_list()
+    assert sim.chance(lambda cash: cash < 0) == full.chance(lambda cash: cash < 0)
+    with pytest.raises(ValueError):
+        sim["cash"]
+    with pytest.raises(ValueError):
+        sim.chance(lambda cash: cash < 0, ever=True)
 
 
 def test_reproducible():
@@ -32,7 +42,7 @@ def test_rules_read_the_previous_step():
 
 
 def test_array_draws_and_no_steps():
-    sim = synth.simulate({"x": 0}, {"x": lambda x, z: x + z}, steps=3, runs=4,
+    sim = synth.simulate({"x": 0}, {"x": lambda x, z: x + z}, steps=3, runs=4, history=True,
                          random={"z": lambda g, n: g.normal(0, 1, n)}, seed=1)
     assert tuple(sim["x"].shape) == (4, 4)
     assert synth.simulate({"x": 7}, {}, steps=0, runs=3).final("x").to_list() == [7, 7, 7]

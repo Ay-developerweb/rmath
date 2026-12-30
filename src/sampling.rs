@@ -12,7 +12,7 @@ use rayon::prelude::*;
 
 use crate::array::Array;
 use crate::rng::{mix, CHUNK};
-use crate::vector::Vector;
+use crate::vector::{Vector, VectorBool};
 
 pub(crate) fn invalid(message: String) -> PyErr {
     PyValueError::new_err(message)
@@ -155,4 +155,31 @@ where
 {
     let n = crate::alloc::checked_len(&shape)?;
     Ok(Array::from_flat(fill(n, seed, |rng| dist.sample(rng))?, shape))
+}
+
+/// Equal-length Vectors side by side as a `rows x columns` Array.
+#[pyfunction]
+pub fn _column_stack(columns: Vec<PyRef<'_, Vector>>) -> PyResult<Array> {
+    let k = columns.len();
+    let rows = columns.first().map_or(0, |c| c.with_slice(|s| s.len()));
+    if columns.iter().any(|c| c.with_slice(|s| s.len()) != rows) {
+        return Err(invalid("columns differ in length".into()));
+    }
+    let n = crate::alloc::checked_len(&[rows, k])?;
+    crate::alloc::check_fits::<f64>(n)?;
+    let mut out = vec![0.0; n];
+    for (c, column) in columns.iter().enumerate() {
+        column.with_slice(|s| {
+            out.par_chunks_mut(k)
+                .zip(s.par_iter())
+                .for_each(|(row, &x)| row[c] = x)
+        });
+    }
+    Ok(Array::from_flat(out, vec![rows, k]))
+}
+
+/// True wherever `values` is not zero.
+#[pyfunction]
+pub fn _nonzero(values: &Vector) -> VectorBool {
+    values.with_slice(|s| VectorBool::from_bools(&s.iter().map(|&x| x != 0.0).collect::<Vec<_>>()))
 }
