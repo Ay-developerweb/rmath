@@ -17,12 +17,14 @@
 use pyo3::prelude::*;
 use rand::rngs::StdRng;
 use rand::{Rng, RngCore, SeedableRng};
-use rand_distr::{Distribution, StandardNormal};
+use rand_distr::{Beta, Binomial, Distribution, Exp, Gamma, LogNormal, Poisson, StandardNormal};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::array::Array;
+use crate::sampling::{array_from, cumulative, fill, invalid, numbers, pick};
+use crate::vector::VectorBool;
 use crate::vector::VectorInt;
 
 /// Elements per independently-seeded chunk.
@@ -216,6 +218,13 @@ pub(crate) fn check_uniform(low: f64, high: f64) -> PyResult<()> {
     Ok(())
 }
 
+fn positive(name: &str, parameter: &str, value: f64) -> PyResult<()> {
+    if !(value > 0.0 && value.is_finite()) {
+        return Err(invalid(format!("{name}: {parameter} must be positive and finite, got {value}")));
+    }
+    Ok(())
+}
+
 /// `normal` needs a finite mean and a finite, non-negative spread.
 pub(crate) fn check_normal(loc: f64, scale: f64) -> PyResult<()> {
     if !(loc.is_finite() && scale.is_finite() && scale >= 0.0) {
@@ -371,6 +380,13 @@ impl Generator {
         let start = self.offset.fetch_add(n as u64, Ordering::Relaxed) as usize;
         fill_f64_window(self.base, start, n, &dist)
     }
+
+    /// Seed for one call, advancing the stream by `n`. Kept apart from the
+    /// seeds of the `rand` chunks, so no two draws share a stream.
+    fn call_seed(&self, n: usize) -> u64 {
+        let start = self.offset.fetch_add(n as u64, Ordering::Relaxed);
+        mix(mix(self.base ^ 0x3C6E_F372_FE94_F82B).wrapping_add(start))
+    }
 }
 
 #[pymethods]
@@ -456,9 +472,7 @@ impl Generator {
     /// Uniform integers in [low, high) — 1-D VectorInt (Array has no int storage).
     #[pyo3(signature = (low, high, n))]
     pub fn integers(&self, low: i64, high: i64, n: usize) -> PyResult<VectorInt> {
-        let start = self.offset.fetch_add(n as u64, Ordering::Relaxed) as usize;
-        let seed = chunk_seed(self.base, start as u64);
-        Ok(VectorInt::new(integers_i64(n, low, high, seed)?))
+        Ok(VectorInt::new(integers_i64(n, low, high, self.call_seed(n))?))
     }
 
     /// Torch-style alias of `integers`.
@@ -471,18 +485,105 @@ impl Generator {
     #[pyo3(signature = (n,))]
     pub fn permutation(&self, n: usize) -> PyResult<VectorInt> {
         crate::alloc::check_fits::<[u64; 3]>(n)?;
-        let start = self.offset.fetch_add(n as u64, Ordering::Relaxed) as usize;
-        let seed = chunk_seed(self.base, start as u64);
-        Ok(indices_to_vectorint(permutation_indices(n, seed)))
+        Ok(indices_to_vectorint(permutation_indices(n, self.call_seed(n))))
     }
 
     /// Choice indices from 0..n (numpy semantics: replace=True default).
     #[pyo3(signature = (n, size = None, replace = true))]
     pub fn choice(&self, n: usize, size: Option<usize>, replace: bool) -> PyResult<VectorInt> {
         let size = size.unwrap_or(1);
-        let start = self.offset.fetch_add(size as u64, Ordering::Relaxed) as usize;
-        let seed = chunk_seed(self.base, start as u64);
-        Ok(indices_to_vectorint(choice_indices(n, size, replace, seed)?))
+        Ok(indices_to_vectorint(choice_indices(n, size, replace, self.call_seed(size))?))
+    }
+
+    /// `n` True/False values, True with probability `p`.
+    #[pyo3(signature = (p, n))]
+    pub fn bernoulli(&self, p: f64, n: usize) -> PyResult<VectorBool> {
+        if !(0.0..=1.0).contains(&p) {
+            return Err(invalid(format!("bernoulli: p must be between 0 and 1, got {p}")));
+        }
+        let bits = fill(n, self.call_seed(n), |rng| rng.gen::<f64>() < p)?;
+        Ok(VectorBool::from_bools(&bits))
+    }
+
+    /// Successes in `trials` attempts that each succeed with probability `p`.
+    #[pyo3(signature = (trials, p, n))]
+    pub fn binomial(&self, trials: u64, p: f64, n: usize) -> PyResult<VectorInt> {
+        if !(0.0..=1.0).contains(&p) || trials > i32::MAX as u64 {
+            return Err(invalid(format!(
+                "binomial: require 0 <= p <= 1 and trials <= {}, got trials={trials}, p={p}",
+                i32::MAX
+            )));
+        }
+        let dist = Binomial::new(trials, p).map_err(|e| invalid(format!("binomial: {e}")))?;
+        Ok(VectorInt::new(fill(n, self.call_seed(n), |rng| dist.sample(rng) as i64)?))
+    }
+
+    /// Event counts with an average of `lam`.
+    #[pyo3(signature = (lam, n))]
+    pub fn poisson(&self, lam: f64, n: usize) -> PyResult<VectorInt> {
+        if !(lam > 0.0 && lam <= 1e15) {
+            return Err(invalid(format!("poisson: require 0 < lam <= 1e15, got {lam}")));
+        }
+        let dist = Poisson::new(lam).map_err(|e| invalid(format!("poisson: {e}")))?;
+        Ok(VectorInt::new(fill(n, self.call_seed(n), |rng| dist.sample(rng) as i64)?))
+    }
+
+    /// Indices from `0..len(weights)`, each picked in proportion to its weight.
+    #[pyo3(signature = (weights, n))]
+    pub fn categorical(&self, weights: &Bound<'_, PyAny>, n: usize) -> PyResult<VectorInt> {
+        let totals = cumulative(&numbers(weights)?)?;
+        Ok(VectorInt::new(fill(n, self.call_seed(n), |rng| pick(&totals, rng.gen()))?))
+    }
+
+    /// Waiting times between events that happen `rate` times per unit of time.
+    #[pyo3(signature = (rate, *shape))]
+    pub fn exponential(&self, rate: f64, shape: Vec<usize>) -> PyResult<Array> {
+        positive("exponential", "rate", rate)?;
+        let dist = Exp::new(rate).map_err(|e| invalid(format!("exponential: {e}")))?;
+        let n = crate::alloc::checked_len(&shape)?;
+        array_from(dist, shape, self.call_seed(n))
+    }
+
+    /// Gamma samples; the mean is `shape_k * scale`.
+    #[pyo3(signature = (shape_k, scale, *shape))]
+    pub fn gamma(&self, shape_k: f64, scale: f64, shape: Vec<usize>) -> PyResult<Array> {
+        positive("gamma", "shape_k", shape_k)?;
+        positive("gamma", "scale", scale)?;
+        let dist = Gamma::new(shape_k, scale).map_err(|e| invalid(format!("gamma: {e}")))?;
+        let n = crate::alloc::checked_len(&shape)?;
+        array_from(dist, shape, self.call_seed(n))
+    }
+
+    /// Beta samples in [0, 1]; the mean is `a / (a + b)`.
+    #[pyo3(signature = (a, b, *shape))]
+    pub fn beta(&self, a: f64, b: f64, shape: Vec<usize>) -> PyResult<Array> {
+        positive("beta", "a", a)?;
+        positive("beta", "b", b)?;
+        let dist = Beta::new(a, b).map_err(|e| invalid(format!("beta: {e}")))?;
+        let n = crate::alloc::checked_len(&shape)?;
+        array_from(dist, shape, self.call_seed(n))
+    }
+
+    /// Values whose logarithm is Normal(mu, sigma).
+    #[pyo3(signature = (mu, sigma, *shape))]
+    pub fn lognormal(&self, mu: f64, sigma: f64, shape: Vec<usize>) -> PyResult<Array> {
+        check_normal(mu, sigma)?;
+        let dist = LogNormal::new(mu, sigma).map_err(|e| invalid(format!("lognormal: {e}")))?;
+        let n = crate::alloc::checked_len(&shape)?;
+        array_from(dist, shape, self.call_seed(n))
+    }
+
+    /// `n` rows of correlated normal variables, one column per entry of `mean`.
+    #[pyo3(signature = (mean, cov, n))]
+    pub fn multivariate_normal(
+        &self,
+        mean: &Bound<'_, PyAny>,
+        cov: &Bound<'_, PyAny>,
+        n: usize,
+    ) -> PyResult<Array> {
+        let mean = numbers(mean)?;
+        let used = n.saturating_mul(mean.len());
+        crate::sampling::multivariate_normal(&mean, cov, n, self.call_seed(used))
     }
 }
 
