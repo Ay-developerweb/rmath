@@ -1,10 +1,12 @@
-"""Make synthetic tables: describe the columns, get back rows of realistic data.
+"""Make synthetic numeric tables: describe the columns, get back rows of data.
+
+Columns are numbers or True/False. Text belongs in pandas or Polars.
 
 Example:
     >>> from rmath import synth
     >>> t = synth.Table(rows=1000, seed=42)
     >>> t.normal("age", mean=35, std=10, low=18, high=70, integer=True)
-    >>> t.category("plan", ["free", "pro", "team"], weights=[7, 2, 1])
+    >>> t.category("plan", weights=[7, 2, 1])   # codes 0, 1, 2
     >>> t.column("income", lambda age: 1000 + 90 * age, noise=400)
     >>> t.missing("income", 0.05)
     >>> print(t.head())
@@ -12,7 +14,7 @@ Example:
 import csv
 import inspect
 import math
-from typing import Callable, Dict, List, Optional, Sequence, Union
+from typing import Callable, Dict, List, Optional, Sequence, Set, Union
 
 from ._compile import compile as _compile
 from .array import Array, Generator, Tensor
@@ -34,7 +36,7 @@ class Table:
             raise ValueError("rows must be >= 0")
         self.rows = rows
         self.columns: Dict[str, Column] = {}
-        self._labels: Dict[str, list] = {}
+        self._codes: Set[str] = set()
         self._random = Generator(seed)
 
     # -- new columns -------------------------------------------------------
@@ -58,15 +60,12 @@ class Table:
         self.columns[name] = self._random.integers(low, high + 1, self.rows)
         return self
 
-    def category(self, name: str, choices: Sequence, weights: Optional[Sequence[float]] = None) -> "Table":
-        """One of `choices` per row. The column holds each choice's position."""
+    def category(self, name: str, weights: Sequence[float]) -> "Table":
+        """A code from 0 to `len(weights) - 1`, picked in proportion to its
+        weight. Map the codes to names yourself, for example with pandas."""
         self._new(name)
-        choices = list(choices)
-        weights = [1.0] * len(choices) if weights is None else list(weights)
-        if len(weights) != len(choices):
-            raise ValueError("weights must have one entry per choice")
-        self.columns[name] = self._random.categorical(weights, self.rows)
-        self._labels[name] = choices
+        self.columns[name] = self._random.categorical(list(weights), self.rows)
+        self._codes.add(name)
         return self
 
     def boolean(self, name: str, probability: Union[float, Callable]) -> "Table":
@@ -111,7 +110,7 @@ class Table:
         """Push about `fraction` of a numeric column `scale` standard deviations
         up or down."""
         column = self[name]
-        if name in self._labels or isinstance(column, VectorBool):
+        if name in self._codes or isinstance(column, VectorBool):
             raise ValueError("outliers needs a numeric column")
         values = self._floats(name)
         known = [v for v in values if v == v]
@@ -136,11 +135,6 @@ class Table:
     def __len__(self) -> int:
         return self.rows
 
-    def labels(self, name: str) -> list:
-        """A category column as its choices rather than positions."""
-        choices = self._labels[name]
-        return [None if v != v else choices[int(v)] for v in self.columns[name].to_list()]
-
     def to_array(self, names: Optional[Sequence[str]] = None) -> Array:
         """A `rows x columns` Array of the named columns (default: all)."""
         columns = [self._floats(n) for n in (names or list(self.columns))]
@@ -158,7 +152,8 @@ class Table:
         return "\n".join("  ".join(cell.rjust(w) for cell, w in zip(row, widths)) for row in rows)
 
     def to_csv(self, path: str) -> None:
-        """Write the table to a CSV file. Blank values are left empty."""
+        """Write the table to a CSV file of numbers: True/False become 1/0 and
+        blank values are left empty."""
         with open(path, "w", newline="", encoding="utf-8") as file:
             writer = csv.writer(file)
             writer.writerow(self.columns)
@@ -194,19 +189,15 @@ class Table:
         return self
 
     def _rows(self, count: int, full: bool = False) -> List[List[str]]:
-        cells = []
-        for name, column in self.columns.items():
-            values = column.to_list()[:count]
-            choices = self._labels.get(name)
-            cells.append([_text(v, choices, full) for v in values])
+        cells = [[_text(v, full) for v in c.to_list()[:count]] for c in self.columns.values()]
         return [list(row) for row in zip(*cells)]
 
 
-def _text(value, choices, full: bool) -> str:
+def _text(value, full: bool) -> str:
     if value != value:
         return "" if full else "nan"
-    if choices is not None:
-        return str(choices[int(value)])
+    if full and isinstance(value, bool):
+        return "1" if value else "0"
     if isinstance(value, float) and not full:
         return f"{value:.2f}"
     return str(value)

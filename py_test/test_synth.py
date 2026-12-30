@@ -5,14 +5,14 @@ import pytest
 
 import rmath
 from rmath import synth
-from rmath.array import Tensor
+from rmath.array import Array, Tensor
 from rmath.vector import Vector, VectorBool, VectorInt
 
 
 def make(rows=20_000, seed=42):
     t = synth.Table(rows, seed=seed)
     t.normal("age", 35, 10, low=18, high=70, integer=True)
-    t.category("plan", ["free", "pro", "team"], weights=[7, 2, 1])
+    t.category("plan", [7, 2, 1])
     t.integer("visits", 1, 3)
     t.column("income", lambda age: 1000 + 90 * age, noise=400)
     t.boolean("left", lambda age: 0.6 - 0.008 * age)
@@ -27,7 +27,7 @@ def test_types_and_ranges():
     ages = t["age"].to_list()
     assert min(ages) >= 18 and max(ages) <= 70
     assert set(t["visits"].to_list()) == {1, 2, 3}
-    assert t.labels("plan").count("free") / len(t) == pytest.approx(0.7, abs=0.02)
+    assert t["plan"].to_list().count(0) / len(t) == pytest.approx(0.7, abs=0.02)
 
 
 def test_relationships():
@@ -52,7 +52,7 @@ def test_missing_and_outliers():
     t.missing("plan", 0.1)
     income = t["income"].to_list()
     assert sum(map(math.isnan, income)) / len(t) == pytest.approx(0.1, abs=0.01)
-    assert None in t.labels("plan")
+    assert any(math.isnan(v) for v in t["plan"].to_list())
     assert max(v for v in income if v == v) > 9000
 
 
@@ -65,7 +65,10 @@ def test_exports(tmp_path):
     t.to_csv(str(path))
     rows = list(csv.reader(path.open()))
     assert rows[0] == ["age", "plan", "visits", "income", "left"] and len(rows) == 51
-    assert rows[1][1] in {"free", "pro", "team"}
+    assert rows[1][1] in {"0", "1", "2"} and rows[1][4] in {"0", "1"}
+    loaded, header = Array.load_csv_with_header(str(path))
+    assert header == rows[0] and tuple(loaded.shape) == (50, 5)
+    assert loaded.to_flat_list()[4::5] == [float(v) for v in t["left"].to_list()]
     assert "" in [r[3] for r in rows[1:]]
     assert repr(t).startswith("Table(rows=50)")
 
@@ -76,7 +79,7 @@ def test_exports(tmp_path):
         (lambda t: t.uniform("age", 0, 1), ValueError),
         (lambda t: t["nope"], KeyError),
         (lambda t: t.column("x", lambda nope: nope), KeyError),
-        (lambda t: t.category("x", ["a"], weights=[1, 2]), ValueError),
+        (lambda t: t.category("x", [0, 0]), ValueError),
         (lambda t: t.outliers("plan", 0.1), ValueError),
         (lambda t: t.normal("x", 0, 1, low=2, high=1), ValueError),
         (lambda t: t.missing("age", 2), ValueError),
@@ -85,6 +88,12 @@ def test_exports(tmp_path):
 def test_invalid(call, error):
     with pytest.raises(error):
         call(make(10))
+
+
+def test_pandas_types():
+    pd = pytest.importorskip("pandas")
+    kinds = pd.DataFrame(make(10).columns).dtypes
+    assert kinds["left"] == bool and kinds["age"] == "int64" and kinds["income"] == "float64"
 
 
 def test_empty():
