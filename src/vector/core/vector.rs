@@ -145,7 +145,11 @@ impl Vector {
     ///     >>> Vector([1.0, 2.0, 3.0])
     ///     Vector([1.0, 2.0, 3.0])
     #[new]
-    pub fn py_new(data: Bound<'_, PyAny>) -> PyResult<Self> {
+    #[pyo3(signature = (data = None))]
+    pub fn py_new(data: Option<Bound<'_, PyAny>>) -> PyResult<Self> {
+        let Some(data) = data else {
+            return Ok(Vector::new(Vec::new()));
+        };
         // Fast path 1: NumPy contiguous array (single native memcpy)
         if let Ok(np_arr) = crate::np_guard::extract_np::<PyReadonlyArrayDyn<f64>>(&data) {
             let shape = np_arr.shape();
@@ -260,7 +264,7 @@ impl Vector {
     /// Create a Vector from any buffer-protocol compliant Python object.
     #[staticmethod]
     pub fn from_buffer(buffer: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Self::py_new(buffer.clone())
+        Self::py_new(Some(buffer.clone()))
     }
 
     /// Create a Vector filled with zeros.

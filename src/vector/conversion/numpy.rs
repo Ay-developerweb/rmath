@@ -70,7 +70,7 @@ impl Vector {
     /// Create a Vector directly from a NumPy ndarray without Python iteration.
     #[staticmethod]
     pub fn from_numpy(arr: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Self::py_new(arr.clone())
+        Self::py_new(Some(arr.clone()))
     }
 
 }
