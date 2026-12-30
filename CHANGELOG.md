@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-30
+
+### Behaviour changes
+Check these when upgrading from 0.2.3.
+- In-place division on integer vectors floors instead of truncating toward zero
+- `eigh` rejects a non-symmetric matrix
+- `Array.argmax` and `argmin` over all elements return an `int`
+- `SGD`, `Adam` and `AdamW` reject a negative or non-finite learning rate, and `harmonic_mean` rejects negative values
+
 ### Added
 - `rmath.scalar.compile` records a formula written as scalar code and runs it in Rust over whole inputs
 - Comparisons, `&`, `|`, `~` and `rmath.scalar.where` in compiled formulas
