@@ -1615,6 +1615,7 @@ impl Array {
     #[staticmethod]
     #[pyo3(signature = (low, high, *shape, seed = None))]
     pub fn uniform(low: f64, high: f64, shape: Vec<usize>, seed: Option<u64>) -> PyResult<Self> {
+        crate::rng::check_uniform(low, high)?;
         crate::alloc::checked_len(&shape)?;
         Ok({
         let n: usize = shape.iter().product();
@@ -1626,6 +1627,7 @@ impl Array {
     #[staticmethod]
     #[pyo3(signature = (loc, scale, *shape, seed = None))]
     pub fn normal(loc: f64, scale: f64, shape: Vec<usize>, seed: Option<u64>) -> PyResult<Self> {
+        crate::rng::check_normal(loc, scale)?;
         crate::alloc::checked_len(&shape)?;
         Ok({
         let n: usize = shape.iter().product();

@@ -66,7 +66,8 @@ impl Normal {
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
     #[pyo3(signature = (n, seed = None))]
-    pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
+    pub fn sample(&self, n: usize, seed: Option<u64>) -> PyResult<crate::vector::Vector> {
+        crate::alloc::check_fits::<f64>(n)?;
         let dist = self.inner;
         let data: Vec<f64> = match seed.or_else(crate::rng::next_global_seed) {
             Some(s) => {
@@ -86,7 +87,7 @@ impl Normal {
                 }
             }
         };
-        crate::vector::Vector::new(data)
+        Ok(crate::vector::Vector::new(data))
     }
 }
 
@@ -131,7 +132,8 @@ impl StudentT {
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
     #[pyo3(signature = (n, seed = None))]
-    pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
+    pub fn sample(&self, n: usize, seed: Option<u64>) -> PyResult<crate::vector::Vector> {
+        crate::alloc::check_fits::<f64>(n)?;
         let dist = self.inner;
         let data: Vec<f64> = match seed.or_else(crate::rng::next_global_seed) {
             Some(s) => {
@@ -151,7 +153,7 @@ impl StudentT {
                 }
             }
         };
-        crate::vector::Vector::new(data)
+        Ok(crate::vector::Vector::new(data))
     }
 }
 
@@ -196,7 +198,8 @@ impl Poisson {
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
     #[pyo3(signature = (n, seed = None))]
-    pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
+    pub fn sample(&self, n: usize, seed: Option<u64>) -> PyResult<crate::vector::Vector> {
+        crate::alloc::check_fits::<f64>(n)?;
         let dist = self.inner;
         let data: Vec<f64> = match seed.or_else(crate::rng::next_global_seed) {
             Some(s) => {
@@ -216,7 +219,7 @@ impl Poisson {
                 }
             }
         };
-        crate::vector::Vector::new(data)
+        Ok(crate::vector::Vector::new(data))
     }
 }
 
@@ -254,7 +257,8 @@ impl Exponential {
     ///
     /// Parallelized via Rayon for large samples (n >= 8192).
     #[pyo3(signature = (n, seed = None))]
-    pub fn sample(&self, n: usize, seed: Option<u64>) -> crate::vector::Vector {
+    pub fn sample(&self, n: usize, seed: Option<u64>) -> PyResult<crate::vector::Vector> {
+        crate::alloc::check_fits::<f64>(n)?;
         let dist = self.inner;
         let data: Vec<f64> = match seed.or_else(crate::rng::next_global_seed) {
             Some(s) => {
@@ -274,7 +278,7 @@ impl Exponential {
                 }
             }
         };
-        crate::vector::Vector::new(data)
+        Ok(crate::vector::Vector::new(data))
     }
 }
 
