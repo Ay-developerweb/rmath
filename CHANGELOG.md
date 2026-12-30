@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Generator.spawn(n)` for independent parallel streams; generators can be pickled
+
+### Fixed
+- Huge requests to `integers`, `permutation`, `choice` and the distribution samplers raise `MemoryError` instead of killing the process
+- `uniform` and `normal` raise `ValueError` for reversed, negative or non-finite parameters
+- `integers` works across the whole 64-bit range
+
 ## [0.2.4] - 2026-12-30
 
 ### Behaviour changes

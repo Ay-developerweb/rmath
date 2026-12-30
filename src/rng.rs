@@ -206,6 +206,26 @@ fn draw_window_into(
     }
 }
 
+/// `uniform` needs a finite range that is not reversed.
+pub(crate) fn check_uniform(low: f64, high: f64) -> PyResult<()> {
+    if !(low <= high && (high - low).is_finite()) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "uniform: require finite bounds with low <= high, got low={low}, high={high}"
+        )));
+    }
+    Ok(())
+}
+
+/// `normal` needs a finite mean and a finite, non-negative spread.
+pub(crate) fn check_normal(loc: f64, scale: f64) -> PyResult<()> {
+    if !(loc.is_finite() && scale.is_finite() && scale >= 0.0) {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "normal: require a finite loc and scale >= 0, got loc={loc}, scale={scale}"
+        )));
+    }
+    Ok(())
+}
+
 /// Uniform integers in [low, high), chunked + parallel + deterministic.
 pub fn integers_i64(n: usize, low: i64, high: i64, seed: u64) -> PyResult<Vec<i64>> {
     if high <= low {
@@ -214,14 +234,16 @@ pub fn integers_i64(n: usize, low: i64, high: i64, seed: u64) -> PyResult<Vec<i6
     if n == 0 {
         return Ok(Vec::new());
     }
-    let span = (high - low) as u64;
+    // Wrapping: the width of the full i64 range does not fit in an i64.
+    let span = high.wrapping_sub(low) as u64;
+    crate::alloc::check_fits::<i64>(n)?;
     let mut out = vec![0i64; n];
     out.par_chunks_mut(CHUNK).enumerate().for_each(|(ci, chunk)| {
         let mut rng = StdRng::seed_from_u64(chunk_seed(seed, ci as u64));
         for v in chunk.iter_mut() {
             // Lemire's widening-multiply method (bias negligible for u64 span).
             let r = ((rng.next_u64() as u128 * span as u128) >> 64) as u64;
-            *v = low + r as i64;
+            *v = low.wrapping_add(r as i64);
         }
     });
     Ok(out)
@@ -280,6 +302,7 @@ pub fn choice_indices(n: usize, size: usize, replace: bool, seed: u64) -> PyResu
             return Err(pyo3::exceptions::PyValueError::new_err(format!(
                 "choice: cannot take {} samples from {} without replacement", size, n)));
         }
+        crate::alloc::check_fits::<[u64; 4]>(size)?; // draws, output and swap map
         Ok(sample_without_replacement(n, size, seed))
     }
 }
@@ -340,6 +363,7 @@ fn indices_to_vectorint(idxs: Vec<usize>) -> VectorInt {
 pub struct Generator {
     base: u64,
     offset: AtomicU64,
+    spawned: AtomicU64,
 }
 
 impl Generator {
@@ -358,7 +382,39 @@ impl Generator {
         Generator {
             base: seed.unwrap_or_else(random_base),
             offset: AtomicU64::new(0),
+            spawned: AtomicU64::new(0),
         }
+    }
+
+    /// `n` new generators with their own streams, for parallel work.
+    ///
+    /// The same seed gives the same children, and each call gives new ones.
+    pub fn spawn(&self, n: usize) -> PyResult<Vec<Generator>> {
+        if n > 1 << 20 {
+            return Err(pyo3::exceptions::PyValueError::new_err("spawn: n is too large"));
+        }
+        let first = self.spawned.fetch_add(n as u64, Ordering::Relaxed);
+        let root = mix(self.base ^ 0xBB67_AE85_84CA_A73B);
+        Ok((0..n as u64)
+            .map(|i| Generator::new(Some(mix(root.wrapping_add(first + i)))))
+            .collect())
+    }
+
+    /// Pickling and copying keep the stream position.
+    fn __reduce__<'py>(
+        slf: &Bound<'py, Self>,
+    ) -> (Bound<'py, pyo3::types::PyType>, (u64,), (u64, u64)) {
+        let this = slf.borrow();
+        let state = (
+            this.offset.load(Ordering::Relaxed),
+            this.spawned.load(Ordering::Relaxed),
+        );
+        (slf.get_type(), (this.base,), state)
+    }
+
+    fn __setstate__(&self, state: (u64, u64)) {
+        self.offset.store(state.0, Ordering::Relaxed);
+        self.spawned.store(state.1, Ordering::Relaxed);
     }
 
     /// Elements consumed so far (stream position).
@@ -384,6 +440,7 @@ impl Generator {
     /// Uniform [low, high) samples.
     #[pyo3(signature = (low, high, *shape))]
     pub fn uniform(&self, low: f64, high: f64, shape: Vec<usize>) -> PyResult<Array> {
+        check_uniform(low, high)?;
         let n = crate::alloc::checked_len(&shape)?;
         Ok(Array::from_flat(self.draw(n, Dist::UniformRange(low, high)), shape))
     }
@@ -391,6 +448,7 @@ impl Generator {
     /// Normal(loc, scale) samples.
     #[pyo3(signature = (loc, scale, *shape))]
     pub fn normal(&self, loc: f64, scale: f64, shape: Vec<usize>) -> PyResult<Array> {
+        check_normal(loc, scale)?;
         let n = crate::alloc::checked_len(&shape)?;
         Ok(Array::from_flat(self.draw(n, Dist::NormalLocScale(loc, scale)), shape))
     }
@@ -411,10 +469,11 @@ impl Generator {
 
     /// Random permutation of 0..n as an index VectorInt.
     #[pyo3(signature = (n,))]
-    pub fn permutation(&self, n: usize) -> VectorInt {
+    pub fn permutation(&self, n: usize) -> PyResult<VectorInt> {
+        crate::alloc::check_fits::<[u64; 3]>(n)?;
         let start = self.offset.fetch_add(n as u64, Ordering::Relaxed) as usize;
         let seed = chunk_seed(self.base, start as u64);
-        indices_to_vectorint(permutation_indices(n, seed))
+        Ok(indices_to_vectorint(permutation_indices(n, seed)))
     }
 
     /// Choice indices from 0..n (numpy semantics: replace=True default).
@@ -462,9 +521,10 @@ pub fn randint(low: i64, high: i64, n: usize, seed: Option<u64>) -> PyResult<Vec
 /// Random permutation of 0..n as an index VectorInt.
 #[pyfunction]
 #[pyo3(signature = (n, seed = None))]
-pub fn permutation(n: usize, seed: Option<u64>) -> VectorInt {
+pub fn permutation(n: usize, seed: Option<u64>) -> PyResult<VectorInt> {
+    crate::alloc::check_fits::<[u64; 3]>(n)?;
     let base = seed.or_else(next_global_seed).unwrap_or_else(random_base);
-    indices_to_vectorint(permutation_indices(n, base))
+    Ok(indices_to_vectorint(permutation_indices(n, base)))
 }
 
 /// Choice indices from 0..n (numpy semantics: replace=True default).
