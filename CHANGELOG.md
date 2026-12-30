@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Less overhead in `Scalar` arithmetic
+- Compiled formulas use the vectorised `sin`, `cos`, `exp`, `log` and `tanh`, and no longer copy their inputs
+- `Scalar(4.0)` prints as `Scalar(4.0)` instead of `Scalar(4)`
 - `eigh` raises `ValueError` for a non-symmetric matrix instead of returning eigenvalues of one triangle
 - `Array.argmax` and `argmin` over all elements return an `int`
 - `Vector @ Vector` is the dot product
@@ -23,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `SGD`, `Adam` and `AdamW` reject a negative or non-finite learning rate
 - `harmonic_mean` rejects negative values
+- `to_list` and `to_numpy` on an enormous `Vector.range` raise `MemoryError` instead of a Rust panic
 - The type stubs for `rmath.vector` match what exists at run time (`VectorBool`, iterator and `ComplexVector` members added, `range_py` removed)
 - `Vector()` and `VectorBool()` create empty vectors, like the other vector types
 - In-place division on `VectorInt` and `VectorInt32` (`div_`, `div_scalar_`, `/=`) floors like `//` instead of truncating toward zero, and rejects a fractional divisor

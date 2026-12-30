@@ -117,6 +117,7 @@ impl Vector {
 
     /// Convert Vector elements to a Python list.
     pub fn to_list<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        crate::alloc::check_vector_len(self.len_internal())?;
         self.with_slice(|s| float_list_from(py, s))
     }
     /// Alias for `to_list()`.

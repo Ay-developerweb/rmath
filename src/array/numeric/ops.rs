@@ -3192,7 +3192,8 @@ impl Array {
         Ok(result)
     }
 
-    /// Dot product with a Vector (mixed type).
+    /// Dot product of all elements, in row-major order, with a Vector of the
+    /// same total length. For a matrix-vector product, use `a @ v`.
     pub fn dot_vec(&self, other: &Vector) -> PyResult<f64> {
         let a_flat = self.to_contiguous();
         let a_data = a_flat.flat_f64();

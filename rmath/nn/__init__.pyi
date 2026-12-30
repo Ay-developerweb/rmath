@@ -7,7 +7,7 @@ Submodules:
 """
 from . import optim as optim
 
-from typing import List, Union, Tuple, Sequence
+from typing import List, Union, Tuple, Sequence, Optional
 from rmath.array import Array
 from rmath.vector import Vector
 
@@ -61,7 +61,9 @@ class initializers:
     @staticmethod
     def he_uniform(*shape: int) -> Array: ...
     @staticmethod
-    def he_normal(*shape: int) -> Array: ...
+    def he_normal(*shape: int, seed: Optional[int] = None) -> Array:
+        """He (Kaiming) normal initialisation; the last dimension is the number of inputs."""
+        ...
 
 def bce_with_logits_loss(a: Any, target: Any, reduction: str = "mean") -> Any: ...
 def binary_cross_entropy(a: Any, target: Any, reduction: str = "mean") -> Any: ...

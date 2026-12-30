@@ -211,6 +211,8 @@ pub fn he_uniform(shape: Vec<usize>, seed: Option<u64>) -> Array {
 
 #[pyfunction]
 #[pyo3(signature = (*shape, seed = None))]
+/// He (Kaiming) normal initialisation. The last dimension is the number of
+/// inputs, as in PyTorch: `he_normal(out_features, in_features)`.
 pub fn he_normal(shape: Vec<usize>, seed: Option<u64>) -> Array {
     let (fan_in, _) = get_fan_in_out(&shape);
     let std = (2.0 / fan_in as f64).sqrt();

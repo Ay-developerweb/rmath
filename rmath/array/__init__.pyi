@@ -2296,7 +2296,8 @@ class Array:
         ...
     def dot_vec(self, other: Any) -> Any:
         """
-        Dot product with a Vector (mixed type).
+        Dot product of all elements, in row-major order, with a Vector of the
+        same total length. For a matrix-vector product, use `a @ v`.
         """
         ...
     def gelu_deriv(self) -> "Array":

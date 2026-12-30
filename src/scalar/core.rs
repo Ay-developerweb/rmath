@@ -125,7 +125,8 @@ impl Scalar {
 
     /// Detailed string representation for debugging.
     pub fn __repr__(&self) -> String {
-        format!("Scalar({})", self.0)
+        // `{:?}` keeps the `.0` of whole numbers, so it reads as a float.
+        format!("Scalar({:?})", self.0)
     }
 
     /// User-friendly string representation.
