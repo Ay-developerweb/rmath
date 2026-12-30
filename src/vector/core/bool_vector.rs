@@ -1429,7 +1429,11 @@ impl VectorBool {
 impl VectorBool {
     /// Construct from a VectorBool, 1-D numpy bool array, or list/sequence of bools.
     #[new]
-    pub fn py_new(data: &Bound<'_, PyAny>) -> PyResult<Self> {
+    #[pyo3(signature = (data = None))]
+    pub fn py_new(data: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        let Some(data) = data else {
+            return Ok(Self::from_bools(&[]));
+        };
         if let Ok(v) = data.extract::<PyRef<VectorBool>>() {
             return Ok(v.clone());
         }

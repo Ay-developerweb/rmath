@@ -219,7 +219,7 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
 fn vector_sum(_py: Python<'_>, v: &Bound<'_, PyAny>) -> PyResult<f64> {
     if let Ok(vec) = v.extract::<PyRef<vector::Vector>>() {
         Ok(vec.sum())
-    } else if let Ok(vec) = vector::Vector::py_new(v.clone()) {
+    } else if let Ok(vec) = vector::Vector::py_new(Some(v.clone())) {
         Ok(vec.sum())
     } else {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected Vector or Array compatible sequence"))
@@ -230,7 +230,7 @@ fn vector_sum(_py: Python<'_>, v: &Bound<'_, PyAny>) -> PyResult<f64> {
 fn vector_mean(_py: Python<'_>, v: &Bound<'_, PyAny>) -> PyResult<f64> {
     if let Ok(vec) = v.extract::<PyRef<vector::Vector>>() {
         Ok(vec.mean())
-    } else if let Ok(vec) = vector::Vector::py_new(v.clone()) {
+    } else if let Ok(vec) = vector::Vector::py_new(Some(v.clone())) {
         Ok(vec.mean())
     } else {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected Vector or Array compatible sequence"))
@@ -241,7 +241,7 @@ fn vector_mean(_py: Python<'_>, v: &Bound<'_, PyAny>) -> PyResult<f64> {
 fn vector_min(_py: Python<'_>, v: &Bound<'_, PyAny>) -> PyResult<f64> {
     if let Ok(vec) = v.extract::<PyRef<vector::Vector>>() {
         Ok(vec.min())
-    } else if let Ok(vec) = vector::Vector::py_new(v.clone()) {
+    } else if let Ok(vec) = vector::Vector::py_new(Some(v.clone())) {
         Ok(vec.min())
     } else {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected Vector or Array compatible sequence"))
@@ -252,7 +252,7 @@ fn vector_min(_py: Python<'_>, v: &Bound<'_, PyAny>) -> PyResult<f64> {
 fn vector_max(_py: Python<'_>, v: &Bound<'_, PyAny>) -> PyResult<f64> {
     if let Ok(vec) = v.extract::<PyRef<vector::Vector>>() {
         Ok(vec.max())
-    } else if let Ok(vec) = vector::Vector::py_new(v.clone()) {
+    } else if let Ok(vec) = vector::Vector::py_new(Some(v.clone())) {
         Ok(vec.max())
     } else {
         Err(pyo3::exceptions::PyTypeError::new_err("Expected Vector or Array compatible sequence"))

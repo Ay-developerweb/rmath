@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `SGD`, `Adam` and `AdamW` reject a negative or non-finite learning rate
 - `harmonic_mean` rejects negative values
+- The type stubs for `rmath.vector` match what exists at run time (`VectorBool`, iterator and `ComplexVector` members added, `range_py` removed)
+- `Vector()` and `VectorBool()` create empty vectors, like the other vector types
+- In-place division on `VectorInt` and `VectorInt32` (`div_`, `div_scalar_`, `/=`) floors like `//` instead of truncating toward zero, and rejects a fractional divisor
 - Requests too large to allocate raise `MemoryError` instead of killing the process or raising a Rust panic
 - A shape whose size overflows raises `ValueError` instead of returning an empty array
 - `Array.diff` ignored `axis`
