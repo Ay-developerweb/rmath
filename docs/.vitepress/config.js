@@ -40,6 +40,7 @@ export default defineConfig({
           { text: 'Array', link: '/api/array-class' },
           { text: 'Tensor (class)', link: '/api/tensor' },
           { text: 'RNG / Generators', link: '/api/rng' },
+          { text: 'Synthetic tables', link: '/api/synth' },
           { text: 'vector', link: '/api/vector' },
           { text: 'Vector (class)', link: '/api/vector-class' },
           { text: 'VectorInt (class)', link: '/api/vector-int' },
@@ -103,6 +104,7 @@ export default defineConfig({
             ],
           },
           { text: 'RNG / Generators', link: '/api/rng' },
+          { text: 'Synthetic tables', link: '/api/synth' },
           {
             text: 'vector',
             collapsed: false,

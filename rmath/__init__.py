@@ -87,6 +87,8 @@ scalar.compile = _compile
 scalar.where = _where
 del _compile, _where
 
+from . import synth
+
 # Standard __all__ for clean exports
 __all__ = [
     "Array", "Vector", "Vector32", "Float32Vector", "VectorInt", "IntVector",
@@ -97,7 +99,7 @@ __all__ = [
     "is_grad_enabled", "set_grad_enabled",
     "scalar", "stats", "vector", "array", "constants",
     "geometry", "linalg", "nn", "special", "signal",
-    "calculus", "diagnostics", "loop_range", "sum", "mean", "min", "max",
+    "calculus", "diagnostics", "synth", "loop_range", "sum", "mean", "min", "max",
     "profile", "memory_usage", "benchmark"
 ]
 
