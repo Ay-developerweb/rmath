@@ -163,6 +163,17 @@ print(ra.permutation(5).to_list())
 
 ## Generator (stateful)
 
+`spawn(n)` gives `n` new generators with their own streams, for parallel work. The same seed gives the same children. Generators can be pickled, so they can be sent to other processes.
+
+```python
+from rmath.array import Generator
+
+workers = Generator(42).spawn(4)
+samples = [g.randn(1000) for g in workers]
+```
+
+Invalid parameters raise `ValueError`: `uniform` needs finite bounds with `low <= high`, and `normal` needs `scale >= 0`.
+
 `Generator(seed=None)` holds a stream. Each draw advances it, so successive
 calls produce different numbers while remaining reproducible from the same
 seed.
