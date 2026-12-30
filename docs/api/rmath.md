@@ -2,6 +2,8 @@
 
 Everything available at `import rmath as rm`.
 
+The installed version is available as `rmath.__version__`.
+
 ## Top-Level Imports
 
 | Name | Type | Description |

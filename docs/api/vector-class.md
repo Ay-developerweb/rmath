@@ -88,6 +88,8 @@ v[0]                 # 1.0
 v[1:3].to_list()     # [2.0, 3.0]
 ```
 
+`a @ b` is the dot product of two vectors. `Vector()` creates an empty vector. `to_list()` and `to_numpy()` raise `MemoryError` on a range too large to hold in memory.
+
 ## Reductions
 
 | Method | Returns | Description |
@@ -412,6 +414,8 @@ for chunk in v.chunks(2):
 # [3.0, 4.0]
 # [5.0]
 ```
+
+Vectors can be pickled and copied.
 
 ## Interop
 
