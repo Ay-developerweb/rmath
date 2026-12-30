@@ -218,6 +218,11 @@ class Compiled:
 def compile(function):
     """Record `function` once and return a version of it that runs in Rust.
 
+    This is not a machine-code compiler like Numba. `function` is called once,
+    here, to record its operations; later calls replay that record in Rust.
+    So there is no slow first call, but values the function reads from outside
+    are fixed at this point, and `print` or other side effects happen only once.
+
     Arithmetic, comparisons and methods such as `x.sin()` are recorded. Use
     `where` instead of `if`, and `&`, `|`, `~` instead of `and`, `or`, `not`. Results follow float rules: invalid inputs give
     `nan` or `inf` instead of raising.
