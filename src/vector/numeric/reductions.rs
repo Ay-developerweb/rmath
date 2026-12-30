@@ -818,6 +818,14 @@ impl Vector {
         }
     }
 
+    /// `a @ b` is the dot product of two vectors.
+    pub fn __matmul__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<PyObject> {
+        if let Ok(v) = other.extract::<PyRef<Vector>>() {
+            return Ok(self.dot(&v)?.into_pyobject(py)?.into_any().unbind());
+        }
+        Ok(py.NotImplemented())
+    }
+
     pub fn dot(&self, other: &Vector) -> PyResult<f64> {
         let n = self.len_internal();
         if n != other.len_internal() {

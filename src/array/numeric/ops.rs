@@ -2623,11 +2623,11 @@ impl Array {
         }
         match resolved {
             None => {
-                let v = self.argmax_no_axis() as f64;
+                let index = self.argmax_no_axis();
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
+                    Ok(Array::from_flat(vec![index as f64], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any().into())
+                    Ok(index.into_pyobject(py)?.into_any())
                 }
             }
             Some(0) => {
@@ -2666,11 +2666,11 @@ impl Array {
         }
         match resolved {
             None => {
-                let v = self.argmin_no_axis() as f64;
+                let index = self.argmin_no_axis();
                 if keepdims {
-                    Ok(Array::from_flat(vec![v], vec![1, 1]).into_pyobject(py)?.into_any().into())
+                    Ok(Array::from_flat(vec![index as f64], vec![1, 1]).into_pyobject(py)?.into_any().into())
                 } else {
-                    Ok(v.into_pyobject(py)?.into_any().into())
+                    Ok(index.into_pyobject(py)?.into_any())
                 }
             }
             Some(0) => {

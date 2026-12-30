@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Less overhead in `Scalar` arithmetic
+- `eigh` raises `ValueError` for a non-symmetric matrix instead of returning eigenvalues of one triangle
+- `Array.argmax` and `argmin` over all elements return an `int`
+- `Vector @ Vector` is the dot product
 
 ### Fixed
 - `SGD`, `Adam` and `AdamW` reject a negative or non-finite learning rate

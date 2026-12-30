@@ -703,6 +703,19 @@ impl Array {
         } else {
             self.data()
         };
+        // Only one triangle is read below, so a non-symmetric input would give
+        // wrong eigenvalues without any sign of it.
+        let largest = slice.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+        let tolerance = largest * if self.is_f32() { 1e-5 } else { 1e-8 };
+        for i in 0..n {
+            for j in 0..i {
+                if (slice[i * n + j] - slice[j * n + i]).abs() > tolerance {
+                    return Err(pyo3::exceptions::PyValueError::new_err(
+                        "eigh: the matrix is not symmetric",
+                    ));
+                }
+            }
+        }
         // Zero-copy row-major view: faer copies the lower triangle into its
         // column-major workspace before the blocked tridiagonalization.
         let a = unsafe { MatRef::from_raw_parts(slice.as_ptr(), n, n, n as isize, 1) };
