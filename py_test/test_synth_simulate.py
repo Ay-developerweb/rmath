@@ -62,3 +62,15 @@ def test_array_draws_and_no_steps():
 def test_invalid(kwargs):
     with pytest.raises(ValueError):
         synth.simulate(**kwargs)
+
+
+def test_history_that_cannot_fit_is_refused():
+    with pytest.raises(MemoryError):
+        synth.simulate({"x": 0}, {"x": lambda x: x}, steps=10**9, runs=10**6, history=True)
+
+
+def test_chance_ignores_nan_and_rejects_unknown_names():
+    sim = shop(10)
+    assert sim.chance(lambda cash: cash * float("nan")) == 0.0
+    with pytest.raises(ValueError):
+        sim.chance(lambda nope: nope > 0)

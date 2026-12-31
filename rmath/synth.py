@@ -14,10 +14,11 @@ Example:
 import csv
 import inspect
 import math
+import operator
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from ._compile import compile as _compile, where as _where
-from ._rmath import _column_stack, _nonzero
+from ._rmath import _check_fits, _column_stack, _nonzero
 from .array import Array, Generator, Tensor
 from .vector import Vector, VectorBool, VectorInt
 
@@ -33,6 +34,7 @@ class Table:
     """
 
     def __init__(self, rows: int, seed: Optional[int] = None) -> None:
+        rows = operator.index(rows)
         if rows < 0:
             raise ValueError("rows must be >= 0")
         self.rows = rows
@@ -58,6 +60,8 @@ class Table:
     def integer(self, name: str, low: int, high: int) -> "Table":
         """Whole numbers from `low` to `high`, both included."""
         self._new(name)
+        if high >= 2**63 - 1:
+            raise ValueError("high must be below 2**63 - 1")
         self.columns[name] = self._random.integers(low, high + 1, self.rows)
         return self
 
@@ -78,6 +82,8 @@ class Table:
             self.columns[name] = self._random.bernoulli(probability, self.rows)
             return self
         chances = self._formula(probability)
+        if _compile(lambda p: _where((p >= 0) & (p <= 1), 0.0, 1.0))(chances).sum():
+            raise ValueError(f"column {name!r}: the formula must give chances from 0 to 1")
         draws = Vector(self._random.uniform(0.0, 1.0, self.rows))
         self.columns[name] = _nonzero(_compile(lambda u, p: u < p)(draws, chances))
         return self
@@ -111,6 +117,8 @@ class Table:
     def outliers(self, name: str, fraction: float, scale: float = 5.0) -> "Table":
         """Push about `fraction` of a numeric column `scale` standard deviations
         up or down."""
+        if not (scale >= 0 and math.isfinite(scale)):
+            raise ValueError("scale must be finite and >= 0")
         column = self[name]
         if name in self._codes or isinstance(column, VectorBool):
             raise ValueError("outliers needs a numeric column")
@@ -140,7 +148,8 @@ class Table:
 
     def to_array(self, names: Optional[Sequence[str]] = None) -> Array:
         """A `rows x columns` Array of the named columns (default: all)."""
-        return _column_stack([self._floats(n) for n in (names or list(self.columns))])
+        names = list(self.columns) if names is None else names
+        return _column_stack([self._floats(n) for n in names])
 
     def to_tensor(self, names: Optional[Sequence[str]] = None) -> Tensor:
         """`to_array` as a `Tensor`, ready for `rmath.nn`."""
@@ -148,6 +157,8 @@ class Table:
 
     def head(self, n: int = 5) -> str:
         """The first `n` rows as text."""
+        if n < 0:
+            raise ValueError("n must be >= 0")
         names = list(self.columns)
         rows = [names] + self._rows(0, min(n, self.rows))
         widths = [max(len(row[i]) for row in rows) for i in range(len(names))]
@@ -205,8 +216,9 @@ class Table:
         if low != -math.inf or high != math.inf:
             values = values.clamp(low, high)
         if integer:
-            if _compile(lambda x: _where(x - x == 0, 0.0, 1.0))(values).sum():
-                raise ValueError(f"column {name!r} has blank or infinite values, so cannot be whole numbers")
+            limit = 2.0**63
+            if _compile(lambda x: _where((x >= -limit) & (x < limit), 0.0, 1.0))(values).sum():
+                raise ValueError(f"column {name!r} has blank or too large values, so cannot be whole numbers")
             values = values.round().astype("int64")
         self.columns[name] = values
         return self
@@ -252,6 +264,7 @@ def simulate(start: Mapping[str, float], rules: Mapping[str, Callable], steps: i
         >>> sim.chance(lambda cash: cash < 0, ever=True)
     """
     random = dict(random or {})
+    steps, runs = operator.index(steps), operator.index(runs)
     if steps < 0 or runs < 1:
         raise ValueError("simulate needs steps >= 0 and runs >= 1")
     unknown = [n for n in rules if n not in start]
@@ -268,6 +281,10 @@ def simulate(start: Mapping[str, float], rules: Mapping[str, Callable], steps: i
         if missing:
             raise ValueError(f"rule for {name!r} reads unknown names {missing}")
         compiled[name] = (_compile(rule), inputs)
+
+    if history:
+        # Refused now, rather than running out of memory part way through.
+        _check_fits(min((steps + 1) * runs * len(start), 2**62))
 
     generator = Generator(seed)
     state = {name: Vector.full(runs, float(value)) for name, value in start.items()}
@@ -324,10 +341,13 @@ class Simulation:
         """The share of runs where `condition` holds at the end, or with
         `ever=True`, at any step."""
         names = list(inspect.signature(condition).parameters)
+        unknown = [n for n in names if n not in self._values]
+        if unknown:
+            raise ValueError(f"the condition reads unknown names {unknown}")
         compiled = _compile(condition)
         if ever:
             self._need_history()
-        either = _compile(lambda a, b: _where((a > 0) | (b != 0), 1.0, 0.0))
+        either = _compile(lambda a, b: _where((a > 0) | (b > 0) | (b < 0), 1.0, 0.0))
         hit = Vector.full(self.runs, 0.0)
         for step in range(self.steps + 1) if ever else [-1]:
             hit = either(hit, compiled(*[self._values[n][step] for n in names]))

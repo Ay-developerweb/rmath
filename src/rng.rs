@@ -526,7 +526,8 @@ impl Generator {
             return Err(invalid(format!("poisson: require 0 < lam <= 1e15, got {lam}")));
         }
         let dist = Poisson::new(lam).map_err(|e| invalid(format!("poisson: {e}")))?;
-        Ok(VectorInt::new(fill(n, self.call_seed(n), |rng| dist.sample(rng) as i64)?))
+        // rand_distr gives -1 when `lam` is too small for exp(-lam) to differ from 1.
+        Ok(VectorInt::new(fill(n, self.call_seed(n), |rng| (dist.sample(rng) as i64).max(0))?))
     }
 
     /// Indices from `0..len(weights)`, each picked in proportion to its weight.

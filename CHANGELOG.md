@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Generator.spawn(n)` for independent parallel streams; generators can be pickled
 
 ### Fixed
+- `Generator.poisson` could return -1 for a tiny `lam`
+- `multivariate_normal` zeroed variables with a small variance next to a large one
 - Huge requests to `integers`, `permutation`, `choice` and the distribution samplers raise `MemoryError` instead of killing the process
 - `uniform` and `normal` raise `ValueError` for reversed, negative or non-finite parameters
 - `integers` works across the whole 64-bit range

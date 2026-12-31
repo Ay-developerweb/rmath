@@ -88,33 +88,56 @@ pub(crate) fn matrix(
 
 /// Lower triangle `l` with `l * l^T = cov`. Unlike a plain Cholesky it accepts
 /// a singular covariance, such as two perfectly correlated variables.
+///
+/// It factors the correlation matrix and scales back, so a variable with a small
+/// variance is not lost next to one with a large variance.
 fn factor(cov: &[f64], d: usize) -> PyResult<Vec<f64>> {
-    let largest = cov.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
-    let tolerance = largest * 1e-10;
     let bad = || invalid("multivariate_normal: cov is not a covariance matrix".into());
+    let mut spread = vec![0.0; d];
+    for i in 0..d {
+        let variance = cov[i * d + i];
+        if !(variance >= 0.0 && variance.is_finite()) {
+            return Err(bad());
+        }
+        spread[i] = variance.sqrt();
+    }
+    let mut r = vec![0.0; d * d];
     for i in 0..d {
         for j in 0..d {
-            if !cov[i * d + j].is_finite() || (cov[i * d + j] - cov[j * d + i]).abs() > tolerance {
+            let value = cov[i * d + j];
+            if spread[i] == 0.0 || spread[j] == 0.0 {
+                // A constant cannot vary together with anything.
+                if value != 0.0 {
+                    return Err(bad());
+                }
+                continue;
+            }
+            r[i * d + j] = value / spread[i] / spread[j];
+            let mirrored = cov[j * d + i] / spread[i] / spread[j];
+            if !(r[i * d + j].abs() <= 1.0 + 1e-8 && (r[i * d + j] - mirrored).abs() <= 1e-8) {
                 return Err(bad());
             }
         }
     }
     let mut l = vec![0.0; d * d];
     for j in 0..d {
-        let pivot = cov[j * d + j] - (0..j).map(|k| l[j * d + k] * l[j * d + k]).sum::<f64>();
-        if pivot < -tolerance {
+        let pivot = r[j * d + j] - (0..j).map(|k| l[j * d + k] * l[j * d + k]).sum::<f64>();
+        if pivot < -1e-10 {
             return Err(bad());
         }
-        let root = if pivot > tolerance { pivot.sqrt() } else { 0.0 };
+        let root = if pivot > 1e-10 { pivot.sqrt() } else { 0.0 };
         l[j * d + j] = root;
         for i in j + 1..d {
-            let rest = cov[i * d + j] - (0..j).map(|k| l[i * d + k] * l[j * d + k]).sum::<f64>();
+            let rest = r[i * d + j] - (0..j).map(|k| l[i * d + k] * l[j * d + k]).sum::<f64>();
             if root > 0.0 {
                 l[i * d + j] = rest / root;
-            } else if rest.abs() > largest * 1e-7 {
+            } else if rest.abs() > 1e-5 {
                 return Err(bad());
             }
         }
+    }
+    for i in 0..d {
+        l[i * d..(i + 1) * d].iter_mut().for_each(|x| *x *= spread[i]);
     }
     Ok(l)
 }
@@ -127,8 +150,11 @@ pub(crate) fn multivariate_normal(
     seed: u64,
 ) -> PyResult<Array> {
     let d = mean.len();
+    if d == 0 {
+        return Err(invalid("multivariate_normal: mean must not be empty".into()));
+    }
     let (cov, size) = matrix("multivariate_normal", "cov", cov)?;
-    if d == 0 || size != d {
+    if size != d {
         return Err(invalid(format!(
             "multivariate_normal: cov must be {d} x {d} to match mean, got {size} x {size}"
         )));
@@ -182,4 +208,10 @@ pub fn _column_stack(columns: Vec<PyRef<'_, Vector>>) -> PyResult<Array> {
 #[pyfunction]
 pub fn _nonzero(values: &Vector) -> VectorBool {
     values.with_slice(|s| VectorBool::from_bools(&s.iter().map(|&x| x != 0.0).collect::<Vec<_>>()))
+}
+
+/// Raises `MemoryError` if `n` numbers cannot be held.
+#[pyfunction]
+pub fn _check_fits(n: usize) -> PyResult<()> {
+    crate::alloc::check_fits::<f64>(n)
 }
