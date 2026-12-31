@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `svd`, `rank` and `pseudo_inv` raise `ValueError`, instead of crashing, for input that is not 2-D or holds NaN or infinity
 
 ### Changed
+- Column views such as `a[:, 0]` are faster to compare and copy; `isnan`, `isfinite` and `isinf` use all threads
 - `Vector(VectorInt)` and `Vector(VectorBool)` are much faster, as are `synth` missing values and outliers
 - `choice` without repeats is faster when it takes a large share of the values
 - `synth.Table.to_csv` writes in Rust using all threads

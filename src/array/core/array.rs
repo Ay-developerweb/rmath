@@ -1072,6 +1072,16 @@ fn copy_strided_tiled<T: Copy + Send + Sync>(
                     _ => unreachable!(),
                 };
                 Self::copy_strided_tiled(slice, &mut data, &self.shape, &self.strides, self.offset, parallel);
+            } else if n > 0 && self.ndim() == 1 {
+                // A column view: one stride, so no index arithmetic per element.
+                let (src, offset, stride) =
+                    (self.storage.as_slice(), self.offset as isize, self.strides[0]);
+                data.par_chunks_mut(16_384).enumerate().for_each(|(chunk, out)| {
+                    let first = offset + (chunk * 16_384) as isize * stride;
+                    for (i, value) in out.iter_mut().enumerate() {
+                        *value = src[(first + i as isize * stride) as usize];
+                    }
+                });
             } else if n > 0 {
                 let mut idx = vec![0; self.ndim()];
                 for value in &mut data {

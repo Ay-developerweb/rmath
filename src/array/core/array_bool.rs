@@ -24,6 +24,23 @@ pub struct ArrayBool {
     pub shape: Vec<usize>,
 }
 
+/// Bit words for `n` values of a predicate, on all threads for large inputs.
+fn pack_words(n: usize, value: impl Fn(usize) -> bool + Sync) -> Vec<u64> {
+    const PARALLEL_FROM: usize = 250_000;
+    let word = |w: usize| {
+        let base = w << 6;
+        (base..(base + 64).min(n))
+            .enumerate()
+            .fold(0u64, |bits, (k, i)| bits | ((value(i) as u64) << k))
+    };
+    let words = n.div_ceil(64);
+    if n >= PARALLEL_FROM {
+        (0..words).into_par_iter().with_min_len(1024).map(word).collect()
+    } else {
+        (0..words).map(word).collect()
+    }
+}
+
 // ── core word-level operations (pure Rust) ──────────────────────────────────
 
 impl ArrayBool {
@@ -307,6 +324,8 @@ impl Array {
         if self.is_f32() && self.is_contiguous() {
             let vb = pack_f32_scalar(self.data_f32(), op, s);
             ArrayBool::from_words(vb.into_words(), shape)
+        } else if !self.is_f32() && self.ndim() == 1 && !self.is_contiguous() {
+            self.pack_pred_bool(|x| op.f64(x, s))
         } else {
             let vb = self.with_slice_f64(|d| pack_f64_scalar(d, op, s));
             ArrayBool::from_words(vb.into_words(), shape)
@@ -380,31 +399,17 @@ impl Array {
     pub(crate) fn pack_pred_bool(&self, pred: impl Fn(f64) -> bool + Sync) -> ArrayBool {
         let shape = self.shape.clone();
         let n = self.len();
-        let mut words = vec![0u64; n.div_ceil(64)];
-        if self.is_f32() && self.is_contiguous() {
+        let words = if self.is_f32() && self.is_contiguous() {
             let src = self.data_f32();
-            for (wi, w) in words.iter_mut().enumerate() {
-                let base = wi << 6;
-                let end = (base + 64).min(n);
-                let mut acc = 0u64;
-                for (k, p) in (base..end).enumerate() {
-                    acc |= (pred(src[p] as f64) as u64) << k;
-                }
-                *w = acc;
-            }
+            pack_words(n, |i| pred(src[i] as f64))
+        } else if !self.is_f32() && self.ndim() == 1 && !self.is_contiguous() {
+            // Read a column view in place rather than copying it first.
+            let (src, offset, stride) =
+                (self.storage.as_slice(), self.offset as isize, self.strides[0]);
+            pack_words(n, |i| pred(src[(offset + i as isize * stride) as usize]))
         } else {
-            self.with_slice_f64(|src| {
-                for (wi, w) in words.iter_mut().enumerate() {
-                    let base = wi << 6;
-                    let end = (base + 64).min(n);
-                    let mut acc = 0u64;
-                    for (k, p) in (base..end).enumerate() {
-                        acc |= (pred(src[p]) as u64) << k;
-                    }
-                    *w = acc;
-                }
-            });
-        }
+            self.with_slice_f64(|src| pack_words(n, |i| pred(src[i])))
+        };
         ArrayBool::from_words(words, shape)
     }
 
