@@ -189,7 +189,7 @@ impl Vector {
                     "Cannot create Vector from N-D array (ndim > 2)",
                 ));
             }
-            return Ok(Vector::new(a.data().to_vec()));
+            return Ok(Vector::new(a.flat_f64().into_owned()));
         }
 
         // Fast path 4: If passing a Vector32
