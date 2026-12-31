@@ -97,3 +97,23 @@ def test_multivariate_normal_keeps_small_variances(small, large):
     x = values(Generator(6).multivariate_normal([0, 0, 0], cov, N)).reshape(N, 3)
     np.testing.assert_allclose(x.var(axis=0), [large, small, small], rtol=0.02)
     assert np.corrcoef(x.T)[1, 2] == pytest.approx(0.9, abs=0.01)
+
+
+@pytest.mark.parametrize("lam", [3.0, 9.99, 10.0, 12.5, 90.0, 1000.0])
+def test_poisson_matches_exact_probabilities(lam):
+    counts = np.bincount(np.asarray(Generator(8).poisson(lam, N).to_list()))
+    k = np.arange(len(counts))
+    expected = N * np.exp(k * math.log(lam) - lam - np.array([math.lgamma(i + 1) for i in k]))
+    common = expected >= 5
+    observed = np.append(counts[common], N - counts[common].sum())
+    expected = np.append(expected[common], N - expected[common].sum())
+    chi2 = ((observed - expected) ** 2 / expected).sum()
+    bins = len(expected) - 1
+    assert chi2 < bins + 6 * math.sqrt(2 * bins)
+
+
+@pytest.mark.parametrize("lam", [1e9, 1e15])
+def test_poisson_large_means(lam):
+    x = np.asarray(Generator(9).poisson(lam, N).to_list(), dtype=float) - lam
+    assert x.mean() == pytest.approx(0, abs=6 * math.sqrt(lam / N))
+    assert x.var() == pytest.approx(lam, rel=0.03)
