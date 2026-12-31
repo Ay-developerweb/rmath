@@ -115,6 +115,16 @@ A.slice_rows(0, 5)  # rows 0-4 → Array
 A.take([0, 2, 4])   # gather by index → Array
 ```
 
+### Keeping rows by condition
+
+A 1-D mask with one entry per row keeps the rows where it is `True`:
+
+```python
+A[A[:, 0].gt(0.5)]                  # rows whose first column is above 0.5
+A[A[:, 0].gt(0.2) & A[:, 1].lt(0.8)]  # combine with & | ~
+A[~A.isnan().any(axis=1)]           # drop rows with a missing value
+```
+
 ## Reductions
 
 All accept `axis=None` (scalar), `axis=0` (per-column), or `axis=1` (per-row).

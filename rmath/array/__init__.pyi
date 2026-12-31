@@ -861,7 +861,7 @@ class Array:
             [True, False, True]
         """
         ...
-    def isnan(self) -> List[bool]:
+    def isnan(self) -> "ArrayBool":
         """Element-wise NaN check.
 
         Returns:
@@ -872,7 +872,7 @@ class Array:
             [False, True, False]
         """
         ...
-    def isfinite(self) -> List[bool]:
+    def isfinite(self) -> "ArrayBool":
         """Element-wise finiteness check (not NaN or inf).
 
         Example:
@@ -880,7 +880,7 @@ class Array:
             [True, False, True]
         """
         ...
-    def isinf(self) -> List[bool]:
+    def isinf(self) -> "ArrayBool":
         """Element-wise infinity check.
 
         Example:
@@ -3708,8 +3708,12 @@ linalg: Any
 class ArrayBool:
     """ArrayBool (see the live module)."""
     def __init__(self, *args: Any, **kwargs: Any) -> None: ...
-    def all(self, *args: Any, **kwargs: Any) -> bool: ...
-    def any(self, *args: Any, **kwargs: Any) -> bool: ...
+    def all(self, axis: Optional[int] = None) -> Any:
+        """True if every entry is True; per row with `axis=1` on a 2-D mask."""
+        ...
+    def any(self, axis: Optional[int] = None) -> Any:
+        """True if any entry is True; per row with `axis=1` on a 2-D mask."""
+        ...
     def astype(self, dtype: str) -> "Array": ...
     def count(self, value: Any = None) -> Any: ...
     dtype: str
