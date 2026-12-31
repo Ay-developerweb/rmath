@@ -5,25 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Added
-- `Generator` methods `bernoulli`, `binomial`, `poisson`, `categorical`, `exponential`, `gamma`, `beta`, `lognormal` and `multivariate_normal`
-- `Generator` processes: `random_walk`, `price_paths`, `mean_reverting`, `markov_chain` and `event_times`
-- `rmath.synth.Table`: synthetic numeric tables with related columns, missing values and outliers
-- `rmath.synth.simulate`: run your own rules many times and ask how often outcomes happen
-- `synth.simulate` keeps only the final values unless `history=True`; tables and simulations work in Rust rather than Python lists
-- `Generator.spawn(n)` for independent parallel streams; generators can be pickled
-
-### Fixed
-- `Generator.poisson` could return -1 for a tiny `lam`
-- `multivariate_normal` zeroed variables with a small variance next to a large one
-- Huge requests to `integers`, `permutation`, `choice` and the distribution samplers raise `MemoryError` instead of killing the process
-- `uniform` and `normal` raise `ValueError` for reversed, negative or non-finite parameters
-- `integers` works across the whole 64-bit range
-- `Generator.integers`, `permutation` and `choice` no longer share a random stream with `rand`; their seeded values differ from earlier releases
-
-## [0.2.4] - 2026-12-30
+## [0.2.4] - 2026-12-31
 
 ### Behaviour changes
 Check these when upgrading from 0.2.3.
@@ -31,8 +13,15 @@ Check these when upgrading from 0.2.3.
 - `eigh` rejects a non-symmetric matrix
 - `Array.argmax` and `argmin` over all elements return an `int`
 - `SGD`, `Adam` and `AdamW` reject a negative or non-finite learning rate, and `harmonic_mean` rejects negative values
+- Seeded `Generator.integers`, `permutation` and `choice` give different values: they no longer share a random stream with `rand`
+- `Generator.uniform` and `normal` reject reversed, negative or non-finite parameters
 
 ### Added
+- `rmath.synth.Table`: synthetic numeric tables with related columns, missing values and outliers
+- `rmath.synth.simulate`: run your own rules many times and ask how often outcomes happen
+- `Generator` methods `bernoulli`, `binomial`, `poisson`, `categorical`, `exponential`, `gamma`, `beta`, `lognormal` and `multivariate_normal`
+- `Generator` processes: `random_walk`, `price_paths`, `mean_reverting`, `markov_chain` and `event_times`
+- `Generator.spawn(n)` for independent parallel streams; generators can be pickled
 - `rmath.scalar.compile` records a formula written as scalar code and runs it in Rust over whole inputs
 - Comparisons, `&`, `|`, `~` and `rmath.scalar.where` in compiled formulas
 - `rmath.__version__`
@@ -48,6 +37,8 @@ Check these when upgrading from 0.2.3.
 - `Vector @ Vector` is the dot product
 
 ### Fixed
+- Huge requests to `Generator` and the distribution samplers raise `MemoryError` instead of killing the process
+- `Generator.integers` works across the whole 64-bit range
 - `SGD`, `Adam` and `AdamW` reject a negative or non-finite learning rate
 - `harmonic_mean` rejects negative values
 - `to_list` and `to_numpy` on an enormous `Vector.range` raise `MemoryError` instead of a Rust panic
