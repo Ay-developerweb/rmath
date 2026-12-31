@@ -111,6 +111,7 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(program::_eval_program, m)?)?;
     m.add_function(wrap_pyfunction!(sampling::_column_stack, m)?)?;
     m.add_function(wrap_pyfunction!(sampling::_nonzero, m)?)?;
+    m.add_function(wrap_pyfunction!(sampling::_check_fits, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
 
     // 1. Constants (rmath.constants)

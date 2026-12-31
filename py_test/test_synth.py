@@ -111,3 +111,25 @@ def test_pandas_types():
 
 def test_empty():
     assert make(0)["age"].to_list() == []
+
+
+@pytest.mark.parametrize(
+    "call,error",
+    [
+        (lambda t: synth.Table(2.5), TypeError),
+        (lambda t: t.integer("x", 0, 2**63 - 1), ValueError),
+        (lambda t: t.boolean("x", lambda age: age), ValueError),
+        (lambda t: t.boolean("x", lambda age: age * math.nan), ValueError),
+        (lambda t: t.column("x", lambda age: age * 1e300, integer=True), ValueError),
+        (lambda t: t.outliers("age", 0.1, scale=math.nan), ValueError),
+        (lambda t: t.outliers("age", 0.1, scale=-1), ValueError),
+        (lambda t: t.head(-1), ValueError),
+    ],
+)
+def test_rejected(call, error):
+    with pytest.raises(error):
+        call(make(10))
+
+
+def test_no_names_gives_no_columns():
+    assert make(4).to_array([]).to_flat_list() == []

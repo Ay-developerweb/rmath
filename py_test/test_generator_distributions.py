@@ -85,3 +85,15 @@ def test_invalid_parameters(call):
 def test_huge_requests(method, args):
     with pytest.raises(MemoryError):
         getattr(Generator(0), method)(*args, 10**15)
+
+
+def test_poisson_is_never_negative():
+    assert set(Generator(1).poisson(1e-300, 100).to_list()) == {0}
+
+
+@pytest.mark.parametrize("small,large", [(1.0, 1e12), (1e-30, 1.0)])
+def test_multivariate_normal_keeps_small_variances(small, large):
+    cov = [[large, 0, 0], [0, small, 0.9 * small], [0, 0.9 * small, small]]
+    x = values(Generator(6).multivariate_normal([0, 0, 0], cov, N)).reshape(N, 3)
+    np.testing.assert_allclose(x.var(axis=0), [large, small, small], rtol=0.02)
+    assert np.corrcoef(x.T)[1, 2] == pytest.approx(0.9, abs=0.01)
