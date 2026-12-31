@@ -940,6 +940,9 @@ class Array:
             Array([ 1.0000,  2.0000,  3.0000,  4.0000,  5.0000,  6.0000])
         """
         ...
+    def item(self) -> float:
+        """The only element as a float; raises unless there is exactly one."""
+        ...
     def squeeze(self) -> "Array":
         """Remove dimensions of size 1.
 
@@ -3675,11 +3678,14 @@ class MmapChunkIterator:
 def arange(start: float, stop: float, step: float) -> Array:
     """Create a 1D Array from ``start`` to ``stop`` by ``step``."""
     ...
-def zeros(rows: int, cols: int) -> Array:
+def zeros(*shape: int) -> Array:
     """Create a zero-filled Array."""
     ...
-def ones(rows: int, cols: int) -> Array:
+def ones(*shape: int) -> Array:
     """Create a ones-filled Array."""
+    ...
+def column_stack(arrays: Sequence[Union[Array, Vector]]) -> Array:
+    """Put 1-D and 2-D arrays side by side; a 1-D input becomes one column."""
     ...
 def randn(*shape: int, seed: Optional[int] = None) -> Array:
     """Create an Array with standard normal random values."""

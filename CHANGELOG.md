@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `ra.column_stack` puts 1-D and 2-D arrays side by side
+- `Array.item()` returns the only element as a float
+- `ra.zeros` and `ra.ones` take any shape, such as `ra.ones(5)`
 - `a[mask]` keeps rows of a matrix when the mask is 1-D with one entry per row (`ArrayBool` or `VectorBool`)
 - `ArrayBool.any` and `all` take an `axis`, so `a[~a.isnan().any(axis=1)]` drops rows with missing values
 

@@ -61,6 +61,9 @@ import rmath.array as ra
 
 ra.zeros(3, 3)                    # 3x3 zeros
 ra.ones(2, 4)                     # 2x4 ones
+ra.ones(5)                        # five ones (1-D)
+ra.column_stack([ra.ones(2), ra.Array([[1, 2], [3, 4]])])  # [[1, 1, 2], [1, 3, 4]]
+ra.Array([7]).item()              # 7.0, only for a single element
 ra.arange(0, 10, 1)               # [0, 1, ..., 9]
 ra.range(0, 10, 2)                # [0, 2, 4, 6, 8]
 ra.rand(100, 100)                 # 100x100 uniform [0, 1)
