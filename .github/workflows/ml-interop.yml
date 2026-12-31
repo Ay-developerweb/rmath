@@ -21,18 +21,42 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # The same code and tests that already passed do not need to run again.
+      - name: Already passed for these sources?
+        id: passed
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-passed
+          key: passed-sklearn-${{ hashFiles('src/**', 'rmath/**', 'py_test/**', 'Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'rust-toolchain.toml', '.cargo/**', '.github/workflows/ml-interop.yml') }}
+          lookup-only: true
+
       - uses: actions/setup-python@v5
+        if: steps.passed.outputs.cache-hit != 'true'
         with:
           python-version: '3.12'
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.passed.outputs.cache-hit != 'true'
       - name: Build and install current wheel
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
           rm -f .cargo/config.toml
           python -m pip install maturin pytest numpy scipy scikit-learn
           maturin build --profile fast --out dist
           python -m pip install --no-index --no-deps --force-reinstall dist/*.whl
       - name: Verify installed wheel and scikit-learn interoperability
+        if: steps.passed.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         run: |
           python -c "import rmath, sklearn; print('rmath:', rmath.__file__); print('sklearn:', sklearn.__version__)"
           python -m pytest "${{ github.workspace }}/py_test/test_sklearn_interop_optional.py" -q -ra
+
+      - name: Record the pass
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: touch .ci-passed
+
+      - uses: actions/cache/save@v4
+        if: steps.passed.outputs.cache-hit != 'true'
+        with:
+          path: .ci-passed
+          key: ${{ steps.passed.outputs.cache-primary-key }}

@@ -22,8 +22,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The same code and tests that already passed do not need to run again.
+      - name: Already passed for these sources?
+        id: passed
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-passed
+          key: passed-no-numpy-${{ hashFiles('src/**', 'rmath/**', 'py_test/**', 'Cargo.toml', 'Cargo.lock', 'pyproject.toml', 'rust-toolchain.toml', '.cargo/**', '.github/workflows/no-numpy-clean-room.yml') }}
+          lookup-only: true
+
       # Reuse the release wheel when nothing that goes into it has changed.
       - name: Look for a wheel built from these sources
+        if: steps.passed.outputs.cache-hit != 'true'
         id: wheel
         uses: actions/cache/restore@v4
         with:
@@ -33,6 +43,7 @@ jobs:
       # Keep GitHub Actions and Node-based cleanup on the Ubuntu host.
       # Only the wheel build and Python checks run inside manylinux2014.
       - name: Build portable wheel and verify without NumPy
+        if: steps.passed.outputs.cache-hit != 'true'
         run: |
           cat > "$RUNNER_TEMP/verify-no-numpy.sh" <<'SCRIPT'
           set -euxo pipefail
@@ -177,8 +188,18 @@ jobs:
             bash /tmp/verify-no-numpy.sh
 
       - name: Save the wheel for later runs
-        if: steps.wheel.outputs.cache-hit != 'true'
+        if: steps.passed.outputs.cache-hit != 'true' && steps.wheel.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: dist
           key: ${{ steps.wheel.outputs.cache-primary-key }}
+
+      - name: Record the pass
+        if: steps.passed.outputs.cache-hit != 'true'
+        run: touch .ci-passed
+
+      - uses: actions/cache/save@v4
+        if: steps.passed.outputs.cache-hit != 'true'
+        with:
+          path: .ci-passed
+          key: ${{ steps.passed.outputs.cache-primary-key }}
