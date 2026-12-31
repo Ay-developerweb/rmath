@@ -15,6 +15,7 @@ use ::rand::rngs::StdRng;
 use ::rand::SeedableRng;
 use ::rand_distr::{Distribution, StandardNormal};
 use super::vector_int::VectorInt;
+use super::bool_vector::VectorBool;
 
 /// A high-performance, parallelized 1D numeric container.
 ///
@@ -166,6 +167,19 @@ impl Vector {
         // Fast path 2: If passing another Vector
         if let Ok(v) = data.extract::<PyRef<Vector>>() {
             return Ok(v.clone());
+        }
+
+        // Other rmath vectors convert here rather than one Python object at a time.
+        if let Ok(v) = data.extract::<PyRef<VectorInt>>() {
+            return Ok(v.to_f64());
+        }
+        if let Ok(mask) = data.extract::<PyRef<VectorBool>>() {
+            let words = mask.words();
+            let values = (0..mask.__len__())
+                .into_par_iter()
+                .map(|i| ((words[i >> 6] >> (i & 63)) & 1) as f64)
+                .collect();
+            return Ok(Vector::new(values));
         }
 
         // Fast path 3: If passing an Array, convert if 1-D or 2-D (1xN/Nx1)

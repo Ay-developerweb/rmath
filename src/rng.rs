@@ -348,6 +348,20 @@ fn sample_without_replacement(n: usize, size: usize, seed: u64) -> Vec<usize> {
         })
         .collect();
 
+    // Taking a large share of `n`: shuffle a real array, which is several times
+    // faster than the map below and picks exactly the same values.
+    if size >= n / 8 {
+        let mut slots: Vec<usize> = (0..n).collect();
+        for (i, &d) in draws.iter().enumerate() {
+            let span = (n - i) as u64;
+            let j = i + ((d as u128 * span as u128) >> 64) as usize;
+            slots.swap(i, j);
+        }
+        slots.truncate(size);
+        slots.shrink_to_fit();
+        return slots;
+    }
+
     let mut map: HashMap<usize, usize> = HashMap::with_capacity(size * 2);
     let mut out = Vec::with_capacity(size);
 
