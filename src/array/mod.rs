@@ -94,6 +94,7 @@ Examples:
     m.add_function(wrap_pyfunction!(numeric::ops::arange, m)?)?;
     m.add_function(wrap_pyfunction!(numeric::ops::array_range, m)?)?;
     m.add_function(wrap_pyfunction!(numeric::ops::zeros, m)?)?;
+    m.add_function(wrap_pyfunction!(numeric::ops::column_stack, m)?)?;
     m.add_function(wrap_pyfunction!(numeric::ops::ones, m)?)?;
     m.add_function(wrap_pyfunction!(numeric::ops::randn, m)?)?;
     m.add_function(wrap_pyfunction!(numeric::ops::rand_uniform, m)?)?;

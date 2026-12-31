@@ -814,6 +814,16 @@ impl Array {
 
 #[pymethods]
 impl Array {
+    /// The only element as a float. Raises `ValueError` unless the array
+    /// holds exactly one.
+    pub fn item(&self) -> PyResult<f64> {
+        if self.len() != 1 {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "item() needs exactly one element, this array has {}", self.len())));
+        }
+        Ok(self.to_vec_f64()[0])
+    }
+
     /// Start a lazy operation pipeline for loop fusion
     pub fn lazy(&self) -> crate::array::lazy::LazyArray {
         crate::array::lazy::LazyArray::new_from_array(self.clone())
@@ -3680,29 +3690,101 @@ pub fn array_range(start: f64, stop: f64, step: f64) -> PyResult<Array> {
     Array::arange(start, stop, step)
 }
 
-/// Create a new Array of zeros with given rows and columns.
+/// Create a new Array of zeros of the given shape.
 ///
 /// Example:
+///     >>> ra.zeros(3)
+///     Array([0.0, 0.0, 0.0])
 ///     >>> ra.zeros(2, 3)
 ///     Array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
-#[pyfunction]
-pub fn zeros(rows: usize, cols: usize) -> PyResult<Array> {
-    crate::alloc::checked_len(&[rows, cols])?;
-    Ok({
-    Array::zeros_internal(&[rows, cols])
-    })
+#[pyfunction(signature = (*shape))]
+pub fn zeros(shape: Vec<usize>) -> PyResult<Array> {
+    if shape.is_empty() {
+        return Err(pyo3::exceptions::PyTypeError::new_err("zeros() needs a shape"));
+    }
+    let n = crate::alloc::checked_len(&shape)?;
+    crate::alloc::check_fits::<f64>(n)?;
+    Ok(Array::zeros_internal(&shape))
 }
 
-/// Create a new Array of ones with given rows and columns.
+/// Create a new Array of ones of the given shape.
 ///
 /// Example:
+///     >>> ra.ones(3)
+///     Array([1.0, 1.0, 1.0])
 ///     >>> ra.ones(2, 2)
 ///     Array([[1.0, 1.0], [1.0, 1.0]])
+#[pyfunction(signature = (*shape))]
+pub fn ones(shape: Vec<usize>) -> PyResult<Array> {
+    if shape.is_empty() {
+        return Err(pyo3::exceptions::PyTypeError::new_err("ones() needs a shape"));
+    }
+    let n = crate::alloc::checked_len(&shape)?;
+    crate::alloc::check_fits::<f64>(n)?;
+    Ok(Array::ones_internal(&shape))
+}
+
+/// Put 1-D and 2-D Arrays (or Vectors) side by side as one matrix.
+///
+/// A 1-D input becomes one column. All inputs need the same number of rows.
+/// The result is float32 only when every input is float32.
+///
+/// Example:
+///     >>> ra.column_stack([ra.ones(2), ra.Array([[1, 2], [3, 4]])])
+///     Array([[1.0, 1.0, 2.0], [1.0, 3.0, 4.0]])
 #[pyfunction]
-pub fn ones(rows: usize, cols: usize) -> PyResult<Array> {
-    crate::alloc::checked_len(&[rows, cols])?;
-    Ok({
-    Array::ones_internal(&[rows, cols])
+pub fn column_stack(py: Python<'_>, arrays: Vec<Bound<'_, PyAny>>) -> PyResult<Array> {
+    let invalid = |m: String| pyo3::exceptions::PyValueError::new_err(m);
+    let mut parts: Vec<Array> = Vec::with_capacity(arrays.len());
+    for item in &arrays {
+        if let Ok(a) = item.extract::<PyRef<Array>>() {
+            parts.push(a.to_contiguous());
+        } else if let Ok(v) = item.extract::<PyRef<Vector>>() {
+            let values = v.with_slice(|s| s.to_vec());
+            let n = values.len();
+            parts.push(Array::from_flat(values, vec![n]));
+        } else {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "column_stack takes a list of Arrays or Vectors",
+            ));
+        }
+    }
+    if parts.is_empty() {
+        return Err(invalid("column_stack needs at least one array".into()));
+    }
+    if let Some(a) = parts.iter().find(|a| a.ndim() != 1 && a.ndim() != 2) {
+        return Err(invalid(format!("column_stack takes 1-D or 2-D arrays, got {}-D", a.ndim())));
+    }
+    let rows = parts[0].shape[0];
+    if let Some(a) = parts.iter().find(|a| a.shape[0] != rows) {
+        return Err(invalid(format!(
+            "column_stack: row counts differ ({rows} and {})", a.shape[0])));
+    }
+    let widths: Vec<usize> = parts.iter().map(|a| a.shape.get(1).copied().unwrap_or(1)).collect();
+    let cols: usize = widths.iter().sum();
+    let n = crate::alloc::checked_len(&[rows, cols])?;
+    crate::alloc::check_fits::<f64>(n)?;
+    let single = parts.iter().all(|a| a.is_f32());
+
+    let out = py.allow_threads(|| {
+        let mut out = vec![0.0_f64; n];
+        let mut start = 0;
+        for (part, &width) in parts.iter().zip(&widths) {
+            let values = part.flat_f64();
+            if rows > 0 && width > 0 {
+                out.par_chunks_mut(cols)
+                    .zip(values.par_chunks(width))
+                    .with_min_len(1024)
+                    .for_each(|(row, from)| row[start..start + width].copy_from_slice(from));
+            }
+            start += width;
+        }
+        out
+    });
+    Ok(if single {
+        Array::from_flat_f32(out.iter().map(|&x| x as f32).collect(), vec![rows, cols])
+    } else {
+        Array::from_flat(out, vec![rows, cols])
     })
 }
 
