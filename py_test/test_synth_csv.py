@@ -40,6 +40,10 @@ def test_numbers_are_written_like_python(tmp_path):
               123456789.125, 5e-324, 1.7976931348623157e308, math.inf, -math.inf, math.nan]
     values += [struct.unpack("d", rng.randbytes(8))[0] for _ in range(100_000)] if hasattr(rng, "randbytes") else []
     values += [rng.uniform(-1e6, 1e6) for _ in range(50_000)]
+    # Values exactly halfway between two shortest forms.
+    values += [-2065594985630696.25, 2065594985630696.75]
+    values += [rng.randrange(2**49, 2**52) + 0.25 * rng.randrange(4) for _ in range(20_000)]
+    values += [rng.randrange(1, 2**53) * 2.0 ** rng.randrange(-30, 30) for _ in range(20_000)]
     t = synth.Table(len(values), seed=0)
     t.columns["x"] = Vector(values)
     t.columns["i"] = VectorInt([rng.randint(-2**63, 2**63 - 1) for _ in values])

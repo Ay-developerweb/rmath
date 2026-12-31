@@ -64,6 +64,40 @@ impl Column {
     }
 }
 
+/// Two shortest forms can be exactly as close to `x`, as `.2` and `.3` are to
+/// `.25`. Python then takes the one ending in an even digit and Rust may not, so
+/// this returns Python's digits for such a tie. `count` digits are written, the
+/// first of them in the `10^exponent` place.
+fn even_tie(x: f64, count: usize, exponent: i32) -> Option<u128> {
+    let bits = x.to_bits();
+    let biased = (bits >> 52 & 0x7ff) as i32;
+    let fraction = bits & ((1u64 << 52) - 1);
+    let (mut m, mut e) = match biased {
+        0 => (fraction, -1074),
+        _ => (fraction | 1u64 << 52, biased - 1075),
+    };
+    if m == 0 {
+        return None;
+    }
+    e += m.trailing_zeros() as i32;
+    m >>= m.trailing_zeros();
+    // A tie means `2 * |x| * 10^places` is an odd whole number.
+    let places = count as i32 - 1 - exponent;
+    if e + 1 + places != 0 {
+        return None;
+    }
+    let five = 5u128.checked_pow(places.unsigned_abs())?;
+    let twice = if places >= 0 {
+        u128::from(m).checked_mul(five)?
+    } else if u128::from(m) % five == 0 {
+        u128::from(m) / five
+    } else {
+        return None;
+    };
+    let lower = twice / 2;
+    Some(lower + lower % 2)
+}
+
 /// `x` as Python's `repr` writes it: the shortest digits that read back exactly,
 /// with an exponent below 1e-4 and from 1e16.
 fn push_float(out: &mut String, x: f64, scratch: &mut String) {
@@ -75,13 +109,26 @@ fn push_float(out: &mut String, x: f64, scratch: &mut String) {
     let _ = write!(scratch, "{x:e}");
     let (mantissa, exponent) = scratch.split_once('e').unwrap_or((scratch.as_str(), "0"));
     let exponent: i32 = exponent.parse().unwrap_or(0);
-    let digits = match mantissa.strip_prefix('-') {
+    let mut digits = match mantissa.strip_prefix('-') {
         Some(rest) => {
             out.push('-');
             rest
         }
         None => mantissa,
     };
+    let count = digits.len() - usize::from(digits.contains('.'));
+    let tied;
+    if let Some(even) = even_tie(x, count, exponent) {
+        let mut text = even.to_string();
+        if text.len() > 1 {
+            text.insert(1, '.');
+        }
+        // Only if it still reads back as `x`.
+        if format!("{text}e{exponent}").parse() == Ok(x.abs()) {
+            tied = text;
+            digits = &tied;
+        }
+    }
     if !(-4..16).contains(&exponent) {
         out.push_str(digits);
         out.push('e');
