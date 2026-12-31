@@ -1657,7 +1657,7 @@ impl Array {
         let n = ((stop - start) / step).ceil().max(0.0) as usize;
         crate::alloc::check_fits::<f64>(n)?;
         let data: Vec<f64> = (0..n).map(|i| start + i as f64 * step).collect();
-        Ok(Self::from_flat(data, vec![1, n]))
+        Ok(Self::from_flat(data, vec![n]))
     }
 
     #[staticmethod]
@@ -1671,14 +1671,14 @@ impl Array {
         crate::alloc::check_fits::<f64>(n)?;
         Ok({
         if n == 0 {
-            return Ok(Self::from_flat(vec![], vec![1, 0]));
+            return Ok(Self::from_flat(vec![], vec![0]));
         }
         if n == 1 {
-            return Ok(Self::from_flat(vec![start], vec![1, 1]));
+            return Ok(Self::from_flat(vec![start], vec![1]));
         }
         let step = (stop - start) / (n - 1) as f64;
         let data: Vec<f64> = (0..n).map(|i| start + i as f64 * step).collect();
-        Self::from_flat(data, vec![1, n])
+        Self::from_flat(data, vec![n])
         })
     }
 

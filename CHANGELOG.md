@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+- `arange`, `range` and `linspace` on `Array` return a 1-D array of shape `(n,)`, as their docs and NumPy say, not `(1, n)`. If you need the row matrix, add `.reshape([1, -1])`.
+
 ### Added
 - `ra.column_stack` puts 1-D and 2-D arrays side by side
 - `Array.item()` returns the only element as a float
