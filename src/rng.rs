@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::array::Array;
 use crate::processes::finite;
-use crate::sampling::{array_from, cumulative, fill, invalid, numbers, pick};
+use crate::sampling::{fill_in_pieces, Ptrs, array_from, cumulative, fill, invalid, numbers, pick};
 use crate::vector::{Vector, VectorBool};
 use crate::vector::VectorInt;
 
@@ -525,9 +525,17 @@ impl Generator {
         if !(lam > 0.0 && lam <= 1e15) {
             return Err(invalid(format!("poisson: require 0 < lam <= 1e15, got {lam}")));
         }
+        // Smaller pieces than usual: a Poisson draw costs several times a normal one.
+        const PIECE: usize = 8192;
+        let seed = self.call_seed(n);
+        if lam >= 10.0 {
+            let dist = Ptrs::new(lam);
+            return Ok(VectorInt::new(fill_in_pieces(n, PIECE, seed, |rng| dist.sample(rng))?));
+        }
         let dist = Poisson::new(lam).map_err(|e| invalid(format!("poisson: {e}")))?;
         // rand_distr gives -1 when `lam` is too small for exp(-lam) to differ from 1.
-        Ok(VectorInt::new(fill(n, self.call_seed(n), |rng| (dist.sample(rng) as i64).max(0))?))
+        let draw = |rng: &mut StdRng| (dist.sample(rng) as i64).max(0);
+        Ok(VectorInt::new(fill_in_pieces(n, PIECE, seed, draw)?))
     }
 
     /// Indices from `0..len(weights)`, each picked in proportion to its weight.
