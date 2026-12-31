@@ -6,6 +6,7 @@ mod alloc;
 mod processes;
 mod program;
 mod sampling;
+mod table_csv;
 mod array;
 mod np_guard;
 mod constants;
@@ -112,6 +113,7 @@ fn _rmath(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(sampling::_column_stack, m)?)?;
     m.add_function(wrap_pyfunction!(sampling::_nonzero, m)?)?;
     m.add_function(wrap_pyfunction!(sampling::_check_fits, m)?)?;
+    m.add_function(wrap_pyfunction!(table_csv::_write_csv, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
 
     // 1. Constants (rmath.constants)
