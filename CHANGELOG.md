@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - `Vector(VectorInt)` and `Vector(VectorBool)` are much faster, as are `synth` missing values and outliers
 - `choice` without repeats is faster when it takes a large share of the values
+- `synth.Table.to_csv` writes in Rust using all threads
 - `Generator.poisson` is faster and uses more of the available threads; its seeded values differ from 0.2.4
 
 ## [0.2.4] - 2026-12-31

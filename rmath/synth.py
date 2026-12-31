@@ -11,14 +11,13 @@ Example:
     >>> t.missing("income", 0.05)
     >>> print(t.head())
 """
-import csv
 import inspect
 import math
 import operator
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Union
 
 from ._compile import compile as _compile, where as _where
-from ._rmath import _check_fits, _column_stack, _nonzero
+from ._rmath import _check_fits, _column_stack, _nonzero, _write_csv
 from .array import Array, Generator, Tensor
 from .vector import Vector, VectorBool, VectorInt
 
@@ -160,7 +159,7 @@ class Table:
         if n < 0:
             raise ValueError("n must be >= 0")
         names = list(self.columns)
-        rows = [names] + self._rows(0, min(n, self.rows))
+        rows = [names] + self._rows(min(n, self.rows))
         widths = [max(len(row[i]) for row in rows) for i in range(len(names))]
         return "\n".join("  ".join(cell.rjust(w) for cell, w in zip(row, widths)) for row in rows)
 
@@ -178,18 +177,8 @@ class Table:
                 raise ValueError(f"labels: {name!r} is not a category column")
             if len(texts) != self._codes[name]:
                 raise ValueError(f"labels: {name!r} needs {self._codes[name]} labels, got {len(texts)}")
-        with open(path, "w", newline="", encoding="utf-8") as file:
-            writer = csv.writer(file)
-            writer.writerow(names)
-            # In batches, so the text of a large table is not all held at once.
-            for start in range(0, self.rows, 100_000):
-                rows = self._rows(start, min(start + 100_000, self.rows), full=True)
-                for name, texts in labels.items():
-                    position = names.index(name)
-                    for row in rows:
-                        if row[position]:
-                            row[position] = str(texts[int(float(row[position]))])
-                writer.writerows(rows)
+        texts = [[str(t) for t in labels[n]] if n in labels else None for n in names]
+        _write_csv(path, names, list(self.columns.values()), texts)
 
     def __repr__(self) -> str:
         return f"Table(rows={self.rows})\n{self.head()}"
@@ -223,17 +212,15 @@ class Table:
         self.columns[name] = values
         return self
 
-    def _rows(self, start: int, stop: int, full: bool = False) -> List[List[str]]:
-        cells = [[_text(v, full) for v in c[start:stop].to_list()] for c in self.columns.values()]
+    def _rows(self, count: int) -> List[List[str]]:
+        cells = [[_text(v) for v in c[:count].to_list()] for c in self.columns.values()]
         return [list(row) for row in zip(*cells)]
 
 
-def _text(value, full: bool) -> str:
+def _text(value) -> str:
     if value != value:
-        return "" if full else "nan"
-    if full and isinstance(value, bool):
-        return "1" if value else "0"
-    if isinstance(value, float) and not full:
+        return "nan"
+    if isinstance(value, float):
         return f"{value:.2f}"
     return str(value)
 
