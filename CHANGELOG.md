@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `a[mask]` keeps rows of a matrix when the mask is 1-D with one entry per row (`ArrayBool` or `VectorBool`)
+- `ArrayBool.any` and `all` take an `axis`, so `a[~a.isnan().any(axis=1)]` drops rows with missing values
+
 ### Fixed
 - `Vector(array)` no longer crashes on a float32 array or a column view such as `a[:, 0]`
 - `to_flat_py` and `validate_sklearn` work on float32 arrays

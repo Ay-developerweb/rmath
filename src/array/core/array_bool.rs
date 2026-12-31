@@ -8,6 +8,7 @@
 use numpy::{PyArray1, PyArrayMethods, PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
+use rayon::prelude::*;
 use pyo3::types::{PyBool, PyList, PySlice};
 
 use crate::array::core::array::Array;
@@ -129,6 +130,36 @@ impl ArrayBool {
             return Array::from_flat_f32(out.iter().map(|&v| v as f32).collect(), vec![cnt]);
         }
         Array::from_flat(out, vec![cnt])
+    }
+
+    /// `any` (`find` = true) or `all` (`find` = false): the whole mask, or
+    /// along one axis of a 2-D mask.
+    fn reduce(&self, py: Python<'_>, axis: Option<isize>, find: bool) -> PyResult<PyObject> {
+        let Some(axis) = axis else {
+            let result = if find { self.any_words() } else { self.all_bits() };
+            return Ok(result.into_pyobject(py)?.to_owned().into_any().unbind());
+        };
+        if self.shape.len() != 2 || !(-2..2).contains(&axis) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "any/all with an axis need a 2-D mask and axis 0, 1, -1 or -2",
+            ));
+        }
+        let (rows, cols) = (self.shape[0], self.shape[1]);
+        let bits: Vec<bool> = if axis == 1 || axis == -1 {
+            (0..rows)
+                .into_par_iter()
+                .with_min_len(4096)
+                .map(|r| (0..cols).any(|c| self.get_bit(r * cols + c) == find) == find)
+                .collect()
+        } else {
+            (0..cols)
+                .into_par_iter()
+                .map(|c| (0..rows).any(|r| self.get_bit(r * cols + c) == find) == find)
+                .collect()
+        };
+        let len = bits.len();
+        let result = Self::from_bools(&bits, vec![len]);
+        Ok(result.into_pyobject(py)?.into_any().unbind())
     }
 
     pub fn zeros(shape: Vec<usize>) -> Self {
@@ -712,12 +743,17 @@ impl ArrayBool {
         }
     }
 
-    pub fn any(&self) -> bool {
-        self.any_words()
+    /// True if any entry is True. On a 2-D mask, `axis=1` gives one answer
+    /// per row and `axis=0` one per column.
+    #[pyo3(signature = (axis = None))]
+    pub fn any(&self, py: Python<'_>, axis: Option<isize>) -> PyResult<PyObject> {
+        self.reduce(py, axis, true)
     }
 
-    pub fn all(&self) -> bool {
-        self.all_bits()
+    /// True if every entry is True. Takes `axis` like `any`.
+    #[pyo3(signature = (axis = None))]
+    pub fn all(&self, py: Python<'_>, axis: Option<isize>) -> PyResult<PyObject> {
+        self.reduce(py, axis, false)
     }
 
     /// Number of True bits (alias of count(), mirrors VectorBool.sum()).

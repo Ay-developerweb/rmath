@@ -1,4 +1,4 @@
-use crate::vector::Vector;
+use crate::vector::{Vector, VectorBool};
 use crate::array::core::array_bool::ArrayBool;
 use faer::Mat;
 use pyo3::prelude::*;
@@ -1169,24 +1169,24 @@ fn copy_strided_tiled<T: Copy + Send + Sync>(
         let ncols: usize = self.shape[1..].iter().product();
         let mut shape = self.shape.clone();
         shape[0] = nrows;
+        fn gather<T: Copy + Default + Send + Sync>(src: &[T], indices: &[usize], ncols: usize) -> Vec<T> {
+            let mut data = vec![T::default(); indices.len() * ncols];
+            let copy = |(row, &i): (&mut [T], &usize)| {
+                row.copy_from_slice(&src[i * ncols..(i + 1) * ncols])
+            };
+            if ncols == 0 {
+            } else if data.len() >= PAR_THRESHOLD {
+                data.par_chunks_mut(ncols).zip(indices.par_iter()).with_min_len(1024).for_each(copy);
+            } else {
+                data.chunks_mut(ncols).zip(indices).for_each(copy);
+            }
+            data
+        }
+        let contig = self.to_contiguous();
         if self.is_f32() {
-            let mut data = Vec::with_capacity(nrows * ncols);
-            let contig = self.to_contiguous();
-            let d = contig.data_f32();
-            for &i in indices {
-                let row_start = i * ncols;
-                data.extend_from_slice(&d[row_start..row_start + ncols]);
-            }
-            Array::from_flat_f32(data, shape)
+            Array::from_flat_f32(gather(contig.data_f32(), indices, ncols), shape)
         } else {
-            let mut data = Vec::with_capacity(nrows * ncols);
-            let contig = self.to_contiguous();
-            let d = contig.data();
-            for &i in indices {
-                let row_start = i * ncols;
-                data.extend_from_slice(&d[row_start..row_start + ncols]);
-            }
-            Array::from_flat(data, shape)
+            Array::from_flat(gather(contig.data(), indices, ncols), shape)
         }
     }
 
@@ -1851,6 +1851,40 @@ impl Array {
 
     pub fn __getitem__(&self, py: Python<'_>, key: Bound<'_, PyAny>) -> PyResult<PyObject> {
         // ====== New patterns (checked before existing logic) ======
+
+        // A 1-D mask with one entry per row keeps those rows of a matrix.
+        if self.ndim() == 2 {
+            let rows = if let Ok(m) = key.extract::<PyRef<ArrayBool>>() {
+                (m.shape.len() == 1 && m.len() == self.shape[0]).then(|| m.nonzero())
+            } else if let Ok(m) = key.extract::<PyRef<VectorBool>>() {
+                let mask = ArrayBool::from_words(m.words().to_vec(), vec![m.__len__()]);
+                if mask.len() != self.shape[0] {
+                    return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                        "Boolean mask length {} != number of rows {}",
+                        mask.len(),
+                        self.shape[0]
+                    )));
+                }
+                Some(mask.nonzero())
+            } else {
+                None
+            };
+            if let Some(rows) = rows {
+                let selected = py.allow_threads(|| self.take_rows(&rows));
+                return Ok(selected.into_pyobject(py)?.into_any().unbind());
+            }
+        } else if let Ok(m) = key.extract::<PyRef<VectorBool>>() {
+            let mask = ArrayBool::from_words(m.words().to_vec(), vec![m.__len__()]);
+            if mask.len() != self.len() {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Boolean mask length {} != array size {}",
+                    mask.len(),
+                    self.len()
+                )));
+            }
+            let selected = ArrayBool::compact_array_by_mask(self, &mask);
+            return Ok(selected.into_pyobject(py)?.into_any().unbind());
+        }
 
         // Pattern F — ArrayBool mask: X[mask] → 1D array of selected elements.
         // Word-driven compaction: walks only set bits, borrows the source
