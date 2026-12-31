@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `Vector(array)` no longer crashes on a float32 array or a column view such as `a[:, 0]`
+- `to_flat_py` and `validate_sklearn` work on float32 arrays
+- `svd`, `rank` and `pseudo_inv` raise `ValueError`, instead of crashing, for input that is not 2-D or holds NaN or infinity
+
 ### Changed
 - `Vector(VectorInt)` and `Vector(VectorBool)` are much faster, as are `synth` missing values and outliers
 - `choice` without repeats is faster when it takes a large share of the values

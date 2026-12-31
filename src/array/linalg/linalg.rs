@@ -131,7 +131,7 @@ impl Array {
 
     /// Estimate the rank of the matrix using SVD.
     #[pyo3(signature = (tol = None))]
-    pub fn rank(&self, py: Python<'_>, tol: Option<f64>) -> usize { py.allow_threads(|| self.rank_internal(tol)) }
+    pub fn rank(&self, py: Python<'_>, tol: Option<f64>) -> PyResult<usize> { py.allow_threads(|| self.rank_internal(tol)) }
 
     /// Compute the trace (sum of diagonal elements) of a square matrix.
     pub fn trace(&self) -> PyResult<f64> {
@@ -182,10 +182,10 @@ impl Array {
     #[pyo3(signature = (full_matrices = false, compute_uv = true))]
     pub fn svd(&self, py: Python<'_>, full_matrices: bool, compute_uv: bool) -> PyResult<PyObject> {
         if !compute_uv {
-            let s = py.allow_threads(|| self.svd_values_internal());
+            let s = py.allow_threads(|| self.svd_values_internal())?;
             return Ok(s.into_pyobject(py)?.into_any().unbind());
         }
-        let (u, s, vt) = py.allow_threads(|| self.svd_opts_internal(full_matrices));
+        let (u, s, vt) = py.allow_threads(|| self.svd_opts_internal(full_matrices))?;
         Ok((u, s, vt).into_pyobject(py)?.into_any().unbind())
     }
 
@@ -370,7 +370,7 @@ fn solve_dispatch<'py>(a: &Array, b: &Bound<'py, PyAny>) -> PyResult<Bound<'py, 
 #[pyfunction(signature = (a, tol = None))]
 #[pyo3(name = "rank")]
 pub fn rank(py: Python<'_>, a: &Bound<'_, PyAny>, tol: Option<f64>) -> PyResult<usize> {
-    with_matrix(a, |a| Ok(py.allow_threads(|| a.rank_internal(tol))))
+    with_matrix(a, |a| py.allow_threads(|| a.rank_internal(tol)))
 }
 
 /// Return the matrix transpose. One-dimensional inputs are returned unchanged.
@@ -398,10 +398,10 @@ pub fn svd(
 ) -> PyResult<PyObject> {
     with_matrix(a, |a| {
         if !compute_uv {
-            let s = py.allow_threads(|| a.svd_values_internal());
+            let s = py.allow_threads(|| a.svd_values_internal())?;
             return Ok(s.into_pyobject(py)?.into_any().unbind());
         }
-        let (u, s, vt) = py.allow_threads(|| a.svd_opts_internal(full_matrices));
+        let (u, s, vt) = py.allow_threads(|| a.svd_opts_internal(full_matrices))?;
         Ok((u, s, vt).into_pyobject(py)?.into_any().unbind())
     })
 }
@@ -577,17 +577,31 @@ impl Array {
         Ok((sign, logabs))
     }
 
-    pub fn rank_internal(&self, tol: Option<f64>) -> usize {
-        let m = self.to_mat();
+    /// The matrix in faer's layout, checked first: the SVD needs two
+    /// dimensions and does not converge on NaN or infinity.
+    fn svd_input(&self, op: &str) -> PyResult<Mat<f64>> {
+        if self.ndim() != 2 {
+            return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "{op} requires a 2-D matrix, got {} dimension(s)", self.ndim())));
+        }
+        if self.to_vec_f64().iter().any(|v| !v.is_finite()) {
+            return Err(pyo3::exceptions::PyValueError::new_err(
+                "Matrix contains NaN or infinite values."));
+        }
+        Ok(self.to_mat())
+    }
+
+    pub fn rank_internal(&self, tol: Option<f64>) -> PyResult<usize> {
+        let m = self.svd_input("rank")?;
         let (rows, cols) = (m.nrows(), m.ncols());
         if rows == 0 || cols == 0 {
-            return 0;
+            return Ok(0);
         }
-        let svd = m.thin_svd().unwrap();
+        let svd = m.thin_svd().map_err(|_| no_convergence())?;
         let s = svd.S().column_vector();
         let smax = (0..s.nrows()).map(|i| s[i].abs()).fold(0.0_f64, f64::max);
         let tol = tol.unwrap_or(f64::EPSILON * rows.max(cols) as f64 * smax);
-        (0..s.nrows()).filter(|&i| s[i].abs() > tol).count()
+        Ok((0..s.nrows()).filter(|&i| s[i].abs() > tol).count())
     }
 
     pub fn qr_opts_internal(&self, mode: &str) -> PyResult<(Self, Self)> {
@@ -663,31 +677,32 @@ impl Array {
         ))
     }
 
-    pub fn svd_internal(&self) -> (Self, Vector, Self) {
+    pub fn svd_internal(&self) -> PyResult<(Self, Vector, Self)> {
         self.svd_opts_internal(false)
     }
 
-    pub fn svd_opts_internal(&self, full_matrices: bool) -> (Self, Vector, Self) {
-        let m = self.to_mat();
+    pub fn svd_opts_internal(&self, full_matrices: bool) -> PyResult<(Self, Vector, Self)> {
+        let m = self.svd_input("svd")?;
         let svd = if full_matrices {
-            m.svd().unwrap()
+            m.svd()
         } else {
-            m.thin_svd().unwrap()
-        };
+            m.thin_svd()
+        }
+        .map_err(|_| no_convergence())?;
         let u = Self::from_mat(svd.U().to_owned());
         let s_col = svd.S().column_vector();
         let k = s_col.nrows();
         let s_vec: Vec<f64> = (0..k).map(|i| s_col[i]).collect();
         let vt = Self::from_mat(svd.V().to_owned().transpose().to_owned());
-        (u, Vector::new(s_vec), vt)
+        Ok((u, Vector::new(s_vec), vt))
     }
 
-    pub fn svd_values_internal(&self) -> Vector {
-        let m = self.to_mat();
-        let svd = m.thin_svd().unwrap();
+    pub fn svd_values_internal(&self) -> PyResult<Vector> {
+        let m = self.svd_input("svd")?;
+        let svd = m.thin_svd().map_err(|_| no_convergence())?;
         let s_col = svd.S().column_vector();
         let s_vec: Vec<f64> = (0..s_col.nrows()).map(|i| s_col[i]).collect();
-        Vector::new(s_vec)
+        Ok(Vector::new(s_vec))
     }
 
     pub fn eigh_internal(&self) -> PyResult<(Vector, Self)> {
@@ -841,7 +856,7 @@ impl Array {
     }
 
     pub fn pseudo_inv_internal(&self, rcond: Option<f64>) -> PyResult<Self> {
-        let (u, s_vec, vt) = self.svd_internal();
+        let (u, s_vec, vt) = self.svd_internal()?;
         let rcond = rcond.unwrap_or(f64::EPSILON * self.nrows().max(self.ncols()) as f64);
         let smax = s_vec.with_slice(|s| s.iter().fold(0.0_f64, |m, &x| m.max(x.abs())));
         let tol = rcond * smax;
@@ -864,6 +879,10 @@ impl Array {
                 format!("{} requires square matrix, got {:?}", op, self.shape)))
         } else { Ok(()) }
     }
+}
+
+fn no_convergence() -> PyErr {
+    pyo3::exceptions::PyValueError::new_err("SVD did not converge")
 }
 
 /// Transpose a matrix into a row-major `Vec<f64>`. Cache-blocked and

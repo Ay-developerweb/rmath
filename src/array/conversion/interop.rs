@@ -443,8 +443,7 @@ impl Array {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "sklearn requires 2-D array"));
         }
-        let contiguous = self.to_contiguous();
-        if contiguous.data().iter().any(|x| x.is_nan() || x.is_infinite()) {
+        if self.flat_f64().iter().any(|x| x.is_nan() || x.is_infinite()) {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "Array contains NaN or Inf values"));
         }
@@ -458,8 +457,7 @@ impl Array {
 
     /// Export as flat Python list (avoids nested list overhead)
     pub fn to_flat_py<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let contiguous = self.to_contiguous();
-        let v: Vec<f64> = contiguous.data().to_vec();
+        let v: Vec<f64> = self.to_vec_f64();
         Ok(PyList::new(py, v)?.into_any())
     }
 }
