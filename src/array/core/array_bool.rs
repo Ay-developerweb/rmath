@@ -9,7 +9,8 @@ use numpy::{PyArray1, PyArrayMethods, PyReadonlyArrayDyn, PyUntypedArrayMethods}
 use pyo3::exceptions::{PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use rayon::prelude::*;
-use pyo3::types::{PyBool, PyList, PySlice};
+use pyo3::types::{PyBool, PyList, PySlice, PyTuple};
+use crate::slicing::slice_positions;
 
 use crate::array::core::array::Array;
 use crate::vector::core::bool_vector::{
@@ -177,6 +178,62 @@ impl ArrayBool {
         let len = bits.len();
         let result = Self::from_bools(&bits, vec![len]);
         Ok(result.into_pyobject(py)?.into_any().unbind())
+    }
+
+    /// Indexing of a 2-D or higher mask along its axes, as NumPy does it.
+    /// `None` for a 1-D mask or a boolean-mask key.
+    fn get_axes(&self, py: Python<'_>, key: &Bound<'_, PyAny>) -> PyResult<Option<PyObject>> {
+        if self.shape.len() < 2 {
+            return Ok(None);
+        }
+        let items: Vec<Bound<'_, PyAny>> = match key.downcast::<PyTuple>() {
+            Ok(t) => t.iter().collect(),
+            Err(_) if key.downcast::<PySlice>().is_ok() || key.extract::<isize>().is_ok() => {
+                vec![key.clone()]
+            }
+            Err(_) => return Ok(None),
+        };
+        if items.len() > self.shape.len() {
+            return Err(PyIndexError::new_err("Too many indices"));
+        }
+        // Positions picked along each axis; integers drop their axis.
+        let mut picks: Vec<Vec<usize>> = Vec::with_capacity(self.shape.len());
+        let mut shape = Vec::new();
+        for (axis, &dim) in self.shape.iter().enumerate() {
+            let Some(item) = items.get(axis) else {
+                picks.push((0..dim).collect());
+                shape.push(dim);
+                continue;
+            };
+            if let Ok(slice) = item.downcast::<PySlice>() {
+                let positions = slice_positions(&slice.indices(dim as isize)?);
+                shape.push(positions.len());
+                picks.push(positions);
+            } else {
+                let i: isize = item
+                    .extract()
+                    .map_err(|_| PyTypeError::new_err("Expected integers or slices"))?;
+                let i = if i < 0 { i + dim as isize } else { i };
+                if i < 0 || i >= dim as isize {
+                    return Err(PyIndexError::new_err("index out of range"));
+                }
+                picks.push(vec![i as usize]);
+            }
+        }
+        let mut flat = vec![0usize];
+        for (positions, &dim) in picks.iter().zip(&self.shape) {
+            flat = flat
+                .iter()
+                .flat_map(|&base| positions.iter().map(move |&p| base * dim + p))
+                .collect();
+        }
+        if shape.is_empty() {
+            let value = self.get_bit(flat[0]);
+            return Ok(Some(PyBool::new(py, value).to_owned().into_any().unbind()));
+        }
+        let bits: Vec<bool> = flat.iter().map(|&i| self.get_bit(i)).collect();
+        let picked = Self::from_bools(&bits, shape);
+        Ok(Some(picked.into_pyobject(py)?.into_any().unbind()))
     }
 
     pub fn zeros(shape: Vec<usize>) -> Self {
@@ -538,6 +595,10 @@ impl ArrayBool {
     /// (equal len) → compacted ArrayBool.
     pub fn __getitem__(&self, index: &Bound<'_, PyAny>) -> PyResult<PyObject> {
         Python::with_gil(|py| {
+            // On a matrix, integers, slices and tuples pick rows and columns.
+            if let Some(picked) = self.get_axes(py, index)? {
+                return Ok(picked);
+            }
             if let Ok(i) = index.extract::<isize>() {
                 let len = self.len() as isize;
                 let idx = if i < 0 { i + len } else { i };
@@ -617,6 +678,23 @@ impl ArrayBool {
         let val = value
             .extract::<bool>()
             .map_err(|_| PyTypeError::new_err("Expected bool"))?;
+
+        if let (true, Ok(row)) = (self.shape.len() >= 2, key.extract::<isize>()) {
+            let rows = self.shape[0] as isize;
+            let row = if row < 0 { row + rows } else { row };
+            if row < 0 || row >= rows {
+                return Err(PyIndexError::new_err("index out of range"));
+            }
+            let width: usize = self.shape[1..].iter().product();
+            for bit in row as usize * width..(row as usize + 1) * width {
+                if val {
+                    self.words[bit >> 6] |= 1u64 << (bit & 63);
+                } else {
+                    self.words[bit >> 6] &= !(1u64 << (bit & 63));
+                }
+            }
+            return Ok(());
+        }
 
         if let Ok(idx) = key.extract::<isize>() {
             let actual = if idx < 0 { idx + len } else { idx };
