@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Taking a column or block such as `a[:, 0]` no longer allocates a list of row positions
+- Slicing vectors and boolean masks copies the data directly; it no longer lists every position or moves one bit at a time
 - `copy()` of a column or transposed view copies the data once instead of twice
 - Column views such as `a[:, 0]` are faster to compare and copy; `isnan`, `isfinite` and `isinf` use all threads
 - `Vector(VectorInt)` and `Vector(VectorBool)` are much faster, as are `synth` missing values and outliers
