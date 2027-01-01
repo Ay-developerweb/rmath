@@ -2,7 +2,7 @@
 
 use pyo3::prelude::*;
 use pyo3::types::PySlice;
-use crate::slicing::{gather, slice_positions};
+use crate::slicing::gather;
 use rayon::prelude::*;
 use std::sync::Arc;
 
