@@ -22,8 +22,8 @@ def test_arraybool_from_array_comparison():
     a = Array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
     m = a > 3.0
     assert isinstance(m, ArrayBool)
-    assert list(m) == [False, False, False, True, True, True]
-    assert list(m.shape) == [2, 3]
+    assert m.tolist() == [[False, False, False], [True, True, True]]
+    assert m.shape == (2, 3)
 
 
 def test_arraybool_all_comparisons():
@@ -173,7 +173,7 @@ def test_arraybool_f32_comparison():
     a = Array([[1.0, 2.0], [3.0, 4.0]]).astype("float32")
     m = a > 2.5
     assert isinstance(m, ArrayBool)
-    assert list(m) == [False, False, True, True]
+    assert m.tolist() == [[False, False], [True, True]]
 
 
 def test_arraybool_mask_len_mismatch():

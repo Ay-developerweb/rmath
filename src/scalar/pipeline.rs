@@ -342,6 +342,18 @@ fn apply_op(op: Op, x: f64) -> f64 {
 #[pymethods]
 impl LazyPipeline {
 
+    /// `np.asarray(x)` gives the values, not an object array.
+    #[pyo3(signature = (dtype=None, copy=None))]
+    pub fn __array__(
+        &self,
+        py: Python<'_>,
+        dtype: Option<&Bound<'_, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<PyObject> {
+        let source = self.to_vector().into_pyobject(py)?.into_any().unbind();
+        crate::np_guard::export(py, source, dtype, copy)
+    }
+
     // -----------------------------------------------------------------------
     // Terminal operations — these trigger actual computation
     // -----------------------------------------------------------------------

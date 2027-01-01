@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ArrayBool.any` and `all` take an `axis`, so `a[~a.isnan().any(axis=1)]` drops rows with missing values
 
 ### Fixed
-- `np.asarray(mask)` returns a bool array of the mask's shape, not an object array holding the mask.
+- `np.asarray` returns the values, not an object array holding the object, for `ArrayBool` (in the mask's shape), `LazyArray`, `LazyPipeline`, `ComplexVector` and `MmapArray`.
 - Indexing a 2-D `ArrayBool` picks rows and columns; `m[0]` returned one value and `m[1:]` a flat list of values
 - `Vector(array)` no longer crashes on a float32 array or a column view such as `a[:, 0]`
 - `to_flat_py` and `validate_sklearn` work on float32 arrays

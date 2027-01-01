@@ -34,3 +34,21 @@ pub fn extract_np<'py, T: FromPyObject<'py>>(obj: &Bound<'py, PyAny>) -> PyResul
     require_numpy(obj.py())?;
     obj.extract::<T>()
 }
+
+/// Body of `__array__` for containers without their own NumPy export: convert
+/// `source` (an rmath Array or Vector) and let NumPy read that.
+pub fn export(
+    py: Python<'_>,
+    source: PyObject,
+    dtype: Option<&Bound<'_, PyAny>>,
+    copy: Option<bool>,
+) -> PyResult<PyObject> {
+    if copy == Some(false) {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "NumPy needs a copy to read this object",
+        ));
+    }
+    require_numpy(py)?;
+    let numpy = py.import("numpy")?;
+    Ok(numpy.call_method1("asarray", (source, dtype))?.unbind())
+}
