@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Behaviour changes
 - `bool(a)` on an `Array` raises `ValueError` unless it has exactly one element, which gives that element's truth, as for masks. Before, it was true whenever the array had rows, so `if a:` silently passed. Use `a.size` to test for emptiness.
+- `bool(t)` on a `Tensor` follows the same one-element rule. `Vector`, `Vector32`, `VectorInt` and `VectorInt32` stay list-like (true when non-empty), while `VectorBool`, like every mask, raises unless it has one element.
 - `arange`, `range` and `linspace` on `Array` return a 1-D array of shape `(n,)`, as their docs and NumPy say, not `(1, n)`. If you need the row matrix, add `.reshape([1, -1])`.
 - `len()` and iteration on a 2-D or higher `ArrayBool` go by rows, like `Array` and NumPy: `len(m)` is the row count and `for row in m` yields 1-D masks. Use `m.size` for the number of values. 1-D masks are unchanged.
 - `ArrayBool.shape` is a tuple, like `Array.shape`, not a list.

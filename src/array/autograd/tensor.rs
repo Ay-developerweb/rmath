@@ -357,13 +357,17 @@ impl Tensor {
         Ok(self.record(out, OpType::Index(Arc::new(positions))))
     }
 
-    /// True if a one-element Tensor is nonzero; larger ones are true when non-empty.
-    pub fn __bool__(&self) -> bool {
+    /// The truth of a one-element Tensor. Any other size, empty included,
+    /// raises, as it does for an Array.
+    pub fn __bool__(&self) -> PyResult<bool> {
         let d = self.data_ptr.read().unwrap();
         if d.len() == 1 {
-            d.to_vec_f64()[0] != 0.0
+            Ok(d.to_vec_f64()[0] != 0.0)
         } else {
-            d.shape.first().is_some_and(|&n| n > 0)
+            Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "The truth value of a Tensor with {} element(s) is ambiguous; use `is not None` to test that it exists, or t.data.size for emptiness",
+                d.len()
+            )))
         }
     }
 

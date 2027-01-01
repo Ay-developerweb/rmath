@@ -137,6 +137,12 @@ m.size         # 6
 [row.tolist() for row in m]  # [[False, False], [True, True], [True, True]]
 ```
 
+### Truth value
+
+`bool()` on an `Array`, `Tensor` or mask needs exactly one element and raises `ValueError` otherwise. Test emptiness with `a.size`, and use `.all()` or `.any()` on a comparison.
+
+Numeric vectors (`Vector`, `VectorInt` and their 32-bit forms) behave like lists instead: `if v:` means "not empty". `VectorBool` is a mask, so it raises.
+
 ## Reductions
 
 All accept `axis=None` (scalar), `axis=0` (per-column), or `axis=1` (per-row).
