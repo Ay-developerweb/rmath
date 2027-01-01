@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Behaviour changes
 - `arange`, `range` and `linspace` on `Array` return a 1-D array of shape `(n,)`, as their docs and NumPy say, not `(1, n)`. If you need the row matrix, add `.reshape([1, -1])`.
+- `len()` and iteration on a 2-D or higher `ArrayBool` go by rows, like `Array` and NumPy: `len(m)` is the row count and `for row in m` yields 1-D masks. Use `m.size` for the number of values. 1-D masks are unchanged.
+- `ArrayBool.shape` is a tuple, like `Array.shape`, not a list.
 - On a single-column matrix, a 1-D boolean mask keeps rows and returns `(k, 1)`, not a flat array.
 
 ### Added
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ArrayBool.any` and `all` take an `axis`, so `a[~a.isnan().any(axis=1)]` drops rows with missing values
 
 ### Fixed
+- `np.asarray` returns the values, not an object array holding the object, for `ArrayBool` (in the mask's shape), `LazyArray`, `LazyPipeline`, `ComplexVector` and `MmapArray`.
 - Indexing a 2-D `ArrayBool` picks rows and columns; `m[0]` returned one value and `m[1:]` a flat list of values
 - `Vector(array)` no longer crashes on a float32 array or a column view such as `a[:, 0]`
 - `to_flat_py` and `validate_sklearn` work on float32 arrays

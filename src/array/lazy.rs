@@ -172,6 +172,18 @@ impl LazyArray {
         new
     }
 
+    /// `np.asarray(x)` gives the values, not an object array.
+    #[pyo3(signature = (dtype=None, copy=None))]
+    pub fn __array__(
+        &self,
+        py: Python<'_>,
+        dtype: Option<&Bound<'_, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<PyObject> {
+        let source = self.load()?.into_pyobject(py)?.into_any().unbind();
+        crate::np_guard::export(py, source, dtype, copy)
+    }
+
     /// Execution
     pub fn load(&self) -> PyResult<Array> {
         let base_arr = match &self.source {
@@ -452,6 +464,18 @@ impl MmapArray {
     /// True when the underlying file stores float32 elements.
     #[getter]
     pub fn is_f32(&self) -> bool { self.f32_storage }
+
+    /// `np.asarray(x)` gives the values, not an object array.
+    #[pyo3(signature = (dtype=None, copy=None))]
+    pub fn __array__(
+        &self,
+        py: Python<'_>,
+        dtype: Option<&Bound<'_, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<PyObject> {
+        let source = self.load_all()?.into_pyobject(py)?.into_any().unbind();
+        crate::np_guard::export(py, source, dtype, copy)
+    }
 
     pub fn load_all(&self) -> PyResult<Array> {
         let n = self.rows * self.cols;

@@ -52,6 +52,19 @@ impl ComplexVector {
         Vector::new(phases)
     }
 
+    /// `np.asarray(cv)` gives a complex128 array, not an object array.
+    #[pyo3(signature = (dtype=None, copy=None))]
+    pub fn __array__(
+        &self,
+        py: Python<'_>,
+        dtype: Option<&Bound<'_, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<PyObject> {
+        crate::np_guard::require_numpy(py)?;
+        let values = numpy::PyArray1::from_slice(py, &self.data);
+        crate::np_guard::export(py, values.into_any().unbind(), dtype, copy)
+    }
+
     pub fn __len__(&self) -> usize {
         self.data.len()
     }
