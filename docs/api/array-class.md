@@ -125,6 +125,18 @@ A[A[:, 0].gt(0.2) & A[:, 1].lt(0.8)]  # combine with & | ~
 A[~A.isnan().any(axis=1)]           # drop rows with a missing value
 ```
 
+### Mask length and iteration
+
+A mask has the same shape as the array it came from, and `len()` and loops go by rows:
+
+```python
+m = rm.Array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]) > 2
+m.shape        # (3, 2)
+len(m)         # 3
+m.size         # 6
+[row.tolist() for row in m]  # [[False, False], [True, True], [True, True]]
+```
+
 ## Reductions
 
 All accept `axis=None` (scalar), `axis=0` (per-column), or `axis=1` (per-row).

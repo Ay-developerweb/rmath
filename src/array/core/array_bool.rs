@@ -536,9 +536,10 @@ impl ArrayBool {
         }
     }
 
+    /// A tuple, like `Array.shape`.
     #[getter]
-    pub fn shape(&self) -> Vec<usize> {
-        self.shape.clone()
+    pub fn shape<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        PyTuple::new(py, &self.shape)
     }
 
     #[getter]
@@ -556,14 +557,36 @@ impl ArrayBool {
         self.len()
     }
 
+    /// Number of rows, like `len(Array)`; `size` counts the values.
     pub fn __len__(&self) -> usize {
-        self.len()
+        self.shape.first().copied().unwrap_or(0)
     }
 
+    /// Yields what `m[i]` returns: bools for a 1-D mask, rows otherwise.
     pub fn __iter__(slf: PyRef<'_, Self>) -> ArrayBoolIter {
         ArrayBoolIter {
-            bits: slf.to_bool_vec(),
+            mask: slf.into(),
             index: 0,
+        }
+    }
+
+    /// `np.asarray(mask)` gives a bool array of the same shape.
+    #[pyo3(signature = (dtype=None, copy=None))]
+    pub fn __array__(
+        &self,
+        py: Python<'_>,
+        dtype: Option<&Bound<'_, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<PyObject> {
+        if copy == Some(false) {
+            return Err(PyValueError::new_err(
+                "ArrayBool is bit-packed, so NumPy needs a copy",
+            ));
+        }
+        let arr = self.to_numpy(py)?;
+        match dtype {
+            Some(d) => Ok(arr.bind(py).call_method1("astype", (d,))?.unbind()),
+            None => Ok(arr),
         }
     }
 
@@ -1074,10 +1097,10 @@ impl ArrayBool {
     }
 }
 
-/// Iterator struct for ArrayBool — yields Python bools.
+/// Iterator over the first axis of an ArrayBool.
 #[pyclass]
 pub struct ArrayBoolIter {
-    bits: Vec<bool>,
+    mask: Py<ArrayBool>,
     index: usize,
 }
 
@@ -1086,13 +1109,20 @@ impl ArrayBoolIter {
     fn __iter__(slf: PyRef<'_, Self>) -> PyRef<'_, Self> {
         slf
     }
-    fn __next__(&mut self) -> Option<bool> {
-        if self.index < self.bits.len() {
-            let b = self.bits[self.index];
-            self.index += 1;
-            Some(b)
-        } else {
-            None
+    fn __next__(&mut self, py: Python<'_>) -> PyResult<Option<PyObject>> {
+        let mask = self.mask.borrow(py);
+        let i = self.index;
+        if i >= mask.__len__() {
+            return Ok(None);
         }
+        self.index += 1;
+        if mask.shape.len() == 1 {
+            let value = PyBool::new(py, mask.get_bit(i));
+            return Ok(Some(value.to_owned().into_any().unbind()));
+        }
+        let width: usize = mask.shape[1..].iter().product();
+        let words = crate::slicing::bit_range(&mask.words, i * width, width);
+        let row = ArrayBool::from_words(words, mask.shape[1..].to_vec());
+        Ok(Some(row.into_pyobject(py)?.into_any().unbind()))
     }
 }
