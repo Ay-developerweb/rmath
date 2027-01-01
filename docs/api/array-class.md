@@ -143,6 +143,10 @@ m.size         # 6
 
 Numeric vectors (`Vector`, `VectorInt` and their 32-bit forms) behave like lists instead: `if v:` means "not empty". `VectorBool` is a mask, so it raises.
 
+### Converting lazy and memory-mapped arrays
+
+`np.asarray` on a `LazyArray` or `MmapArray` runs the computation and loads the whole result into memory. For data larger than RAM, work through it with `chunks()` or `load_rows()` instead.
+
 ## Reductions
 
 All accept `axis=None` (scalar), `axis=0` (per-column), or `axis=1` (per-row).
