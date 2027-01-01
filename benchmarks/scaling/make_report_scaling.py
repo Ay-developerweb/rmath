@@ -28,7 +28,7 @@ def fmt_x(x):
 
 
 def geomean(v):
-    return math.exp(sum(math.log(x) for x in v) / len(v))
+    return math.exp(sum(math.log(x) for x in v) / len(v)) if v else float("nan")
 
 
 def main():

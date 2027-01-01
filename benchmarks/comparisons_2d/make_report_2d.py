@@ -71,7 +71,6 @@ def main():
       "thread counts. One run, and laptop timings move by tens of percent between runs, so anything within ±10 % is "
       "counted as a tie. "
       + ("All results agree with NumPy (allclose) on the correctness check. " if not any(v == "FAIL" for c in d.get("correctness", {}).values() for v in c.values()) else "Results that failed the correctness check are left out. ") +
-      "
       "`solve()` is timed with an identity matrix as `A`, so it measures the factor-and-solve path, not a hard system.\n")
     w("## Summary\n")
     for ref, name in (("NumPy", "NumPy"), ("PyTorch", "PyTorch")):
