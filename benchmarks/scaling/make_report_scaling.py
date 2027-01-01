@@ -28,7 +28,7 @@ def fmt_x(x):
 
 
 def geomean(v):
-    return math.exp(sum(math.log(x) for x in v) / len(v))
+    return math.exp(sum(math.log(x) for x in v) / len(v)) if v else float("nan")
 
 
 def main():
@@ -41,7 +41,7 @@ def main():
     t = collections.defaultdict(dict)       # (op, size) -> backend -> time_us
     labels, order, cat = {}, [], {}
     for r in d["results"]:
-        if r["skipped"] or r["error"] or not r["time_us"] > 0:
+        if r["skipped"] or r["error"] or not r["correct"] or not r["time_us"] > 0:
             continue
         t[(r["op"], r["size"])][r["backend"]] = r["time_us"]
         if r["op"] not in labels:

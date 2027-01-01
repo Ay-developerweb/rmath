@@ -50,7 +50,7 @@ def row(label, rm_legacy, rm_ab, np_ns):
 
 def main():
     print("=" * 100)
-    print("Legacy Vec<bool> methods  vs  ArrayBool dunders  vs  numpy   (median, batched)")
+    print("ArrayBool methods  vs  numpy   (median, batched)")
     print("=" * 100)
     for k in [1_000, 10_000, 100_000, 1_000_000]:
         np_a = np.random.RandomState(0).randn(k)
@@ -60,8 +60,7 @@ def main():
         def row2(label, rm_fn, np_fn):
             rm = median_ns(rm_fn)
             npx = median_ns(np_fn)
-            best = min(rm, npx)
-            ratio = npx / best if best > 0 else 0
+            ratio = npx / rm if rm > 0 else 0
             print(f"  {label:<26} rm={fmt(rm)}  np={fmt(npx)}  rm-vs-np x{ratio:.2f}")
 
         row2("gt(0)", lambda: rm_a.gt(0.0), lambda: np_a > 0.0)

@@ -92,11 +92,12 @@ by_suite: "OrderedDict[str, list]" = OrderedDict((k, []) for k in TITLES)
 for r in rows:
     by_suite.setdefault(r["suite"], []).append(r)
 
-wins = [r for r in rows if verdict(r["speedup"]) == "win"]
-ties = [r for r in rows if verdict(r["speedup"]) == "tie"]
-losses = [r for r in rows if verdict(r["speedup"]) == "loss"]
-numpy_rows = [r for r in rows if r["reference"] == "numpy"]
-py_rows = [r for r in rows if r["reference"] == "python"]
+good = [r for r in rows if r.get("agrees", True)]  # wrong answers never count
+wins = [r for r in good if verdict(r["speedup"]) == "win"]
+ties = [r for r in good if verdict(r["speedup"]) == "tie"]
+losses = [r for r in good if verdict(r["speedup"]) == "loss"]
+numpy_rows = [r for r in good if r["reference"] == "numpy"]
+py_rows = [r for r in good if r["reference"] == "python"]
 bad = [r for r in rows if not r.get("agrees", True)]
 m = main["machine"]
 
@@ -114,11 +115,11 @@ w("Heavy-workload measurements of rmath `Array` and `Vector` against NumPy, SciP
   "and every row first checks that rmath returns the same answer as the reference (the last column is the largest relative error).")
 w("")
 w(f"**Scoreboard ({len(rows)} cases):** rmath is faster on **{len(wins)}**, within ±5 % on **{len(ties)}**, slower on **{len(losses)}**. "
-  f"Geometric-mean speed-up over NumPy/SciPy: **{x(geo(r['speedup'] for r in rows if r['reference'] != 'python'))}**; "
+  f"Geometric-mean speed-up over NumPy/SciPy: **{x(geo(r['speedup'] for r in good if r['reference'] != 'python'))}**; "
   f"over plain Python: **{x(geo(r['speedup'] for r in py_rows))}**." if py_rows else
   f"**Scoreboard ({len(rows)} cases):** rmath is faster on **{len(wins)}**, within ±5 % on **{len(ties)}**, slower on **{len(losses)}**.")
 w("")
-ref_rows = sorted((r for r in rows if r["reference"] != "python"), key=lambda r: r["speedup"])
+ref_rows = sorted((r for r in good if r["reference"] != "python"), key=lambda r: r["speedup"])
 w("**Biggest wins over NumPy/SciPy:** " + "; ".join(f"{r['case']} ({x(r['speedup'])})" for r in reversed(ref_rows[-5:])) + ".")
 w("")
 w("**Biggest gaps:** " + "; ".join(f"{r['case']} ({x(r['speedup'])})" for r in ref_rows[:5]) + ". These are real performance gaps, not noise, and are listed again below.")
@@ -296,4 +297,4 @@ open(args.out, "w", encoding="utf-8", newline="\n").write("\n".join(L) + "\n")
 
 # summary for the README / console
 print(f"cases {len(rows)}  wins {len(wins)}  ties {len(ties)}  losses {len(losses)}  mismatches {len(bad)}")
-print(f"geomean vs numpy/scipy {geo(r['speedup'] for r in rows if r['reference']!='python'):.2f}   vs python {geo(r['speedup'] for r in py_rows):.2f}")
+print(f"geomean vs numpy/scipy {geo(r['speedup'] for r in good if r['reference']!='python'):.2f}   vs python {geo(r['speedup'] for r in py_rows):.2f}")

@@ -21,6 +21,7 @@ import sys
 import statistics
 import random
 import itertools
+import array
 from typing import Callable, Any
 
 try:
@@ -114,6 +115,13 @@ def bench(label: str, rm_fn: Callable, py_fn: Callable, n_iter: int = 1, ok: boo
 
 PY_LARGE  = [float(i) + 1.0 for i in range(N_LARGE)]   # +1 so log, sqrt safe
 RM_LARGE  = rv.Vector(PY_LARGE)
+PY_ARRAY  = array.array('d', PY_LARGE)
+
+# Sorting already-sorted data flatters some algorithms, so sort shuffled copies.
+PY_SHUF   = PY_LARGE[:]
+random.Random(0).shuffle(PY_SHUF)
+RM_SHUF   = rv.Vector(PY_SHUF)
+BOOL_MASK = [i % 2 == 0 for i in range(N_LARGE)]
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -130,7 +138,7 @@ record("construction correctness", ok, 0, 0)
 
 bench("Vector(list) N=1e5",
       lambda: rv.Vector(PY_LARGE),
-      lambda: list(PY_LARGE))
+      lambda: array.array('d', PY_LARGE))   # both convert every float
 
 bench("zeros(1e5)",
       lambda: rv.Vector.zeros(N_LARGE),
@@ -160,16 +168,17 @@ ok &= check("sum_range(1e5) O(1)", rv.Vector.sum_range(float(N_LARGE)),
 record("arange / linspace / sum_range correctness", ok, 0, 0)
 
 bench("arange(1e5)",
-      lambda: rv.Vector.arange(float(N_LARGE)),
-      lambda: list(range(N_LARGE)))
+      # arange is lazy, so ask both sides for the values
+      lambda: rv.Vector.arange(float(N_LARGE)).to_list(),
+      lambda: [float(i) for i in range(N_LARGE)])
 
 bench("linspace(0,1,1e5)",
       lambda: rv.Vector.linspace(0.0, 1.0, N_LARGE),
       lambda: [i / (N_LARGE - 1) for i in range(N_LARGE)])
 
-bench("sum_range(1e5)  vs  sum(range(1e5))",
+bench("sum_range(1e5)  vs  closed form",
       lambda: rv.Vector.sum_range(float(N_LARGE)),
-      lambda: sum(range(N_LARGE)))
+      lambda: float(N_LARGE * (N_LARGE - 1) // 2))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -224,11 +233,11 @@ bench("__getitem__ N=1e5",
 
 bench("__iter__ N=1e5 (for loop)",
       lambda: [x for x in RM_LARGE],
-      lambda: list(PY_LARGE))
+      lambda: [x for x in PY_LARGE])
 
 bench("to_list() N=1e5",
       lambda: RM_LARGE.to_list(),
-      lambda: list(PY_LARGE))
+      lambda: PY_ARRAY.tolist())            # both create every float
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -241,6 +250,8 @@ vb = rv.Vector([4.0, 5.0, 6.0])
 pa = [1.0, 2.0, 3.0]
 pb = [4.0, 5.0, 6.0]
 
+p_neg = [-1.0, -2.0, -3.0]
+v_neg = rv.Vector(p_neg)
 for op, rm_fn, py_fn, expected in [
     ("v + scalar",       lambda: va + 10.0,   lambda: [x+10   for x in pa], [11.0,12.0,13.0]),
     ("scalar + v",       lambda: 10.0 + va,   lambda: [10+x   for x in pa], [11.0,12.0,13.0]),
@@ -260,8 +271,7 @@ for op, rm_fn, py_fn, expected in [
     ("v ** v",           lambda: va ** vb,    lambda: [a**b   for a,b in zip(pa,pb)], [1.0,32.0,729.0]),
     ("-v (neg)",         lambda: -va,         lambda: [-x     for x in pa], [-1.0,-2.0,-3.0]),
     ("+v (pos)",         lambda: +va,         lambda: [+x     for x in pa], [1.0,2.0,3.0]),
-    ("abs(v)",           lambda: abs(rv.Vector([-1.0,-2.0,-3.0])),
-                         lambda: [abs(x) for x in [-1,-2,-3]], [1.0,2.0,3.0]),
+    ("abs(v)",           lambda: abs(v_neg), lambda: [abs(x) for x in p_neg], [1.0,2.0,3.0]),
 ]:
     ok = check(op, list(rm_fn()), expected)
     record(op, ok, median_ns(rm_fn), median_ns(py_fn))
@@ -338,7 +348,7 @@ for label, rm_fn, py_fn in [
     ("max         N=1e5",   lambda: RM_LARGE.max(),      lambda: max(PY_LARGE)),
     ("variance    N=1e5",   lambda: RM_LARGE.variance(), lambda: statistics.variance(PY_LARGE)),
     ("std_dev     N=1e5",   lambda: RM_LARGE.std_dev(),  lambda: statistics.stdev(PY_LARGE)),
-    ("median      N=1e5",   lambda: RM_LARGE.median(),   lambda: statistics.median(PY_LARGE)),
+    ("median      N=1e5",   lambda: RM_SHUF.median(),    lambda: statistics.median(PY_SHUF)),
     ("dot         N=1e5",   lambda: RM_LARGE.dot(RM_LARGE), lambda: sum(x*x for x in PY_LARGE)),
     ("norm L2     N=1e5",   lambda: RM_LARGE.norm(),     lambda: math.sqrt(sum(x*x for x in PY_LARGE))),
     ("norm L1     N=1e5",   lambda: RM_LARGE.norm_l1(),  lambda: sum(abs(x) for x in PY_LARGE)),
@@ -359,6 +369,20 @@ py3  = [1.0, 2.0, 3.0]
 trig_in  = rv.Vector([0.0, 0.5, 1.0])
 trig_py  = [0.0, 0.5, 1.0]
 
+p_abs = [-1.0, -2.0, -3.0]
+r_abs = rv.Vector(p_abs)
+p_ceil = [1.1, 2.5, 3.9]
+r_ceil = rv.Vector(p_ceil)
+p_round = [1.4, 2.5, 3.6]
+r_round = rv.Vector(p_round)
+p_trunc = [1.9, 2.1, 3.7]
+r_trunc = rv.Vector(p_trunc)
+p_fract = [1.7, 2.3]
+r_fract = rv.Vector(p_fract)
+p_sign = [-2.0, 0.0, 3.0]
+r_sign = rv.Vector(p_sign)
+r_floor = r_ceil
+
 for name, rm_fn, py_fn, expected in [
     ("sqrt",     lambda: pos3.sqrt(),    lambda: [math.sqrt(x) for x in py3],    [math.sqrt(x) for x in py3]),
     ("cbrt",     lambda: pos3.cbrt(),    lambda: [x**(1/3) for x in py3],        [x**(1/3) for x in py3]),
@@ -378,13 +402,13 @@ for name, rm_fn, py_fn, expected in [
     ("log2",     lambda: pos3.log2(),    lambda: [math.log2(x) for x in py3],    [math.log2(x) for x in py3]),
     ("log10",    lambda: pos3.log10(),   lambda: [math.log10(x) for x in py3],   [math.log10(x) for x in py3]),
     ("log1p",    lambda: pos3.log1p(),   lambda: [math.log1p(x) for x in py3],  [math.log1p(x) for x in py3]),
-    ("abs",      lambda: rv.Vector([-1.0,-2.0,-3.0]).abs(), lambda: [1.0,2.0,3.0], [1.0,2.0,3.0]),
-    ("ceil",     lambda: rv.Vector([1.1,2.5,3.9]).ceil(),   lambda: [2.0,3.0,4.0], [2.0,3.0,4.0]),
-    ("floor",    lambda: rv.Vector([1.1,2.5,3.9]).floor(),  lambda: [1.0,2.0,3.0], [1.0,2.0,3.0]),
-    ("round",    lambda: rv.Vector([1.4,2.5,3.6]).round(),  lambda: [1.0,3.0,4.0], [1.0,3.0,4.0]),
-    ("trunc",    lambda: rv.Vector([1.9,2.1,3.7]).trunc(),  lambda: [1.0,2.0,3.0], [1.0,2.0,3.0]),
-    ("fract",    lambda: rv.Vector([1.7,2.3]).fract(),      lambda: [0.7,0.3],      [0.7,0.3]),
-    ("signum",   lambda: rv.Vector([-2.0,0.0,3.0]).signum(),lambda: [-1.0,0.0,1.0],[-1.0,0.0,1.0]),
+    ("abs",      lambda: r_abs.abs(),     lambda: [abs(x) for x in p_abs],        [1.0,2.0,3.0]),
+    ("ceil",     lambda: r_ceil.ceil(),   lambda: [math.ceil(x) for x in p_ceil],  [2.0,3.0,4.0]),
+    ("floor",    lambda: r_floor.floor(), lambda: [math.floor(x) for x in p_ceil], [1.0,2.0,3.0]),
+    ("round",    lambda: r_round.round(), lambda: [round(x) for x in p_round],     [1.0,3.0,4.0]),
+    ("trunc",    lambda: r_trunc.trunc(), lambda: [math.trunc(x) for x in p_trunc],[1.0,2.0,3.0]),
+    ("fract",    lambda: r_fract.fract(), lambda: [x % 1.0 for x in p_fract],      [0.7,0.3]),
+    ("signum",   lambda: r_sign.signum(), lambda: [math.copysign(1.0, x) if x else 0.0 for x in p_sign], [-1.0,0.0,1.0]),
     ("recip",    lambda: pos3.recip(),   lambda: [1/x for x in py3],             [1.0,0.5,1/3]),
     ("pow_scalar(2)", lambda: pos3.pow_scalar(2.0), lambda: [x**2 for x in py3],[1.0,4.0,9.0]),
     ("clamp(1,2)",    lambda: pos3.clamp(1.0,2.0),  lambda: [max(1.0,min(2.0,x)) for x in py3],[1.0,2.0,2.0]),
@@ -458,14 +482,15 @@ bench("filter_gt N=1e5",
       lambda: [x for x in PY_LARGE if x > 50000.0])
 
 bench("filter_by_mask (bool list) N=1e5",
-      lambda: RM_LARGE.filter_by_mask([i % 2 == 0 for i in range(N_LARGE)]),
-      lambda: [x for i, x in enumerate(PY_LARGE) if i % 2 == 0])
+      lambda: RM_LARGE.filter_by_mask(BOOL_MASK),
+      lambda: list(itertools.compress(PY_LARGE, BOOL_MASK)))
 
 # Vector mask fast path — mask stays in Rust, no Python bool extraction
 RM_MASK = RM_LARGE.gt_mask(50000.0)
+PY_MASK = [x > 50000.0 for x in PY_LARGE]
 bench("filter_by_mask (Vector mask) N=1e5",
       lambda: RM_LARGE.filter_by_mask(RM_MASK),
-      lambda: [x for x in PY_LARGE if x > 50000.0])
+      lambda: list(itertools.compress(PY_LARGE, PY_MASK)))  # both masks prebuilt
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -485,11 +510,11 @@ argsorted = unsorted.argsort()
 ok &= check("argsort",   [float(unsorted[i]) for i in argsorted], sorted(py_uns))
 record("sort / sort_desc / reverse / unique / argsort", ok, 0, 0)
 
-bench("sort      N=1e5", lambda: RM_LARGE.sort(),    lambda: sorted(PY_LARGE))
-bench("sort_desc N=1e5", lambda: RM_LARGE.sort_desc(),lambda: sorted(PY_LARGE, reverse=True))
+bench("sort      N=1e5", lambda: RM_SHUF.sort(),    lambda: sorted(PY_SHUF))
+bench("sort_desc N=1e5", lambda: RM_SHUF.sort_desc(),lambda: sorted(PY_SHUF, reverse=True))
 bench("reverse   N=1e5", lambda: RM_LARGE.reverse(), lambda: list(reversed(PY_LARGE)))
-bench("unique    N=1e5", lambda: RM_LARGE.unique(),  lambda: list(dict.fromkeys(PY_LARGE)))
-bench("argsort   N=1e5", lambda: RM_LARGE.argsort(), lambda: sorted(range(N_LARGE), key=lambda i: PY_LARGE[i]))
+bench("unique    N=1e5", lambda: RM_SHUF.unique(),  lambda: sorted(set(PY_SHUF)))
+bench("argsort   N=1e5", lambda: RM_SHUF.argsort(), lambda: sorted(range(N_LARGE), key=PY_SHUF.__getitem__))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -649,8 +674,9 @@ for n, label in [
     (50_000, "N=50k (parallel)"),
     (100_000,"N=1e5 (parallel)"),
 ]:
-    rm_v = rv.Vector([float(i)+1 for i in range(n)])
     py_v = [float(i)+1 for i in range(n)]
+    random.Random(0).shuffle(py_v)
+    rm_v = rv.Vector(py_v)
     bench(f"sum  {label}", lambda v=rm_v: v.sum(),   lambda p=py_v: sum(p))
     bench(f"sin  {label}", lambda v=rm_v: v.sin(),   lambda p=py_v: [math.sin(x) for x in p])
     bench(f"sort {label}", lambda v=rm_v: v.sort(),  lambda p=py_v: sorted(p))
@@ -685,7 +711,8 @@ if timed:
     print(f"\n  Top 10 speedups:")
     for name, sp in speedups[:10]:
         print(f"    {sp:7.2f}×  {name}")
-    avg = sum(s for _, s in speedups) / len(speedups)
-    print(f"\n  Average speedup across all benchmarks: {avg:.2f}×")
+    # Geometric mean: one extreme ratio cannot dominate it.
+    avg = math.exp(sum(math.log(s) for _, s in speedups) / len(speedups))
+    print(f"\n  Geometric mean speedup across all benchmarks: {avg:.2f}×")
 
 print()

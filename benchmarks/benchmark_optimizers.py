@@ -22,6 +22,8 @@ def benchmark_optimizers():
     opt_pt = torch.optim.Adam(params_pt, lr=0.001)
 
     # Benchmark RM
+    for _ in range(5):  # warm-up
+        opt_rm.step()
     start = time.perf_counter()
     for _ in range(100):
         opt_rm.step()
@@ -30,6 +32,8 @@ def benchmark_optimizers():
     print(f"  Rmath Adam.step():  {rm_time:7.3f} ms")
 
     # Benchmark PT
+    for _ in range(5):  # warm-up
+        opt_pt.step()
     start = time.perf_counter()
     for _ in range(100):
         opt_pt.step()
@@ -49,6 +53,8 @@ def benchmark_optimizers():
     opt_pt = torch.optim.SGD(params_pt, lr=0.01, momentum=0.9)
 
     # Benchmark RM
+    for _ in range(5):  # warm-up
+        opt_rm.step()
     start = time.perf_counter()
     for _ in range(100):
         opt_rm.step()
@@ -57,6 +63,8 @@ def benchmark_optimizers():
     print(f"  Rmath SGD.step():   {rm_time:7.3f} ms")
 
     # Benchmark PT
+    for _ in range(5):  # warm-up
+        opt_pt.step()
     start = time.perf_counter()
     for _ in range(100):
         opt_pt.step()

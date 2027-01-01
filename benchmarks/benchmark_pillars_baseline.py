@@ -131,7 +131,7 @@ def run_all_pillar_baselines():
     np_arr = np.arange(N_s, dtype=np.float64) if HAS_NUMPY else None
 
     rm_from_list = time_it(lambda: Vector(py_list), 5)
-    rm_from_np = time_it(lambda: Vector(np_arr.tolist()), 5) if HAS_NUMPY else -1
+    rm_from_np = time_it(lambda: Vector.from_numpy(np_arr), 100) if HAS_NUMPY else -1
     np_from_list = time_it(lambda: np.array(py_list), 5) if HAS_NUMPY else -1
     pt_from_list = time_it(lambda: torch.tensor(py_list), 5) if HAS_TORCH else -1
     pt_from_np = time_it(lambda: torch.from_numpy(np_arr), 100) if HAS_TORCH and HAS_NUMPY else -1
@@ -142,16 +142,20 @@ def run_all_pillar_baselines():
     # ── PILLAR 3: Transcendental Math Baseline ──
     print_header("PILLAR 3: Transcendental SIMD Math (N=100,000)")
     v_rm_100k = Vector.arange(100_000)
+    # exp() gets the same bounded input everywhere (exp of 0..100k would only time overflow)
+    exp_list = [x % 10 for x in py_list]
+    v_rm_exp = Vector(exp_list)
+    np_exp_in = np.array(exp_list) if HAS_NUMPY else None
     rm_sin = time_it(lambda: v_rm_100k.sin(), 10)
     np_sin = time_it(lambda: np.sin(np_arr), 10) if HAS_NUMPY else -1
     pt_sin = time_it(lambda: torch.sin(torch.from_numpy(np_arr)), 10) if HAS_TORCH and HAS_NUMPY else -1
     py_sin = time_it(lambda: [math.sin(x) for x in py_list], 2)
     print_row("sin(x)", rm_sin, np_sin, pt_sin, py_sin)
 
-    rm_exp = time_it(lambda: v_rm_100k.exp(), 10)
-    np_exp = time_it(lambda: np.exp(np_arr), 10) if HAS_NUMPY else -1
-    pt_exp = time_it(lambda: torch.exp(torch.from_numpy(np_arr)), 10) if HAS_TORCH and HAS_NUMPY else -1
-    py_exp = time_it(lambda: [math.exp(x % 10) for x in py_list], 2)
+    rm_exp = time_it(lambda: v_rm_exp.exp(), 10)
+    np_exp = time_it(lambda: np.exp(np_exp_in), 10) if HAS_NUMPY else -1
+    pt_exp = time_it(lambda: torch.exp(torch.from_numpy(np_exp_in)), 10) if HAS_TORCH and HAS_NUMPY else -1
+    py_exp = time_it(lambda: [math.exp(x) for x in exp_list], 2)
     print_row("exp(x)", rm_exp, np_exp, pt_exp, py_exp)
 
     # ── PILLAR 4: Sorting & Deduplication Baseline ──

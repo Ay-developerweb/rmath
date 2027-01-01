@@ -72,7 +72,7 @@ for n in cases:
     t0 = time.perf_counter()
     a = v.into_array()
     t = (time.perf_counter() - t0) * 1000
-    rows.append(("Vector (VRange) -> Array (zc)", t, 0, rm.memory_usage(a)/1e6, "Yes", "materialize VRange"))
+    rows.append(("Vector (VRange) -> Array", t, 0, rm.memory_usage(a)/1e6, "No", "materialize VRange"))
     del v, a
 
     # Vector -> Array via constructor (always copy)
@@ -91,7 +91,7 @@ for n in cases:
     rows.append(("NumPy -> Array", t, 0, rm.memory_usage(a)/1e6, "No", "as_slice to_vec"))
 
     sep = "-" * 135
-    print(f"rmath v0.2.0  —  n = {n:>12,}  ({mb:>7.1f} MB data)")
+    print(f"rmath {rm.__version__}  —  n = {n:>12,}  ({mb:>7.1f} MB data)")
     print(sep)
     print(f"{'Path':<33} {'Time (ms)':>10}  {'Src Bef (MB)':>12}  {'Src Aft (MB)':>12}  {'ZC':>5}  {'Note'}")
     print(sep)

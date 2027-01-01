@@ -110,9 +110,18 @@ bench(f"Convex Hull (Monotone Chain) P={P}",
       lambda: convex_hull(px, py), 
       lambda: spatial.ConvexHull(pts), n_iter=100, py_label="scipy")
 
+def py_point_in_polygon(x, y, xs, ys):
+    inside = False
+    j = len(xs) - 1
+    for i in range(len(xs)):
+        if (ys[i] > y) != (ys[j] > y) and x < (xs[j] - xs[i]) * (y - ys[i]) / (ys[j] - ys[i]) + xs[i]:
+            inside = not inside
+        j = i
+    return inside
+
 bench("Point in Polygon check", 
       lambda: is_point_in_polygon(5.0, 5.0, poly_x, poly_y), 
-      lambda: True, n_iter=1000, py_label="base")
+      lambda: py_point_in_polygon(5.0, 5.0, poly_x, poly_y), n_iter=1000, py_label="py")
 
 # 3. 3D Transforms (Quaternions & Vector)
 print("\n── 3. 3D Core Kernels ───────────────────────────────────────────")
@@ -130,9 +139,13 @@ bench("Cross Product 3D (vs NumPy)",
       lambda: cross_product(v3a, v3b), 
       lambda: np.cross(n3a, n3b), n_iter=5000, py_label="numpy")
 
+def py_angle(a, b):
+    dot = sum(x * y for x, y in zip(a, b))
+    return math.acos(dot / (math.hypot(*a) * math.hypot(*b)))
+
 bench("Angle Between 3D", 
       lambda: angle_between(v3a, v3b), 
-      lambda: math.pi/2, n_iter=5000, py_label="base")
+      lambda: py_angle((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), n_iter=5000, py_label="py")
 
 # Final Summary Table
 print(f"\n{Fore.CYAN}{'='*80}{Style.RESET_ALL}")

@@ -99,9 +99,17 @@ r_root = find_root_newton(f_root, 1.5, 1e-10, 20)
 ok = check("Newton-Raphson sqrt(2)", r_root, math.sqrt(2.0))
 record("Solver correctness", ok, 0, 0)
 
+def py_newton(x, tol, max_iter):
+    for _ in range(max_iter):
+        step = (x * x - 2.0) / (2.0 * x)
+        x -= step
+        if abs(step) < tol:
+            break
+    return x
+
 bench("Newton-Raphson solver call", 
       lambda: find_root_newton(f_root, 1.5, 1e-10, 20), 
-      lambda: math.sqrt(2.0), n_iter=1000, py_label="math_unit")
+      lambda: py_newton(1.5, 1e-10, 20), n_iter=1000, py_label="py")
 
 # Final Summary Table
 print(f"\n{Fore.CYAN}{'='*80}{Style.RESET_ALL}")

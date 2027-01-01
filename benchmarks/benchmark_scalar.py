@@ -19,6 +19,7 @@ Requires: rmath compiled and installed in the current venv.
 
 from __future__ import annotations
 
+import statistics
 import math
 import time
 import sys
@@ -112,9 +113,10 @@ record("float() protocol", ok,
        ns(lambda: float(py_x)))
 
 ok = check("int(Scalar)", int(sc.Scalar(3.7)), 3)
+s37, p37 = sc.Scalar(3.7), float("3.7")
 record("int() protocol", ok,
-       ns(lambda: int(sc.Scalar(3.7))),
-       ns(lambda: int(3.7)))
+       ns(lambda: int(s37)),
+       ns(lambda: int(p37)))
 
 ok = check("bool(Scalar nonzero)", bool(x), True)
 ok &= check("bool(Scalar zero)", bool(sc.Scalar(0.0)), False)
@@ -180,30 +182,27 @@ record("__pow__ returns NaN (no raise)", ok, 0.0, 0.0)
 print("\n── Scalar: comparison & hashing ───────────────────────────────────")
 
 a, b = sc.Scalar(5.0), sc.Scalar(3.0)
+a5, pa, pb, pa5 = sc.Scalar(5.0), 5.0, 3.0, float("5")
 
-for op_name, got, expected in [
-    ("__eq__ equal",     sc.Scalar(5.0) == sc.Scalar(5.0), True),
-    ("__eq__ unequal",   sc.Scalar(5.0) == sc.Scalar(3.0), False),
-    ("__ne__",           sc.Scalar(5.0) != sc.Scalar(3.0), True),
-    ("__lt__",           b < a,                             True),
-    ("__le__ equal",     a <= sc.Scalar(5.0),               True),
-    ("__gt__",           a > b,                             True),
-    ("__ge__",           a >= b,                            True),
+for op_name, rm_fn, py_fn, expected in [
+    ("__eq__ equal",     lambda: a == a5,  lambda: pa == pa5, True),
+    ("__eq__ unequal",   lambda: a == b,   lambda: pa == pb,  False),
+    ("__ne__",           lambda: a != b,   lambda: pa != pb,  True),
+    ("__lt__",           lambda: b < a,    lambda: pb < pa,   True),
+    ("__le__ equal",     lambda: a <= a5,  lambda: pa <= pa5, True),
+    ("__gt__",           lambda: a > b,    lambda: pa > pb,   True),
+    ("__ge__",           lambda: a >= b,   lambda: pa >= pb,  True),
 ]:
-    ok = check(op_name, got, expected)
-    record(op_name, ok,
-           ns(lambda: a == b),
-           ns(lambda: 5.0 == 3.0))
+    ok = check(op_name, rm_fn(), expected)
+    record(op_name, ok, ns(rm_fn), ns(py_fn))
 
-ok = isinstance(hash(sc.Scalar(1.0)), int)
-record("__hash__ returns int", ok,
-       ns(lambda: hash(sc.Scalar(1.0))),
-       ns(lambda: hash(1.0)))
+h1, py_h1 = sc.Scalar(1.0), 1.0
+ok = isinstance(hash(h1), int)
+record("__hash__ returns int", ok, ns(lambda: hash(h1)), ns(lambda: hash(py_h1)))
 
 # Used in set
 s = {sc.Scalar(1.0), sc.Scalar(2.0), sc.Scalar(1.0)}
-record("Scalar usable in set", len(s) == 2,
-       ns(lambda: hash(sc.Scalar(1.0))), 0.0)
+record("Scalar usable in set", len(s) == 2, 0.0, 0.0)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # SECTION 4 — Scalar IEEE predicates
@@ -214,41 +213,43 @@ nan_s  = sc.Scalar(float("nan"))
 inf_s  = sc.Scalar(float("inf"))
 fin_s  = sc.Scalar(3.14)
 
-for name, got, expected in [
-    ("is_nan  NaN",       nan_s.is_nan(),    True),
-    ("is_nan  finite",    fin_s.is_nan(),    False),
-    ("is_inf  inf",       inf_s.is_inf(),    True),
-    ("is_inf  finite",    fin_s.is_inf(),    False),
-    ("is_finite finite",  fin_s.is_finite(), True),
-    ("is_finite NaN",     nan_s.is_finite(), False),
-    ("is_finite inf",     inf_s.is_finite(), False),
+py_nan, py_inf, py_fin = float("nan"), float("inf"), 3.14
+for name, rm_fn, py_fn, expected in [
+    ("is_nan  NaN",       lambda: nan_s.is_nan(),    lambda: math.isnan(py_nan),    True),
+    ("is_nan  finite",    lambda: fin_s.is_nan(),    lambda: math.isnan(py_fin),    False),
+    ("is_inf  inf",       lambda: inf_s.is_inf(),    lambda: math.isinf(py_inf),    True),
+    ("is_inf  finite",    lambda: fin_s.is_inf(),    lambda: math.isinf(py_fin),    False),
+    ("is_finite finite",  lambda: fin_s.is_finite(), lambda: math.isfinite(py_fin), True),
+    ("is_finite NaN",     lambda: nan_s.is_finite(), lambda: math.isfinite(py_nan), False),
+    ("is_finite inf",     lambda: inf_s.is_finite(), lambda: math.isfinite(py_inf), False),
 ]:
-    ok = check(name, got, expected)
-    record(name, ok,
-           ns(lambda: fin_s.is_finite()),
-           ns(lambda: math.isfinite(3.14)))
+    ok = check(name, rm_fn(), expected)
+    record(name, ok, ns(rm_fn), ns(py_fn))
 
 # ═══════════════════════════════════════════════════════════════════════════
 # SECTION 5 — Scalar utility: clamp, signum, lerp
 # ═══════════════════════════════════════════════════════════════════════════
 print("\n── Scalar: utility methods ─────────────────────────────────────────")
 
-v = sc.Scalar(5.0)
-for name, got, expected in [
-    ("clamp within",       sc.Scalar(5.0).clamp(0.0, 10.0),   5.0),
-    ("clamp below",        sc.Scalar(-5.0).clamp(0.0, 10.0),  0.0),
-    ("clamp above",        sc.Scalar(15.0).clamp(0.0, 10.0), 10.0),
-    ("signum positive",    sc.Scalar(3.0).signum(),            1.0),
-    ("signum negative",    sc.Scalar(-3.0).signum(),          -1.0),
-    ("signum zero",        sc.Scalar(0.0).signum(),            0.0),
-    ("lerp t=0",           sc.Scalar(0.0).lerp(10.0, 0.0),    0.0),
-    ("lerp t=1",           sc.Scalar(0.0).lerp(10.0, 1.0),   10.0),
-    ("lerp t=0.5",         sc.Scalar(0.0).lerp(10.0, 0.5),    5.0),
+u_in, u_lo, u_hi = sc.Scalar(5.0), sc.Scalar(-5.0), sc.Scalar(15.0)
+s_pos, s_neg, s_zero = sc.Scalar(3.0), sc.Scalar(-3.0), sc.Scalar(0.0)
+p_in, p_lo, p_hi, p_pos, p_neg, p_zero = 5.0, -5.0, 15.0, 3.0, -3.0, 0.0
+def py_clamp(x): return max(0.0, min(10.0, x))
+def py_signum(x): return math.copysign(1.0, x) if x else 0.0
+def py_lerp(x, y, t): return x + (y - x) * t
+for name, rm_fn, py_fn, expected in [
+    ("clamp within",    lambda: u_in.clamp(0.0, 10.0), lambda: py_clamp(p_in),  5.0),
+    ("clamp below",     lambda: u_lo.clamp(0.0, 10.0), lambda: py_clamp(p_lo),  0.0),
+    ("clamp above",     lambda: u_hi.clamp(0.0, 10.0), lambda: py_clamp(p_hi), 10.0),
+    ("signum positive", lambda: s_pos.signum(),  lambda: py_signum(p_pos),   1.0),
+    ("signum negative", lambda: s_neg.signum(),  lambda: py_signum(p_neg),  -1.0),
+    ("signum zero",     lambda: s_zero.signum(), lambda: py_signum(p_zero),  0.0),
+    ("lerp t=0",        lambda: s_zero.lerp(10.0, 0.0), lambda: py_lerp(p_zero, 10.0, 0.0),  0.0),
+    ("lerp t=1",        lambda: s_zero.lerp(10.0, 1.0), lambda: py_lerp(p_zero, 10.0, 1.0), 10.0),
+    ("lerp t=0.5",      lambda: s_zero.lerp(10.0, 0.5), lambda: py_lerp(p_zero, 10.0, 0.5),  5.0),
 ]:
-    ok = check(name, got, expected)
-    record(name, ok,
-           ns(lambda: v.clamp(0.0, 10.0)),
-           ns(lambda: max(0.0, min(10.0, 5.0))))
+    ok = check(name, rm_fn(), expected)
+    record(name, ok, ns(rm_fn), ns(py_fn))
 
 # ═══════════════════════════════════════════════════════════════════════════
 # SECTION 6 — Scalar math methods vs math module
@@ -258,22 +259,31 @@ print("\n── Scalar: math methods vs math module ─────────�
 pos = sc.Scalar(2.0)
 py_pos = 2.0
 
+s_v8, p_v8 = sc.Scalar(8.0), float("8.0")
+s_v100, p_v100 = sc.Scalar(100.0), float("100.0")
+s_v05, p_v05 = sc.Scalar(0.5), float("0.5")
+s_v23, p_v23 = sc.Scalar(2.3), float("2.3")
+s_v27, p_v27 = sc.Scalar(2.7), float("2.7")
+s_v25, p_v25 = sc.Scalar(2.5), float("2.5")
+s_v29, p_v29 = sc.Scalar(2.9), float("2.9")
+s_vm4, p_vm4 = sc.Scalar(-4.0), float("-4.0")
+s_v4, p_v4 = sc.Scalar(4.0), float("4.0")
 math_cases = [
     # (method_name, rmath_call, py_call, expected)
     ("sqrt",         lambda: pos.sqrt(),              lambda: math.sqrt(py_pos),       math.sqrt(2.0)),
-    ("cbrt",         lambda: sc.Scalar(8.0).cbrt(),  lambda: 8.0**(1/3),              2.0),
+    ("cbrt",         lambda: s_v8.cbrt(),  lambda: p_v8**(1/3),              2.0),
     ("pow(3)",       lambda: pos.pow(3.0),            lambda: py_pos**3,               8.0),
     ("exp",          lambda: pos.exp(),               lambda: math.exp(py_pos),        math.exp(2.0)),
     ("exp2",         lambda: pos.exp2(),              lambda: 2.0**py_pos,             4.0),
     ("log (nat)",    lambda: pos.log(),               lambda: math.log(py_pos),        math.log(2.0)),
     ("log (base 2)", lambda: pos.log(2.0),            lambda: math.log(py_pos, 2),     1.0),
     ("log2",         lambda: pos.log2(),              lambda: math.log2(py_pos),       1.0),
-    ("log10",        lambda: sc.Scalar(100.0).log10(),lambda: math.log10(100.0),       2.0),
+    ("log10",        lambda: s_v100.log10(),lambda: math.log10(p_v100),       2.0),
     ("sin",          lambda: pos.sin(),               lambda: math.sin(py_pos),        math.sin(2.0)),
     ("cos",          lambda: pos.cos(),               lambda: math.cos(py_pos),        math.cos(2.0)),
     ("tan",          lambda: pos.tan(),               lambda: math.tan(py_pos),        math.tan(2.0)),
-    ("asin",         lambda: sc.Scalar(0.5).asin(),  lambda: math.asin(0.5),          math.asin(0.5)),
-    ("acos",         lambda: sc.Scalar(0.5).acos(),  lambda: math.acos(0.5),          math.acos(0.5)),
+    ("asin",         lambda: s_v05.asin(),  lambda: math.asin(p_v05),        math.asin(0.5)),
+    ("acos",         lambda: s_v05.acos(),  lambda: math.acos(p_v05),        math.acos(0.5)),
     ("atan",         lambda: pos.atan(),              lambda: math.atan(py_pos),       math.atan(2.0)),
     ("atan2(1.0)",   lambda: pos.atan2(1.0),          lambda: math.atan2(py_pos, 1.0), math.atan2(2.0, 1.0)),
     ("sinh",         lambda: pos.sinh(),              lambda: math.sinh(py_pos),       math.sinh(2.0)),
@@ -281,14 +291,14 @@ math_cases = [
     ("tanh",         lambda: pos.tanh(),              lambda: math.tanh(py_pos),       math.tanh(2.0)),
     ("asinh",        lambda: pos.asinh(),             lambda: math.asinh(py_pos),      math.asinh(2.0)),
     ("acosh",        lambda: pos.acosh(),             lambda: math.acosh(py_pos),      math.acosh(2.0)),
-    ("atanh",        lambda: sc.Scalar(0.5).atanh(), lambda: math.atanh(0.5),         math.atanh(0.5)),
-    ("ceil",         lambda: sc.Scalar(2.3).ceil(),  lambda: math.ceil(2.3),          3.0),
-    ("floor",        lambda: sc.Scalar(2.7).floor(), lambda: math.floor(2.7),         2.0),
-    ("round",        lambda: sc.Scalar(2.5).round(), lambda: round(2.5),              3.0),
-    ("trunc",        lambda: sc.Scalar(2.9).trunc(), lambda: math.trunc(2.9),         2.0),
-    ("fract",        lambda: sc.Scalar(2.7).fract(), lambda: 2.7 - int(2.7),          0.7),
-    ("abs (method)", lambda: sc.Scalar(-4.0).abs(),  lambda: abs(-4.0),               4.0),
-    ("hypot(3.0)",   lambda: sc.Scalar(4.0).hypot(3.0), lambda: math.hypot(4.0, 3.0), 5.0),
+    ("atanh",        lambda: s_v05.atanh(), lambda: math.atanh(p_v05),       math.atanh(0.5)),
+    ("ceil",         lambda: s_v23.ceil(),  lambda: math.ceil(p_v23),          3.0),
+    ("floor",        lambda: s_v27.floor(), lambda: math.floor(p_v27),         2.0),
+    ("round",        lambda: s_v25.round(), lambda: round(p_v25),              3.0),
+    ("trunc",        lambda: s_v29.trunc(), lambda: math.trunc(p_v29),         2.0),
+    ("fract",        lambda: s_v27.fract(), lambda: p_v27 - int(p_v27),          0.7),
+    ("abs (method)", lambda: s_vm4.abs(),  lambda: abs(p_vm4),               4.0),
+    ("hypot(3.0)",   lambda: s_v4.hypot(3.0), lambda: math.hypot(p_v4, 3.0), 5.0),
 ]
 
 for name, rmath_fn, py_fn, expected in math_cases:
@@ -465,8 +475,8 @@ ok  = check("from_list sum",  data.sum(),  15.0)
 ok &= check("from_list mean", data.mean(),  3.0)
 ok &= check("from_list min",  data.min(),   1.0)
 ok &= check("from_list max",  data.max(),   5.0)
-ok &= check("from_list var",  data.var(),   2.0)
-ok &= check("from_list std",  data.std(),   math.sqrt(2.0))
+ok &= check("from_list var",  data.var(),   2.5)
+ok &= check("from_list std",  data.std(),   math.sqrt(2.5))
 record("from_list all terminals", ok, 0.0, 0.0)
 
 # zeros / linspace
@@ -610,8 +620,8 @@ if timed:
     print(f"\n  Top 5 speedups:")
     for name, sp in speedups[:5]:
         print(f"    {sp:5.2f}×  {name}")
-    avg = sum(s for _, s in speedups) / len(speedups)
-    print(f"\n  Average speedup: {avg:.2f}×")
+    avg = statistics.geometric_mean([s for _, s in speedups])  # one extreme ratio cannot dominate
+    print(f"\n  Geometric mean speedup: {avg:.2f}×")
 
 print()
 

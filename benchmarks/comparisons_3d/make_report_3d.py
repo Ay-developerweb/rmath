@@ -94,7 +94,7 @@ def main():
     w(f"**Machine:** {m['cpus']}-thread Windows laptop, rmath used **{m['rmath_threads']} threads**, other libraries at their default "
       "thread counts. One full run (the `axis=2` reductions were re-run on their own after a harness fix and merged in), and laptop timings move by tens of percent between runs, so anything within ±10 % counts as a tie.\n")
     w("**Correctness first.** Before timing, every backend's output is compared with NumPy on small non-cubic arrays "
-      "(`std` and `var` as sample statistics, `ddof=1`, which is what rmath and PyTorch compute). "
+      "(`std` and `var` as population statistics on every backend). "
       "A result that does not match is never counted as a speed-up.\n")
     w("## Summary\n")
     for ref in ("NumPy", "PyTorch"):

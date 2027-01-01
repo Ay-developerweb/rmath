@@ -76,11 +76,12 @@ def bar(sp):
             f'style="width:{pos*100:.1f}%"></span></span>')
 
 
-wins = [r for r in rows if verdict(r["speedup"]) == "win"]
-ties = [r for r in rows if verdict(r["speedup"]) == "tie"]
-losses = [r for r in rows if verdict(r["speedup"]) == "loss"]
-nonjax = [r for r in rows if r["reference"] != "jax"]
-tens = [r for r in rows if r["suite"] == "tensor"]
+good = [r for r in rows if r.get("agrees", True)]  # wrong answers never count
+wins = [r for r in good if verdict(r["speedup"]) == "win"]
+ties = [r for r in good if verdict(r["speedup"]) == "tie"]
+losses = [r for r in good if verdict(r["speedup"]) == "loss"]
+nonjax = [r for r in good if r["reference"] != "jax"]
+tens = [r for r in good if r["suite"] == "tensor"]
 less_mem = [r for r in rows if max(r["rmath_mb"], r["ref_mb"]) >= 5 and r["rmath_mb"] < 0.9 * r["ref_mb"]]
 more_mem = [r for r in rows if max(r["rmath_mb"], r["ref_mb"]) >= 5 and r["rmath_mb"] > 1.1 * r["ref_mb"]]
 bad = [r for r in rows if not r.get("agrees", True)]

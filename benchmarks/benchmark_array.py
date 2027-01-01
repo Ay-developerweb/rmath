@@ -162,6 +162,14 @@ RM_LARGE = Array(PY_DATA)
 if HAS_NUMPY:
     NP_LARGE = np.array(PY_DATA, dtype=np.float64)
 
+# The same values shuffled: sorting already-sorted data flatters some algorithms.
+_flat = [float(i) for i in range(N_LARGE)]
+random.Random(0).shuffle(_flat)
+_rows = [_flat[r * COLS_LARGE:(r + 1) * COLS_LARGE] for r in range(ROWS_LARGE)]
+RM_SHUF = Array(_rows)
+if HAS_NUMPY:
+    NP_SHUF = np.array(_rows, dtype=np.float64)
+
 SMALL_DATA = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]
 RM_SMALL   = Array(SMALL_DATA)
 if HAS_NUMPY:
@@ -202,10 +210,10 @@ if HAS_NUMPY:
           lambda: np.eye(200))
     bench("randn(500,200)",
           lambda: Array.randn(ROWS_LARGE, COLS_LARGE),
-          lambda: np.random.randn(ROWS_LARGE, COLS_LARGE))
+          lambda: np.random.default_rng().standard_normal((ROWS_LARGE, COLS_LARGE)))
     bench("rand_uniform(500,200)",
           lambda: Array.rand_uniform(ROWS_LARGE, COLS_LARGE),
-          lambda: np.random.rand(ROWS_LARGE, COLS_LARGE))
+          lambda: np.random.default_rng().random((ROWS_LARGE, COLS_LARGE)))
 
 # ════════════════════════════════════════════════════════════════════════════
 # 1.5 — Python Baseline (Pure List / array.array)
@@ -368,8 +376,8 @@ ok &= check("transpose round-trip", m1.transpose().transpose().to_flat_list(), m
 record("transpose", ok, 0, 0)
 
 if HAS_NUMPY:
-    sq200 = Array.randn(200, 200)
     np200 = np.random.randn(200, 200)
+    sq200 = Array.from_numpy(np200)  # same matrix on both sides
     bench("matmul 200×200 @ 200×200",
           lambda: sq200 @ sq200,
           lambda: np200 @ np200)
@@ -434,16 +442,17 @@ for name, rm_fn, expected in [
 if HAS_NUMPY:
     # epsilon pre-applied so timed lambdas do only the op itself
     NP_POS = NP_LARGE + 1e-10
+    RM_POS = Array.from_numpy(NP_POS)
     for label, rm_fn, np_fn in [
         ("sin    500×200", lambda: RM_LARGE.sin(),   lambda: np.sin(NP_LARGE)),
         ("cos    500×200", lambda: RM_LARGE.cos(),   lambda: np.cos(NP_LARGE)),
         ("exp    500×200", lambda: RM_LARGE.exp(),   lambda: np.exp(NP_LARGE)),
-        ("log    500×200", lambda: RM_LARGE.log(),   lambda: np.log(NP_POS)),
-        ("sqrt   500×200", lambda: RM_LARGE.sqrt(),  lambda: np.sqrt(NP_POS)),
+        ("log    500×200", lambda: RM_POS.log(),     lambda: np.log(NP_POS)),
+        ("sqrt   500×200", lambda: RM_POS.sqrt(),    lambda: np.sqrt(NP_POS)),
         ("abs    500×200", lambda: RM_LARGE.abs(),   lambda: np.abs(NP_LARGE)),
         ("tanh   500×200", lambda: RM_LARGE.tanh(),  lambda: np.tanh(NP_LARGE)),
         ("floor  500×200", lambda: RM_LARGE.floor(), lambda: np.floor(NP_LARGE)),
-        ("recip  500×200", lambda: RM_LARGE.recip(), lambda: 1.0 / NP_POS),
+        ("recip  500×200", lambda: RM_POS.recip(),   lambda: 1.0 / NP_POS),
     ]:
         bench(label, rm_fn, np_fn)
 
@@ -714,8 +723,8 @@ ok &= check("where_scalar",
 record("all comparison / mask ops", ok, 0, 0)
 
 if HAS_NUMPY:
-    bench("gt(3)  500×200",  lambda: RM_LARGE.gt(3.0),   lambda: (NP_LARGE > 3.0).tolist())
-    bench("isnan  500×200",  lambda: RM_LARGE.isnan(),    lambda: np.isnan(NP_LARGE).tolist())
+    bench("gt(3)  500×200",  lambda: RM_LARGE.gt(3.0),   lambda: NP_LARGE > 3.0)
+    bench("isnan  500×200",  lambda: RM_LARGE.isnan(),    lambda: np.isnan(NP_LARGE))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -951,7 +960,7 @@ record("linspace / arange", ok, 0, 0)
 if HAS_NUMPY:
     bench("to_flat_list 500×200",
           lambda: RM_LARGE.to_flat_list(),
-          lambda: NP_LARGE.flatten().tolist())
+          lambda: NP_LARGE.ravel().tolist())
     bench("to_list 500×200",
           lambda: RM_LARGE.to_list(),
           lambda: NP_LARGE.tolist())
@@ -977,7 +986,7 @@ record("extended methods correctness", ok, 0, 0)
 
 if HAS_NUMPY:
     np_base = np.random.randn(200, 200)
-    rm_base = Array.randn(200, 200)
+    rm_base = Array.from_numpy(np_base)
     NP_SPD = np_base @ np_base.T
     RM_SPD = rm_base @ rm_base.transpose()
     NP_NEG = -NP_LARGE
@@ -994,15 +1003,15 @@ if HAS_NUMPY:
     bench("cholesky 200×200",       lambda: RM_SPD.cholesky(),        lambda: np.linalg.cholesky(NP_SPD))
     bench("slogdet 200×200",        lambda: sq200.slogdet(),          lambda: np.linalg.slogdet(np200))
     bench("correlation 500×200",    lambda: RM_LARGE.correlation_matrix(), lambda: np.corrcoef(NP_LARGE.T))
-    bench("sort flat 100k",         lambda: RM_LARGE.sort(),          lambda: np.sort(NP_LARGE, axis=None))
-    bench("sort row 500×200",       lambda: RM_LARGE.sort_axis(1),    lambda: np.sort(NP_LARGE, axis=1))
-    bench("argsort flat 100k",      lambda: RM_LARGE.argsort(),       lambda: np.argsort(NP_LARGE, axis=None))
-    bench("argsort desc 100k",      lambda: RM_LARGE.argsort_desc(),  lambda: np.argsort(NP_NEG, axis=None))
-    bench("percentile(50) 100k",    lambda: RM_LARGE.percentile(50.0), lambda: np.percentile(NP_LARGE, 50))
-    bench("topk(10) 100k",          lambda: RM_LARGE.topk(10, True),  lambda: np.partition(NP_LARGE.ravel(), -10)[-10:])
-    bench("unique 100k",            lambda: RM_LARGE.unique(),        lambda: np.unique(NP_LARGE))
-    bench("nunique 100k",           lambda: RM_LARGE.nunique(),       lambda: len(np.unique(NP_LARGE)))
-    bench("value_counts 100k",      lambda: RM_LARGE.value_counts(),  lambda: np.unique(NP_LARGE, return_counts=True))
+    bench("sort flat 100k",         lambda: RM_SHUF.sort(),          lambda: np.sort(NP_SHUF, axis=None))
+    bench("sort row 500×200",       lambda: RM_SHUF.sort_axis(1),    lambda: np.sort(NP_SHUF, axis=1))
+    bench("argsort flat 100k",      lambda: RM_SHUF.argsort(),       lambda: np.argsort(NP_SHUF, axis=None))
+    bench("argsort desc 100k",      lambda: RM_SHUF.argsort_desc(),  lambda: np.argsort(-NP_SHUF, axis=None))
+    bench("percentile(50) 100k",    lambda: RM_SHUF.percentile(50.0), lambda: np.percentile(NP_SHUF, 50))
+    bench("topk(10) 100k",          lambda: RM_SHUF.topk(10, True),  lambda: (lambda f: (lambda i: (f[i], i))(np.argpartition(f, -10)[-10:][np.argsort(f[np.argpartition(f, -10)[-10:]])[::-1]]))(NP_SHUF.ravel()))
+    bench("unique 100k",            lambda: RM_SHUF.unique(),        lambda: np.unique(NP_SHUF))
+    bench("nunique 100k",           lambda: RM_SHUF.nunique(),       lambda: len(np.unique(NP_SHUF)))
+    bench("value_counts 100k",      lambda: RM_SHUF.value_counts(),  lambda: np.unique(NP_SHUF, return_counts=True))
     bench("nonzero 100k",           lambda: RM_LARGE.nonzero(),       lambda: np.nonzero(NP_LARGE))
     bench("searchsorted 100k",      lambda: rm_sorted.searchsorted(rm_probe), lambda: np.searchsorted(np_sorted, np_probe))
     bench("reverse 100k",           lambda: RM_LARGE.reverse(),       lambda: np.flip(NP_LARGE).copy())
@@ -1064,7 +1073,10 @@ if failed:
         if not ok:
             print(f"    ✗  {name}")
 
-timed = [(n, rm, np_ns, py) for n, ok, rm, np_ns, py in results if rm > 0]
+# These two rows compare rmath with rmath, so they stay out of the NumPy figures.
+RMATH_ONLY = ("lazy load_rows", "mmap get_row")
+timed = [(n, rm, np_ns, py) for n, ok, rm, np_ns, py in results
+         if rm > 0 and not n.startswith(RMATH_ONLY)]
 if timed:
     # 1. NumPy Speedups
     sp_np = [(n, np_ns/rm) for n, rm, np_ns, py in timed if np_ns > 0]
@@ -1075,6 +1087,9 @@ if timed:
         sp_np.sort(key=lambda x: -x[1])
         print(f"\n  Top 10 Speedups vs NumPy:")
         for name, sp in sp_np[:10]:
+            print(f"    {sp:7.2f}×  {name}")
+        print(f"\n  10 worst vs NumPy (below 1× rmath is slower):")
+        for name, sp in sp_np[::-1][:10]:
             print(f"    {sp:7.2f}×  {name}")
         
     if sp_py:

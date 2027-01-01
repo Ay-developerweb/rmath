@@ -88,11 +88,10 @@ def verify() -> None:
     np_a = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
     m = a > 3.0
     assert isinstance(m, ArrayBool)
-    assert list(m) == list((np_a > 3.0).ravel()), "compare mismatch"
+    assert m.tolist() == (np_a > 3.0).tolist(), "compare mismatch"
     # mask logic
     m2 = a >= 3.0
-    assert list((m & m2).to_flat_list() if hasattr(m & m2, "to_flat_list") else (m & m2)) \
-        == list(((np_a > 3.0) & (np_a >= 3.0)).ravel()), "and mismatch"
+    assert (m & m2).tolist() == ((np_a > 3.0) & (np_a >= 3.0)).tolist(), "and mismatch"
     # bool index
     assert a[m].to_flat_list() == np_a[np_a > 3.0].ravel().tolist(), "index mismatch"
     # where
