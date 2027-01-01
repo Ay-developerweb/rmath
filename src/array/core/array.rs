@@ -967,6 +967,52 @@ impl Array {
     }
 
     /// Check if the array is stored contiguously in row-major order.
+    /// The view picked by integers and forward, non-empty slices. `None` for
+    /// any other key, including one that picks a single element.
+    fn strided_view(&self, items: &[Bound<'_, PyAny>]) -> PyResult<Option<Array>> {
+        let mut shape = Vec::with_capacity(self.ndim());
+        let mut strides = Vec::with_capacity(self.ndim());
+        let mut offset = self.offset as isize;
+        for (axis, (&dim, &stride)) in self.shape.iter().zip(&self.strides).enumerate() {
+            let Some(item) = items.get(axis) else {
+                if dim == 0 {
+                    return Ok(None);
+                }
+                shape.push(dim);
+                strides.push(stride);
+                continue;
+            };
+            if let Ok(slice) = item.downcast::<PySlice>() {
+                let picked = slice.indices(dim as isize)?;
+                if picked.step < 1 || picked.slicelength == 0 {
+                    return Ok(None);
+                }
+                offset += picked.start * stride;
+                shape.push(picked.slicelength as usize);
+                strides.push(stride * picked.step);
+            } else if item.downcast::<pyo3::types::PyBool>().is_ok() {
+                return Ok(None);
+            } else if let Ok(mut i) = item.extract::<isize>() {
+                if i < 0 {
+                    i += dim as isize;
+                }
+                if i < 0 || i >= dim as isize {
+                    return Ok(None); // the general path raises the error
+                }
+                offset += i * stride;
+            } else {
+                return Ok(None);
+            }
+        }
+        Ok((!shape.is_empty()).then(|| Array {
+            storage: self.storage.clone(),
+            shape,
+            strides,
+            offset: offset as usize,
+            dtype: self.dtype.clone(),
+        }))
+    }
+
     pub fn is_contiguous(&self) -> bool {
         let expected = Self::compute_strides(&self.shape);
         self.strides == expected
@@ -2533,6 +2579,12 @@ impl Array {
 
         if raw_indices.len() > self.ndim() {
             return Err(pyo3::exceptions::PyIndexError::new_err("Too many indices"));
+        }
+
+        // Integers and forward slices only need new strides and an offset.
+        // Building the list of positions below would cost 8 bytes per row.
+        if let Some(view) = self.strided_view(&raw_indices)? {
+            return Ok(view.into_pyobject(py)?.into_any().unbind());
         }
 
         // Step 2: Scan for fancy/boolean indexers
