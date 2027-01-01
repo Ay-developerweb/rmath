@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.5] - 2027-01-04
+
 ### Behaviour changes
+Check these when upgrading from 0.2.4.
 - `bool(a)` on an `Array` raises `ValueError` unless it has exactly one element, which gives that element's truth, as for masks. Before, it was true whenever the array had rows, so `if a:` silently passed. Use `a.size` to test for emptiness.
 - `if p.grad:` now raises for a gradient with more than one element, and is `False` for a one-element gradient of zero. To test that a gradient exists, write `if p.grad is not None:`.
 - `bool(t)` on a `Tensor` follows the same one-element rule. `Vector`, `Vector32`, `VectorInt` and `VectorInt32` stay list-like (true when non-empty), while `VectorBool`, like every mask, raises unless it has one element.
