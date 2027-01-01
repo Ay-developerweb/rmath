@@ -311,7 +311,7 @@ def suite_stats():
          note="statistic compared; test variant (Welch) confirmed against SciPy")
     case("stats", "skewness", lambda: rm.stats.skewness(VX), lambda: scipy.stats.skew(x, bias=False), size=s, ref_name="scipy", tol=1e-6,
          note="rmath returns the bias-corrected sample skewness")
-    case("stats", "kurtosis", lambda: rm.stats.kurtosis(VX), lambda: scipy.stats.kurtosis(x), size=s, ref_name="scipy", tol=1e-6)
+    case("stats", "kurtosis", lambda: rm.stats.kurtosis(VX), lambda: scipy.stats.kurtosis(x, bias=False), size=s, ref_name="scipy", tol=1e-6)
     feats = 16
     cols = sz(1_000_000)
     d = RNG.standard_normal((feats, cols))

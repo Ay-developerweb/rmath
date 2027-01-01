@@ -115,7 +115,7 @@ ok &= check("mode", stats.mode(v5), ps.mode(p5))
 ok &= check("iqr", stats.iqr(v5), sp.iqr(p5))
 ok &= check("mad", stats.mad(v5), sp.median_abs_deviation(p5))
 ok &= check("skewness", stats.skewness(v5), sp.skew(p5))
-ok &= check("kurtosis", stats.kurtosis(v5), sp.kurtosis(p5))
+ok &= check("kurtosis", stats.kurtosis(v5), sp.kurtosis(p5, bias=False))
 record("basic central tendency correctness", ok, 0, 0)
 
 # Large-scale benchmarking
