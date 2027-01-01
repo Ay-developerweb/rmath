@@ -196,6 +196,31 @@ impl ArrayBool {
         if items.len() > self.shape.len() {
             return Err(PyIndexError::new_err("Too many indices"));
         }
+        // A run of whole rows is one run of bits.
+        if let [item] = items.as_slice() {
+            let rows = self.shape[0];
+            let width: usize = self.shape[1..].iter().product();
+            let run = if let Ok(slice) = item.downcast::<PySlice>() {
+                let s = slice.indices(rows as isize)?;
+                (s.step == 1 && s.slicelength > 0)
+                    .then(|| (s.start as usize, Some(s.slicelength as usize)))
+            } else {
+                let i: isize = item.extract()?;
+                let i = if i < 0 { i + rows as isize } else { i };
+                (i >= 0 && i < rows as isize).then_some((i as usize, None))
+            };
+            if let Some((first, count)) = run {
+                let mut shape = self.shape[1..].to_vec();
+                if let Some(count) = count {
+                    shape.insert(0, count);
+                }
+                let len = width * count.unwrap_or(1);
+                let words = crate::slicing::bit_range(&self.words, first * width, len);
+                let picked = Self::from_words(words, shape);
+                return Ok(Some(picked.into_pyobject(py)?.into_any().unbind()));
+            }
+        }
+
         // Positions picked along each axis; integers drop their axis.
         let mut picks: Vec<Vec<usize>> = Vec::with_capacity(self.shape.len());
         let mut shape = Vec::new();
@@ -612,6 +637,14 @@ impl ArrayBool {
             }
             if let Ok(sl) = index.downcast::<PySlice>() {
                 let idx = sl.indices(self.len() as isize)?;
+                if idx.step == 1 && idx.slicelength > 0 {
+                    let len = idx.slicelength as usize;
+                    let words = crate::slicing::bit_range(&self.words, idx.start as usize, len);
+                    return Ok(ArrayBool::from_words(words, vec![len])
+                        .into_pyobject(py)?
+                        .into_any()
+                        .unbind());
+                }
                 let (mut i, stop, step) = (idx.start, idx.stop, idx.step);
                 let mut bits = Vec::new();
                 if step > 0 {

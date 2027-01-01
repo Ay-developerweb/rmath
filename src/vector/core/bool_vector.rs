@@ -1495,6 +1495,11 @@ impl VectorBool {
             }
             if let Ok(sl) = index.downcast::<PySlice>() {
                 let idx = sl.indices(self.len as isize)?;
+                if idx.step == 1 && idx.slicelength > 0 {
+                    let len = idx.slicelength as usize;
+                    let words = crate::slicing::bit_range(&self.words, idx.start as usize, len);
+                    return Ok(VectorBool { words, len }.into_pyobject(py)?.into_any().unbind());
+                }
                 let (mut i, stop, step) = (idx.start, idx.stop, idx.step);
                 let mut bits = Vec::new();
                 if step > 0 {

@@ -2,7 +2,7 @@
 
 use pyo3::prelude::*;
 use pyo3::types::PySlice;
-use crate::slicing::slice_positions;
+use crate::slicing::{gather, slice_positions};
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -135,7 +135,16 @@ impl Vector {
                     }.into_pyobject(py)?.into_any().unbind());
                 }
 
-                let data: Vec<f64> = slice_positions(&indices).into_iter().map(|i| self.get_internal(i)).collect();
+                let data: Vec<f64> = match &self.storage {
+                    // Values already in memory are copied from there.
+                    VectorStorage::Inline(..) | VectorStorage::Heap(..) => {
+                        self.with_slice(|s| gather(s, &indices))
+                    }
+                    // A lazy range or projection computes only what is asked.
+                    _ => (0..count as isize)
+                        .map(|k| self.get_internal((indices.start + k * indices.step) as usize))
+                        .collect(),
+                };
                 return Ok(Vector::new(data).into_pyobject(py)?.into_any().unbind());
             }
             // Mask gather: VectorBool / numpy bool / list of bools / numeric
@@ -318,7 +327,7 @@ impl Vector32 {
                     )));
                 }
                 return self.with_slice(|s| {
-                    let out: Vec<f32> = slice_positions(&indices).into_iter().map(|i| s[i]).collect();
+                    let out: Vec<f32> = gather(s, &indices);
                     Ok(Vector32::new(out).into_pyobject(py)?.into_any().unbind())
                 });
             }
@@ -594,7 +603,7 @@ impl VectorInt {
                 let len = self.len_internal();
                 let indices = slice.indices(len as isize)?;
                 return self.with_slice(|s| {
-                    let out: Vec<i64> = slice_positions(&indices).into_iter().map(|i| s[i]).collect();
+                    let out: Vec<i64> = gather(s, &indices);
                     Ok(VectorInt::new(out).into_py(py))
                 });
             }
@@ -622,7 +631,7 @@ impl VectorInt32 {
                 let len = self.len_internal();
                 let indices = slice.indices(len as isize)?;
                 return self.with_slice(|s| {
-                    let out: Vec<i32> = slice_positions(&indices).into_iter().map(|i| s[i]).collect();
+                    let out: Vec<i32> = gather(s, &indices);
                     Ok(VectorInt32::new(out).into_py(py))
                 });
             }
