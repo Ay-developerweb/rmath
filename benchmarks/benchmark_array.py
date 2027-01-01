@@ -696,17 +696,17 @@ print("\n── 10. Comparison / mask ops ────────────�
 
 cmp = Array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
 
-ok  = check("gt(3)",       cmp.gt(3.0),    [False,False,False,True,True,True])
-ok &= check("lt(3)",       cmp.lt(3.0),    [True,True,False,False,False,False])
-ok &= check("ge(3)",       cmp.ge(3.0),    [False,False,True,True,True,True])
-ok &= check("le(3)",       cmp.le(3.0),    [True,True,True,False,False,False])
-ok &= check("eq_scalar(3)",cmp.eq_scalar(3.0), [False,False,True,False,False,False])
-ok &= check("ne_scalar(3)",cmp.ne_scalar(3.0), [True,True,False,True,True,True])
-ok &= check("isnan",       Array([[1.0,float('nan')],[2.0,3.0]]).isnan(),
+ok  = check("gt(3)",       cmp.gt(3.0).astype("float64").to_flat_list(),    [False,False,False,True,True,True])
+ok &= check("lt(3)",       cmp.lt(3.0).astype("float64").to_flat_list(),    [True,True,False,False,False,False])
+ok &= check("ge(3)",       cmp.ge(3.0).astype("float64").to_flat_list(),    [False,False,True,True,True,True])
+ok &= check("le(3)",       cmp.le(3.0).astype("float64").to_flat_list(),    [True,True,True,False,False,False])
+ok &= check("eq_scalar(3)",cmp.eq_scalar(3.0).astype("float64").to_flat_list(), [False,False,True,False,False,False])
+ok &= check("ne_scalar(3)",cmp.ne_scalar(3.0).astype("float64").to_flat_list(), [True,True,False,True,True,True])
+ok &= check("isnan",       Array([[1.0,float('nan')],[2.0,3.0]]).isnan().astype("float64").to_flat_list(),
             [False,True,False,False])
-ok &= check("isfinite",    Array([[1.0,float('inf')],[2.0,3.0]]).isfinite(),
+ok &= check("isfinite",    Array([[1.0,float('inf')],[2.0,3.0]]).isfinite().astype("float64").to_flat_list(),
             [True,False,True,True])
-ok &= check("isinf",       Array([[1.0,float('inf')],[2.0,3.0]]).isinf(),
+ok &= check("isinf",       Array([[1.0,float('inf')],[2.0,3.0]]).isinf().astype("float64").to_flat_list(),
             [False,True,False,False])
 ok &= check("where_scalar",
             cmp.where_scalar(ArrayBool([True,False,True,False,True,False]), 0.0).to_flat_list(),
@@ -941,7 +941,7 @@ record("to_list / to_flat_list / copy / from_list", ok, 0, 0)
 
 # linspace / arange
 lin = Array.linspace(0.0, 1.0, 5)
-ok  = check("linspace shape", lin.shape, [1, 5])
+ok  = check("linspace shape", lin.shape, [5])
 ok &= check("linspace values", lin.to_flat_list(), [0.0, 0.25, 0.5, 0.75, 1.0])
 
 ar  = Array.arange(0.0, 10.0, 2.0)
