@@ -21,6 +21,7 @@ import sys
 import statistics
 import random
 import itertools
+import array
 from typing import Callable, Any
 
 try:
@@ -114,6 +115,13 @@ def bench(label: str, rm_fn: Callable, py_fn: Callable, n_iter: int = 1, ok: boo
 
 PY_LARGE  = [float(i) + 1.0 for i in range(N_LARGE)]   # +1 so log, sqrt safe
 RM_LARGE  = rv.Vector(PY_LARGE)
+PY_ARRAY  = array.array('d', PY_LARGE)
+
+# Sorting already-sorted data flatters some algorithms, so sort shuffled copies.
+PY_SHUF   = PY_LARGE[:]
+random.Random(0).shuffle(PY_SHUF)
+RM_SHUF   = rv.Vector(PY_SHUF)
+BOOL_MASK = [i % 2 == 0 for i in range(N_LARGE)]
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -130,7 +138,7 @@ record("construction correctness", ok, 0, 0)
 
 bench("Vector(list) N=1e5",
       lambda: rv.Vector(PY_LARGE),
-      lambda: list(PY_LARGE))
+      lambda: array.array('d', PY_LARGE))   # both convert every float
 
 bench("zeros(1e5)",
       lambda: rv.Vector.zeros(N_LARGE),
@@ -160,16 +168,17 @@ ok &= check("sum_range(1e5) O(1)", rv.Vector.sum_range(float(N_LARGE)),
 record("arange / linspace / sum_range correctness", ok, 0, 0)
 
 bench("arange(1e5)",
-      lambda: rv.Vector.arange(float(N_LARGE)),
-      lambda: list(range(N_LARGE)))
+      # arange is lazy, so ask both sides for the values
+      lambda: rv.Vector.arange(float(N_LARGE)).to_list(),
+      lambda: [float(i) for i in range(N_LARGE)])
 
 bench("linspace(0,1,1e5)",
       lambda: rv.Vector.linspace(0.0, 1.0, N_LARGE),
       lambda: [i / (N_LARGE - 1) for i in range(N_LARGE)])
 
-bench("sum_range(1e5)  vs  sum(range(1e5))",
+bench("sum_range(1e5)  vs  closed form",
       lambda: rv.Vector.sum_range(float(N_LARGE)),
-      lambda: sum(range(N_LARGE)))
+      lambda: float(N_LARGE * (N_LARGE - 1) // 2))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -224,11 +233,11 @@ bench("__getitem__ N=1e5",
 
 bench("__iter__ N=1e5 (for loop)",
       lambda: [x for x in RM_LARGE],
-      lambda: list(PY_LARGE))
+      lambda: [x for x in PY_LARGE])
 
 bench("to_list() N=1e5",
       lambda: RM_LARGE.to_list(),
-      lambda: list(PY_LARGE))
+      lambda: PY_ARRAY.tolist())            # both create every float
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -458,8 +467,8 @@ bench("filter_gt N=1e5",
       lambda: [x for x in PY_LARGE if x > 50000.0])
 
 bench("filter_by_mask (bool list) N=1e5",
-      lambda: RM_LARGE.filter_by_mask([i % 2 == 0 for i in range(N_LARGE)]),
-      lambda: [x for i, x in enumerate(PY_LARGE) if i % 2 == 0])
+      lambda: RM_LARGE.filter_by_mask(BOOL_MASK),
+      lambda: list(itertools.compress(PY_LARGE, BOOL_MASK)))
 
 # Vector mask fast path — mask stays in Rust, no Python bool extraction
 RM_MASK = RM_LARGE.gt_mask(50000.0)
@@ -485,11 +494,11 @@ argsorted = unsorted.argsort()
 ok &= check("argsort",   [float(unsorted[i]) for i in argsorted], sorted(py_uns))
 record("sort / sort_desc / reverse / unique / argsort", ok, 0, 0)
 
-bench("sort      N=1e5", lambda: RM_LARGE.sort(),    lambda: sorted(PY_LARGE))
-bench("sort_desc N=1e5", lambda: RM_LARGE.sort_desc(),lambda: sorted(PY_LARGE, reverse=True))
+bench("sort      N=1e5", lambda: RM_SHUF.sort(),    lambda: sorted(PY_SHUF))
+bench("sort_desc N=1e5", lambda: RM_SHUF.sort_desc(),lambda: sorted(PY_SHUF, reverse=True))
 bench("reverse   N=1e5", lambda: RM_LARGE.reverse(), lambda: list(reversed(PY_LARGE)))
-bench("unique    N=1e5", lambda: RM_LARGE.unique(),  lambda: list(dict.fromkeys(PY_LARGE)))
-bench("argsort   N=1e5", lambda: RM_LARGE.argsort(), lambda: sorted(range(N_LARGE), key=lambda i: PY_LARGE[i]))
+bench("unique    N=1e5", lambda: RM_SHUF.unique(),  lambda: sorted(set(PY_SHUF)))
+bench("argsort   N=1e5", lambda: RM_SHUF.argsort(), lambda: sorted(range(N_LARGE), key=PY_SHUF.__getitem__))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -649,8 +658,9 @@ for n, label in [
     (50_000, "N=50k (parallel)"),
     (100_000,"N=1e5 (parallel)"),
 ]:
-    rm_v = rv.Vector([float(i)+1 for i in range(n)])
     py_v = [float(i)+1 for i in range(n)]
+    random.Random(0).shuffle(py_v)
+    rm_v = rv.Vector(py_v)
     bench(f"sum  {label}", lambda v=rm_v: v.sum(),   lambda p=py_v: sum(p))
     bench(f"sin  {label}", lambda v=rm_v: v.sin(),   lambda p=py_v: [math.sin(x) for x in p])
     bench(f"sort {label}", lambda v=rm_v: v.sort(),  lambda p=py_v: sorted(p))
@@ -685,7 +695,8 @@ if timed:
     print(f"\n  Top 10 speedups:")
     for name, sp in speedups[:10]:
         print(f"    {sp:7.2f}×  {name}")
-    avg = sum(s for _, s in speedups) / len(speedups)
-    print(f"\n  Average speedup across all benchmarks: {avg:.2f}×")
+    # Geometric mean: one extreme ratio cannot dominate it.
+    avg = math.exp(sum(math.log(s) for _, s in speedups) / len(speedups))
+    print(f"\n  Geometric mean speedup across all benchmarks: {avg:.2f}×")
 
 print()

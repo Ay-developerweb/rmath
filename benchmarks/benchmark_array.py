@@ -162,6 +162,14 @@ RM_LARGE = Array(PY_DATA)
 if HAS_NUMPY:
     NP_LARGE = np.array(PY_DATA, dtype=np.float64)
 
+# The same values shuffled: sorting already-sorted data flatters some algorithms.
+_flat = [float(i) for i in range(N_LARGE)]
+random.Random(0).shuffle(_flat)
+_rows = [_flat[r * COLS_LARGE:(r + 1) * COLS_LARGE] for r in range(ROWS_LARGE)]
+RM_SHUF = Array(_rows)
+if HAS_NUMPY:
+    NP_SHUF = np.array(_rows, dtype=np.float64)
+
 SMALL_DATA = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]
 RM_SMALL   = Array(SMALL_DATA)
 if HAS_NUMPY:
@@ -714,8 +722,8 @@ ok &= check("where_scalar",
 record("all comparison / mask ops", ok, 0, 0)
 
 if HAS_NUMPY:
-    bench("gt(3)  500×200",  lambda: RM_LARGE.gt(3.0),   lambda: (NP_LARGE > 3.0).tolist())
-    bench("isnan  500×200",  lambda: RM_LARGE.isnan(),    lambda: np.isnan(NP_LARGE).tolist())
+    bench("gt(3)  500×200",  lambda: RM_LARGE.gt(3.0),   lambda: NP_LARGE > 3.0)
+    bench("isnan  500×200",  lambda: RM_LARGE.isnan(),    lambda: np.isnan(NP_LARGE))
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -951,7 +959,7 @@ record("linspace / arange", ok, 0, 0)
 if HAS_NUMPY:
     bench("to_flat_list 500×200",
           lambda: RM_LARGE.to_flat_list(),
-          lambda: NP_LARGE.flatten().tolist())
+          lambda: NP_LARGE.ravel().tolist())
     bench("to_list 500×200",
           lambda: RM_LARGE.to_list(),
           lambda: NP_LARGE.tolist())
@@ -994,15 +1002,15 @@ if HAS_NUMPY:
     bench("cholesky 200×200",       lambda: RM_SPD.cholesky(),        lambda: np.linalg.cholesky(NP_SPD))
     bench("slogdet 200×200",        lambda: sq200.slogdet(),          lambda: np.linalg.slogdet(np200))
     bench("correlation 500×200",    lambda: RM_LARGE.correlation_matrix(), lambda: np.corrcoef(NP_LARGE.T))
-    bench("sort flat 100k",         lambda: RM_LARGE.sort(),          lambda: np.sort(NP_LARGE, axis=None))
-    bench("sort row 500×200",       lambda: RM_LARGE.sort_axis(1),    lambda: np.sort(NP_LARGE, axis=1))
-    bench("argsort flat 100k",      lambda: RM_LARGE.argsort(),       lambda: np.argsort(NP_LARGE, axis=None))
-    bench("argsort desc 100k",      lambda: RM_LARGE.argsort_desc(),  lambda: np.argsort(NP_NEG, axis=None))
-    bench("percentile(50) 100k",    lambda: RM_LARGE.percentile(50.0), lambda: np.percentile(NP_LARGE, 50))
-    bench("topk(10) 100k",          lambda: RM_LARGE.topk(10, True),  lambda: np.partition(NP_LARGE.ravel(), -10)[-10:])
-    bench("unique 100k",            lambda: RM_LARGE.unique(),        lambda: np.unique(NP_LARGE))
-    bench("nunique 100k",           lambda: RM_LARGE.nunique(),       lambda: len(np.unique(NP_LARGE)))
-    bench("value_counts 100k",      lambda: RM_LARGE.value_counts(),  lambda: np.unique(NP_LARGE, return_counts=True))
+    bench("sort flat 100k",         lambda: RM_SHUF.sort(),          lambda: np.sort(NP_SHUF, axis=None))
+    bench("sort row 500×200",       lambda: RM_SHUF.sort_axis(1),    lambda: np.sort(NP_SHUF, axis=1))
+    bench("argsort flat 100k",      lambda: RM_SHUF.argsort(),       lambda: np.argsort(NP_SHUF, axis=None))
+    bench("argsort desc 100k",      lambda: RM_SHUF.argsort_desc(),  lambda: np.argsort(-NP_SHUF, axis=None))
+    bench("percentile(50) 100k",    lambda: RM_SHUF.percentile(50.0), lambda: np.percentile(NP_SHUF, 50))
+    bench("topk(10) 100k",          lambda: RM_SHUF.topk(10, True),  lambda: np.partition(NP_SHUF.ravel(), -10)[-10:])
+    bench("unique 100k",            lambda: RM_SHUF.unique(),        lambda: np.unique(NP_SHUF))
+    bench("nunique 100k",           lambda: RM_SHUF.nunique(),       lambda: len(np.unique(NP_SHUF)))
+    bench("value_counts 100k",      lambda: RM_SHUF.value_counts(),  lambda: np.unique(NP_SHUF, return_counts=True))
     bench("nonzero 100k",           lambda: RM_LARGE.nonzero(),       lambda: np.nonzero(NP_LARGE))
     bench("searchsorted 100k",      lambda: rm_sorted.searchsorted(rm_probe), lambda: np.searchsorted(np_sorted, np_probe))
     bench("reverse 100k",           lambda: RM_LARGE.reverse(),       lambda: np.flip(NP_LARGE).copy())
