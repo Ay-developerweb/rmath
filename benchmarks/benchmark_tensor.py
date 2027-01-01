@@ -7,6 +7,7 @@ Compares against PyTorch where available.
 Run:  python -m benchmarks.benchmark_tensor
 """
 
+import statistics
 import time
 import sys
 
@@ -483,8 +484,8 @@ if results:
             marker = "🔥" if ratio > 1 else "  "
             print(f"    {marker} {ratio:>6.2f}×  {label}")
         
-        avg = sum(r[1] for r in pt_results) / len(pt_results)
-        print(f"\n  Average speedup vs PyTorch: {avg:.2f}×")
+        avg = statistics.geometric_mean([r[1] for r in pt_results])  # one extreme ratio cannot dominate
+        print(f"\n  Geometric mean speedup vs PyTorch: {avg:.2f}×")
 
 if failed:
     sys.exit(1)

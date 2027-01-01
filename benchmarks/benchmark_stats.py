@@ -186,6 +186,6 @@ if timed:
     speedups.sort(key=lambda x: -x[1])
     for name, sp in speedups[:10]:
         print(f"    {sp:7.2f}×  {name}")
-    avg = sum(s for _, s in speedups) / len(speedups)
+    avg = ps.geometric_mean([s for _, s in speedups])  # one extreme ratio cannot dominate
     print(f"\n  Average stats speedup: {avg:.2f}×")
 print()

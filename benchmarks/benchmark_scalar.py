@@ -19,6 +19,7 @@ Requires: rmath compiled and installed in the current venv.
 
 from __future__ import annotations
 
+import statistics
 import math
 import time
 import sys
@@ -610,8 +611,8 @@ if timed:
     print(f"\n  Top 5 speedups:")
     for name, sp in speedups[:5]:
         print(f"    {sp:5.2f}×  {name}")
-    avg = sum(s for _, s in speedups) / len(speedups)
-    print(f"\n  Average speedup: {avg:.2f}×")
+    avg = statistics.geometric_mean([s for _, s in speedups])  # one extreme ratio cannot dominate
+    print(f"\n  Geometric mean speedup: {avg:.2f}×")
 
 print()
 
