@@ -102,8 +102,8 @@ def main() -> None:
     print(f"batch-2 ops vs numpy   N={N:,}   median of {RUNS} runs "
           f"(warmup {WARMUP})   python {sys.version.split()[0]}  numpy {np.__version__}")
     print("ratio = rmath / numpy-as-is   (>1 => rmath slower; numpy col for")
-    print("comparisons is an ndarray, rmath returns a Python list — the")
-    print("np.tolist column shows the same materialization on the numpy side)\n")
+    print("comparisons is an ndarray, rmath's is a VectorBool; the np.tolist")
+    print("column shows what materialising a list costs on the numpy side)\n")
 
     comp = [
         ("cmp  v > scalar",      lambda: v > 0.5,    lambda: na > 0.5,   lambda: (na > 0.5).tolist()),
@@ -117,15 +117,28 @@ def main() -> None:
         ("cmp  vi > v  (mixed)", lambda: vi > v,     lambda: nai > na,   lambda: (nai > na).tolist()),
     ]
 
+    # Scratch copies and neutral operands: repeating an in-place op thousands of
+    # times must not turn the shared inputs (used by later rows) into inf/nan.
+    w, nw = Vector(f64.tolist()), f64.copy()
+    w32, nw32 = Vector32(f32.tolist()), f32.copy()
+    wi, nwi = VectorInt(i64.tolist()), i64.copy()
+    wi32, nwi32 = VectorInt32(i32.tolist()), i32.copy()
+    z, nz = Vector([0.0] * N), np.zeros(N)
+    o, no = Vector([1.0] * N), np.ones(N)
+    z32, nz32 = Vector32([0.0] * N), np.zeros(N, dtype=np.float32)
+    zi, nzi = VectorInt([0] * N), np.zeros(N, dtype=i64.dtype)
+    zi32, nzi32 = VectorInt32([0] * N), np.zeros(N, dtype=np.int32)
+    zl = [0.0] * N
+
     inplace = [
-        ("inpl v += 1.0",   lambda: v.__iadd__(1.0),  lambda: na.__iadd__(1.0), None),
-        ("inpl v += v",     lambda: v.__iadd__(v),    lambda: na.__iadd__(na), None),
-        ("inpl v += list",  lambda: v.__iadd__(lst),  lambda: na.__iadd__(lst), None),
-        ("inpl v /= v",     lambda: v.__itruediv__(v), lambda: na.__itruediv__(na), None),
-        ("inpl v32 += v32", lambda: v32.__iadd__(v32b), lambda: na32.__iadd__(na32b), None),
-        ("inpl vi += vi",   lambda: vi.__iadd__(vip),  lambda: nai.__iadd__(naip), None),
-        ("inpl vi += 1",    lambda: vi.__iadd__(1),    lambda: nai.__iadd__(1), None),
-        ("inpl vi32 += vi32", lambda: vi32.__iadd__(vi32p), lambda: nai32.__iadd__(nai32p), None),
+        ("inpl v += 1.0",   lambda: w.__iadd__(1.0),  lambda: nw.__iadd__(1.0), None),
+        ("inpl v += v",     lambda: w.__iadd__(z),    lambda: nw.__iadd__(nz), None),
+        ("inpl v += list",  lambda: w.__iadd__(zl),   lambda: nw.__iadd__(zl), None),
+        ("inpl v /= v",     lambda: w.__itruediv__(o), lambda: nw.__itruediv__(no), None),
+        ("inpl v32 += v32", lambda: w32.__iadd__(z32), lambda: nw32.__iadd__(nz32), None),
+        ("inpl vi += vi",   lambda: wi.__iadd__(zi),  lambda: nwi.__iadd__(nzi), None),
+        ("inpl vi += 1",    lambda: wi.__iadd__(1),    lambda: nwi.__iadd__(1), None),
+        ("inpl vi32 += vi32", lambda: wi32.__iadd__(zi32), lambda: nwi32.__iadd__(nzi32), None),
     ]
 
     power = [

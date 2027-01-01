@@ -9,6 +9,7 @@ Design: impls stores METHOD NAMES (strings), not bound methods.
 """
 
 from __future__ import annotations
+import copy
 import dataclasses
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -131,7 +132,7 @@ def discover_ops(backends: List[Backend]) -> List[OpSpec]:
     for tag, label, cat, method_name in _BINARY_OPS:
         spec = OpSpec(tag=tag, label=label, category=cat, needs_pair=True)
         for b in backends:
-            if _probe_backend(b, method_name, [1.0, 2.0], arg=b.from_values([2.0])):
+            if _probe_backend(b, method_name, [1.0, 2.0], arg=copy.copy(b).from_values([2.0])):
                 spec.impls[b.name] = method_name
         if len(spec.impls) >= 2:
             ops.append(spec)

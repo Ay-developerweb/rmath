@@ -126,12 +126,11 @@ def _to_numpy(v):
 
 
 def _reference(np_backend, op, a, b):
-    """NumPy reference. std/var are checked as sample statistics (ddof=1): rmath and PyTorch
-    default to it, NumPy's default is ddof=0, and the timing is the same either way."""
+    """NumPy reference. std/var are population statistics (ddof=0) on every backend."""
     if op.tag == "std":
-        return np.asarray(np.std(a, ddof=1))
+        return np.asarray(np.std(a))
     if op.tag == "var":
-        return np.asarray(np.var(a, ddof=1))
+        return np.asarray(np.var(a))
     fn = getattr(np_backend, op.tag)
     if op.tag in ("add", "mul", "matmul"):
         return _to_numpy(fn(a, b))

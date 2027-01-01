@@ -284,6 +284,7 @@ def _mem_worker(side, n, seed):
     d = generate_data(n, seed)
     if side == "rmath":
         v = ingest_rmath(d)
+        del d  # rmath has its own copy; NumPy's side holds the data only once
         c = rm_stage2_clean(v)
         rm_stage3_features(c)
         rm_stage4_stats(c)
@@ -331,7 +332,7 @@ def main():
     args = ap.parse_args()
 
     if args._mem_worker:
-        _mem_worker(args._mem_worker, args.n, args._mem_seed)
+        _mem_worker(args._mem_worker, args.n, args.seed)
         return
 
     N, WARM, TRIALS, SEED = args.n, args.warmup, args.trials, args.seed

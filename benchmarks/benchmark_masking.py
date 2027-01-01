@@ -266,7 +266,7 @@ def build_rows():
     rows.append(("filter (by mask)",
                  "filter_by_mask(list) [50%]",
                  lambda: vx.filter_by_mask(ml50), None,
-                 lambda: x[masks_np["50%"]], None))
+                 lambda: x[np.asarray(ml50)], None))
 
     # -- combined chain --------------------------------------------------
     rows.append(("mask chain",
@@ -289,7 +289,7 @@ def build_rows():
     rows.append(("pipeline ops",
                  "where_ (list mask)",
                  lambda: vx.where_(ml50, vy), None,
-                 lambda: np.where(masks_np["50%"], x, y), None))
+                 lambda: np.where(np.asarray(ml50), x, y), None))
     rows.append(("pipeline ops",
                  "where_ (VectorBool)",
                  lambda: vx.where_(vx > 0.0, vy), None,

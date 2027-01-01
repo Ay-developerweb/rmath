@@ -8,6 +8,7 @@ Sizes: 10K, 100K, 1M, 10M (configurable).
 """
 
 from __future__ import annotations
+import copy
 import dataclasses
 import statistics
 import time
@@ -114,8 +115,8 @@ def run_benchmark(
             backend_pairs = {}
             for b in backends:
                 try:
-                    backend_data[b.name] = b.from_values(test_np.tolist())
-                    backend_pairs[b.name] = b.from_values(shift_np.tolist())
+                    backend_data[b.name] = copy.copy(b).from_values(test_np.tolist())
+                    backend_pairs[b.name] = copy.copy(b).from_values(shift_np.tolist())
                 except Exception:
                     pass
 

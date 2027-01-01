@@ -68,13 +68,15 @@ def main() -> None:
             ][:count]
 
             def numpy_filter(mode: str = "all") -> np.ndarray:
-                mask = np.zeros(size, dtype=bool) if mode == "any" else np.ones(size, dtype=bool)
+                mask = None
                 for _, op, threshold in conditions:
                     if op == "gt":
                         current = raw > threshold
                     else:
                         current = raw < threshold
-                    if mode == "any":
+                    if mask is None:
+                        mask = current
+                    elif mode == "any":
                         mask |= current
                     else:
                         mask &= current

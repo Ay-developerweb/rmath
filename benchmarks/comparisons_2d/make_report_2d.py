@@ -46,6 +46,8 @@ def main():
     sl = {s: s.split("x")[0] + "²" for s in sizes}
 
     def sp(tag, size, ref, who="rmath.Array"):
+        if d.get("correctness", {}).get(tag, {}).get(who) == "FAIL":
+            return None
         c = T.get(tag, {}).get(size, {})
         if c.get(who) and c.get(ref):
             return c[ref] / c[who]
@@ -67,7 +69,9 @@ def main():
       "Element-wise and reduction scaling on `Vector`/`Array` is on the [Element-wise and reductions](/benchmarks-scaling) page.\n")
     w(f"**Machine:** {m['cpus']}-thread Windows laptop, rmath used **{m['rmath_threads']} threads**, all libraries at their default "
       "thread counts. One run, and laptop timings move by tens of percent between runs, so anything within ±10 % is "
-      "counted as a tie. All results agree with NumPy (allclose) on the correctness check. "
+      "counted as a tie. "
+      + ("All results agree with NumPy (allclose) on the correctness check. " if not any(v == "FAIL" for c in d.get("correctness", {}).values() for v in c.values()) else "Results that failed the correctness check are left out. ") +
+      "
       "`solve()` is timed with an identity matrix as `A`, so it measures the factor-and-solve path, not a hard system.\n")
     w("## Summary\n")
     for ref, name in (("NumPy", "NumPy"), ("PyTorch", "PyTorch")):

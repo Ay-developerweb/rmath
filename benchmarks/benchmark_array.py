@@ -210,10 +210,10 @@ if HAS_NUMPY:
           lambda: np.eye(200))
     bench("randn(500,200)",
           lambda: Array.randn(ROWS_LARGE, COLS_LARGE),
-          lambda: np.random.randn(ROWS_LARGE, COLS_LARGE))
+          lambda: np.random.default_rng().standard_normal((ROWS_LARGE, COLS_LARGE)))
     bench("rand_uniform(500,200)",
           lambda: Array.rand_uniform(ROWS_LARGE, COLS_LARGE),
-          lambda: np.random.rand(ROWS_LARGE, COLS_LARGE))
+          lambda: np.random.default_rng().random((ROWS_LARGE, COLS_LARGE)))
 
 # ════════════════════════════════════════════════════════════════════════════
 # 1.5 — Python Baseline (Pure List / array.array)
@@ -376,8 +376,8 @@ ok &= check("transpose round-trip", m1.transpose().transpose().to_flat_list(), m
 record("transpose", ok, 0, 0)
 
 if HAS_NUMPY:
-    sq200 = Array.randn(200, 200)
     np200 = np.random.randn(200, 200)
+    sq200 = Array.from_numpy(np200)  # same matrix on both sides
     bench("matmul 200×200 @ 200×200",
           lambda: sq200 @ sq200,
           lambda: np200 @ np200)
@@ -442,16 +442,17 @@ for name, rm_fn, expected in [
 if HAS_NUMPY:
     # epsilon pre-applied so timed lambdas do only the op itself
     NP_POS = NP_LARGE + 1e-10
+    RM_POS = Array.from_numpy(NP_POS)
     for label, rm_fn, np_fn in [
         ("sin    500×200", lambda: RM_LARGE.sin(),   lambda: np.sin(NP_LARGE)),
         ("cos    500×200", lambda: RM_LARGE.cos(),   lambda: np.cos(NP_LARGE)),
         ("exp    500×200", lambda: RM_LARGE.exp(),   lambda: np.exp(NP_LARGE)),
-        ("log    500×200", lambda: RM_LARGE.log(),   lambda: np.log(NP_POS)),
-        ("sqrt   500×200", lambda: RM_LARGE.sqrt(),  lambda: np.sqrt(NP_POS)),
+        ("log    500×200", lambda: RM_POS.log(),     lambda: np.log(NP_POS)),
+        ("sqrt   500×200", lambda: RM_POS.sqrt(),    lambda: np.sqrt(NP_POS)),
         ("abs    500×200", lambda: RM_LARGE.abs(),   lambda: np.abs(NP_LARGE)),
         ("tanh   500×200", lambda: RM_LARGE.tanh(),  lambda: np.tanh(NP_LARGE)),
         ("floor  500×200", lambda: RM_LARGE.floor(), lambda: np.floor(NP_LARGE)),
-        ("recip  500×200", lambda: RM_LARGE.recip(), lambda: 1.0 / NP_POS),
+        ("recip  500×200", lambda: RM_POS.recip(),   lambda: 1.0 / NP_POS),
     ]:
         bench(label, rm_fn, np_fn)
 
@@ -985,7 +986,7 @@ record("extended methods correctness", ok, 0, 0)
 
 if HAS_NUMPY:
     np_base = np.random.randn(200, 200)
-    rm_base = Array.randn(200, 200)
+    rm_base = Array.from_numpy(np_base)
     NP_SPD = np_base @ np_base.T
     RM_SPD = rm_base @ rm_base.transpose()
     NP_NEG = -NP_LARGE
@@ -1007,7 +1008,7 @@ if HAS_NUMPY:
     bench("argsort flat 100k",      lambda: RM_SHUF.argsort(),       lambda: np.argsort(NP_SHUF, axis=None))
     bench("argsort desc 100k",      lambda: RM_SHUF.argsort_desc(),  lambda: np.argsort(-NP_SHUF, axis=None))
     bench("percentile(50) 100k",    lambda: RM_SHUF.percentile(50.0), lambda: np.percentile(NP_SHUF, 50))
-    bench("topk(10) 100k",          lambda: RM_SHUF.topk(10, True),  lambda: np.partition(NP_SHUF.ravel(), -10)[-10:])
+    bench("topk(10) 100k",          lambda: RM_SHUF.topk(10, True),  lambda: (lambda f: (lambda i: (f[i], i))(np.argpartition(f, -10)[-10:][np.argsort(f[np.argpartition(f, -10)[-10:]])[::-1]]))(NP_SHUF.ravel()))
     bench("unique 100k",            lambda: RM_SHUF.unique(),        lambda: np.unique(NP_SHUF))
     bench("nunique 100k",           lambda: RM_SHUF.nunique(),       lambda: len(np.unique(NP_SHUF)))
     bench("value_counts 100k",      lambda: RM_SHUF.value_counts(),  lambda: np.unique(NP_SHUF, return_counts=True))
@@ -1072,7 +1073,10 @@ if failed:
         if not ok:
             print(f"    ✗  {name}")
 
-timed = [(n, rm, np_ns, py) for n, ok, rm, np_ns, py in results if rm > 0]
+# These two rows compare rmath with rmath, so they stay out of the NumPy figures.
+RMATH_ONLY = ("lazy load_rows", "mmap get_row")
+timed = [(n, rm, np_ns, py) for n, ok, rm, np_ns, py in results
+         if rm > 0 and not n.startswith(RMATH_ONLY)]
 if timed:
     # 1. NumPy Speedups
     sp_np = [(n, np_ns/rm) for n, rm, np_ns, py in timed if np_ns > 0]
@@ -1083,6 +1087,9 @@ if timed:
         sp_np.sort(key=lambda x: -x[1])
         print(f"\n  Top 10 Speedups vs NumPy:")
         for name, sp in sp_np[:10]:
+            print(f"    {sp:7.2f}×  {name}")
+        print(f"\n  10 worst vs NumPy (below 1× rmath is slower):")
+        for name, sp in sp_np[::-1][:10]:
             print(f"    {sp:7.2f}×  {name}")
         
     if sp_py:

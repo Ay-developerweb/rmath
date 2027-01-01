@@ -120,7 +120,7 @@ record("basic central tendency correctness", ok, 0, 0)
 
 # Large-scale benchmarking
 bench("mean() N=1e5 (vs NumPy)", lambda: stats.mean(RM_LARGE), lambda: NP_LARGE.mean(), py_label="numpy")
-bench("median() N=1e5 (vs statistics)", lambda: stats.median(RM_LARGE), lambda: ps.median(PY_LARGE), py_label="std_stat")
+bench("median() N=1e5 (vs NumPy)", lambda: stats.median(RM_LARGE), lambda: np.median(NP_LARGE), py_label="numpy")
 bench("describe() N=1e5 (vs SciPy)", lambda: stats.describe(RM_LARGE), lambda: sp.describe(NP_LARGE))
 bench("iqr() N=1e5 (vs SciPy)", lambda: stats.iqr(RM_LARGE), lambda: sp.iqr(NP_LARGE))
 
@@ -140,7 +140,8 @@ ok &= check("anova", stats.anova_oneway([RM_LARGE, RM_DATA2])[0], sp.f_oneway(NP
 record("inferential correctness", ok, 0, 0)
 
 bench("correlation N=1e5 (vs SciPy)", lambda: stats.correlation(RM_LARGE, RM_DATA2), lambda: sp.pearsonr(NP_LARGE, NP_DATA2))
-bench("spearman N=1e4 (vs SciPy)", lambda: stats.spearman_correlation(RM_LARGE.head(10000), RM_DATA2.head(10000)), lambda: sp.spearmanr(NP_LARGE[:10000], NP_DATA2[:10000]))
+RM_HEAD, RM_HEAD2 = RM_LARGE.head(10000), RM_DATA2.head(10000)
+bench("spearman N=1e4 (vs SciPy)", lambda: stats.spearman_correlation(RM_HEAD, RM_HEAD2), lambda: sp.spearmanr(NP_LARGE[:10000], NP_DATA2[:10000]))
 bench("t_test (Welch) N=1e5 (vs SciPy)", lambda: stats.t_test(RM_LARGE, RM_DATA2), lambda: sp.ttest_ind(NP_LARGE, NP_DATA2, equal_var=False))
 
 # ════════════════════════════════════════════════════════════════════════════

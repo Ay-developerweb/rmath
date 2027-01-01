@@ -250,6 +250,8 @@ vb = rv.Vector([4.0, 5.0, 6.0])
 pa = [1.0, 2.0, 3.0]
 pb = [4.0, 5.0, 6.0]
 
+p_neg = [-1.0, -2.0, -3.0]
+v_neg = rv.Vector(p_neg)
 for op, rm_fn, py_fn, expected in [
     ("v + scalar",       lambda: va + 10.0,   lambda: [x+10   for x in pa], [11.0,12.0,13.0]),
     ("scalar + v",       lambda: 10.0 + va,   lambda: [10+x   for x in pa], [11.0,12.0,13.0]),
@@ -269,8 +271,7 @@ for op, rm_fn, py_fn, expected in [
     ("v ** v",           lambda: va ** vb,    lambda: [a**b   for a,b in zip(pa,pb)], [1.0,32.0,729.0]),
     ("-v (neg)",         lambda: -va,         lambda: [-x     for x in pa], [-1.0,-2.0,-3.0]),
     ("+v (pos)",         lambda: +va,         lambda: [+x     for x in pa], [1.0,2.0,3.0]),
-    ("abs(v)",           lambda: abs(rv.Vector([-1.0,-2.0,-3.0])),
-                         lambda: [abs(x) for x in [-1,-2,-3]], [1.0,2.0,3.0]),
+    ("abs(v)",           lambda: abs(v_neg), lambda: [abs(x) for x in p_neg], [1.0,2.0,3.0]),
 ]:
     ok = check(op, list(rm_fn()), expected)
     record(op, ok, median_ns(rm_fn), median_ns(py_fn))
@@ -347,7 +348,7 @@ for label, rm_fn, py_fn in [
     ("max         N=1e5",   lambda: RM_LARGE.max(),      lambda: max(PY_LARGE)),
     ("variance    N=1e5",   lambda: RM_LARGE.variance(), lambda: statistics.variance(PY_LARGE)),
     ("std_dev     N=1e5",   lambda: RM_LARGE.std_dev(),  lambda: statistics.stdev(PY_LARGE)),
-    ("median      N=1e5",   lambda: RM_LARGE.median(),   lambda: statistics.median(PY_LARGE)),
+    ("median      N=1e5",   lambda: RM_SHUF.median(),    lambda: statistics.median(PY_SHUF)),
     ("dot         N=1e5",   lambda: RM_LARGE.dot(RM_LARGE), lambda: sum(x*x for x in PY_LARGE)),
     ("norm L2     N=1e5",   lambda: RM_LARGE.norm(),     lambda: math.sqrt(sum(x*x for x in PY_LARGE))),
     ("norm L1     N=1e5",   lambda: RM_LARGE.norm_l1(),  lambda: sum(abs(x) for x in PY_LARGE)),
@@ -368,6 +369,20 @@ py3  = [1.0, 2.0, 3.0]
 trig_in  = rv.Vector([0.0, 0.5, 1.0])
 trig_py  = [0.0, 0.5, 1.0]
 
+p_abs = [-1.0, -2.0, -3.0]
+r_abs = rv.Vector(p_abs)
+p_ceil = [1.1, 2.5, 3.9]
+r_ceil = rv.Vector(p_ceil)
+p_round = [1.4, 2.5, 3.6]
+r_round = rv.Vector(p_round)
+p_trunc = [1.9, 2.1, 3.7]
+r_trunc = rv.Vector(p_trunc)
+p_fract = [1.7, 2.3]
+r_fract = rv.Vector(p_fract)
+p_sign = [-2.0, 0.0, 3.0]
+r_sign = rv.Vector(p_sign)
+r_floor = r_ceil
+
 for name, rm_fn, py_fn, expected in [
     ("sqrt",     lambda: pos3.sqrt(),    lambda: [math.sqrt(x) for x in py3],    [math.sqrt(x) for x in py3]),
     ("cbrt",     lambda: pos3.cbrt(),    lambda: [x**(1/3) for x in py3],        [x**(1/3) for x in py3]),
@@ -387,13 +402,13 @@ for name, rm_fn, py_fn, expected in [
     ("log2",     lambda: pos3.log2(),    lambda: [math.log2(x) for x in py3],    [math.log2(x) for x in py3]),
     ("log10",    lambda: pos3.log10(),   lambda: [math.log10(x) for x in py3],   [math.log10(x) for x in py3]),
     ("log1p",    lambda: pos3.log1p(),   lambda: [math.log1p(x) for x in py3],  [math.log1p(x) for x in py3]),
-    ("abs",      lambda: rv.Vector([-1.0,-2.0,-3.0]).abs(), lambda: [1.0,2.0,3.0], [1.0,2.0,3.0]),
-    ("ceil",     lambda: rv.Vector([1.1,2.5,3.9]).ceil(),   lambda: [2.0,3.0,4.0], [2.0,3.0,4.0]),
-    ("floor",    lambda: rv.Vector([1.1,2.5,3.9]).floor(),  lambda: [1.0,2.0,3.0], [1.0,2.0,3.0]),
-    ("round",    lambda: rv.Vector([1.4,2.5,3.6]).round(),  lambda: [1.0,3.0,4.0], [1.0,3.0,4.0]),
-    ("trunc",    lambda: rv.Vector([1.9,2.1,3.7]).trunc(),  lambda: [1.0,2.0,3.0], [1.0,2.0,3.0]),
-    ("fract",    lambda: rv.Vector([1.7,2.3]).fract(),      lambda: [0.7,0.3],      [0.7,0.3]),
-    ("signum",   lambda: rv.Vector([-2.0,0.0,3.0]).signum(),lambda: [-1.0,0.0,1.0],[-1.0,0.0,1.0]),
+    ("abs",      lambda: r_abs.abs(),     lambda: [abs(x) for x in p_abs],        [1.0,2.0,3.0]),
+    ("ceil",     lambda: r_ceil.ceil(),   lambda: [math.ceil(x) for x in p_ceil],  [2.0,3.0,4.0]),
+    ("floor",    lambda: r_floor.floor(), lambda: [math.floor(x) for x in p_ceil], [1.0,2.0,3.0]),
+    ("round",    lambda: r_round.round(), lambda: [round(x) for x in p_round],     [1.0,3.0,4.0]),
+    ("trunc",    lambda: r_trunc.trunc(), lambda: [math.trunc(x) for x in p_trunc],[1.0,2.0,3.0]),
+    ("fract",    lambda: r_fract.fract(), lambda: [x % 1.0 for x in p_fract],      [0.7,0.3]),
+    ("signum",   lambda: r_sign.signum(), lambda: [math.copysign(1.0, x) if x else 0.0 for x in p_sign], [-1.0,0.0,1.0]),
     ("recip",    lambda: pos3.recip(),   lambda: [1/x for x in py3],             [1.0,0.5,1/3]),
     ("pow_scalar(2)", lambda: pos3.pow_scalar(2.0), lambda: [x**2 for x in py3],[1.0,4.0,9.0]),
     ("clamp(1,2)",    lambda: pos3.clamp(1.0,2.0),  lambda: [max(1.0,min(2.0,x)) for x in py3],[1.0,2.0,2.0]),
@@ -472,9 +487,10 @@ bench("filter_by_mask (bool list) N=1e5",
 
 # Vector mask fast path — mask stays in Rust, no Python bool extraction
 RM_MASK = RM_LARGE.gt_mask(50000.0)
+PY_MASK = [x > 50000.0 for x in PY_LARGE]
 bench("filter_by_mask (Vector mask) N=1e5",
       lambda: RM_LARGE.filter_by_mask(RM_MASK),
-      lambda: [x for x in PY_LARGE if x > 50000.0])
+      lambda: list(itertools.compress(PY_LARGE, PY_MASK)))  # both masks prebuilt
 
 
 # ════════════════════════════════════════════════════════════════════════════

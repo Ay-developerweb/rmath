@@ -50,7 +50,7 @@ def row(label, rm_legacy, rm_ab, np_ns):
 
 def main():
     print("=" * 100)
-    print("Legacy Vec<bool> methods  vs  ArrayBool dunders  vs  numpy   (median, batched)")
+    print("ArrayBool methods  vs  numpy   (median, batched)")
     print("=" * 100)
     for k in [1_000, 10_000, 100_000, 1_000_000]:
         np_a = np.random.RandomState(0).randn(k)

@@ -85,7 +85,7 @@ log("Feature Engineering", t0, m0)
 t0, m0 = time.perf_counter(), mem()
 
 def stats(name, arr):
-    print(f"{name}: mean={np.mean(arr):.2f}, std={np.std(arr):.2f}, min={np.min(arr):.2f}, max={np.max(arr):.2f}")
+    print(f"{name}: mean={np.mean(arr):.2f}, std={np.std(arr, ddof=1):.2f}, min={np.min(arr):.2f}, max={np.max(arr):.2f}")
 
 stats("income", income)
 stats("spending", spending)
@@ -125,7 +125,7 @@ log("Correlation", t0, m0)
 t0, m0 = time.perf_counter(), mem()
 
 # segment by age group
-bins = np.digitize(age, [25, 35, 50])
+bins = np.digitize(age, [25, 35, 50], right=True)  # same edges as the rmath script
 
 for group in range(4):
     mask = bins == group
