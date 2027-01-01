@@ -205,9 +205,9 @@ def suite_sorting():
     case("sorting", "percentile(95)", lambda: A.percentile(95.0), lambda: np.percentile(x, 95.0), size=s)
     k = 100
     case("sorting", "topk(100)", lambda: A.topk(k),
-         lambda: np.sort(x)[::-1][:k], size=s,
+         lambda: np.sort(np.partition(x, -k)[-k:])[::-1], size=s,
          cmp=lambda a, b: relerr(np.sort(to_np(a[0]).ravel())[::-1], b),
-         note="reference sorts everything; an argpartition is faster in NumPy but returns no order")
+         note="NumPy: partition, then sort the k largest (values only; rmath also returns indices)")
     ints = RNG.integers(0, 1000, size=n).astype(np.float64)
     AI = rm.Array.from_numpy(ints)
     case("sorting", "unique (1000 distinct)", lambda: AI.unique(), lambda: np.unique(ints), size=s)

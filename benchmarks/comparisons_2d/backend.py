@@ -290,7 +290,7 @@ class RmathArrayBackend2D(Backend2D):
     def zeros(self, r, c): return self.rmath.Array.zeros(r, c)
     def ones(self, r, c): return self.rmath.Array.ones(r, c)
     def eye(self, n): return self.rmath.Array.eye(n)
-    def rand(self, r, c): return self.rmath.Array.rand(r, c)
+    def rand(self, r, c): return self.rmath.Array.randn(r, c)
     def matmul(self, a, b): return a.matmul(b)
     def transpose(self, a): return a.t()
     def reshape(self, a, r, c): return a.reshape([r, c])

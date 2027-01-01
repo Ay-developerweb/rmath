@@ -24,6 +24,7 @@ def timer(fn, warmup=3, runs=20):
     return times[len(times) // 2]
 
 # ── Import rmath ──────────────────────────────────────────────────────────
+import numpy as np
 from rmath import Tensor, Array
 
 # ── Try importing PyTorch ─────────────────────────────────────────────────
@@ -110,191 +111,72 @@ def check_randn():
 
 check("Tensor.randn", check_randn)
 
+# Inputs are built once, outside the timed functions, and are identical on both
+# sides, so a row times the operation and not random number generation.
+rng = np.random.default_rng(0)
+
+def pair(*shape, grad=False, data=None):
+    x = rng.standard_normal(shape) if data is None else data
+    r = Tensor(x, requires_grad=grad)
+    p = torch.tensor(x, dtype=torch.float64, requires_grad=grad) if HAS_TORCH else None
+    return r, p
+
+def zero(*ts):
+    for t in ts:
+        t.zero_grad()
+
+def zero_pt(*ts):
+    for t in ts:
+        t.grad = None
+
+def row(label, rm_fn, pt_fn):
+    bench(label, rm_fn, pt_fn if HAS_TORCH else None)
+
 # ── Forward pass ──────────────────────────────────────────────────────────
 
 section("2. Forward Pass (no grad)")
 
 SIZE = 200
+(a, pa), (b, pb) = pair(SIZE, SIZE), pair(SIZE, SIZE)
 
-def rm_add():
-    a = Tensor.randn(SIZE, SIZE)
-    b = Tensor.randn(SIZE, SIZE)
-    return a + b
-
-def pt_add():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    b = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    return a + b
-
-bench(f"add {SIZE}×{SIZE}", rm_add, pt_add if HAS_TORCH else None)
-
-def rm_mul():
-    a = Tensor.randn(SIZE, SIZE)
-    b = Tensor.randn(SIZE, SIZE)
-    return a * b
-
-def pt_mul():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    b = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    return a * b
-
-bench(f"mul {SIZE}×{SIZE}", rm_mul, pt_mul if HAS_TORCH else None)
-
-def rm_matmul():
-    a = Tensor.randn(SIZE, SIZE)
-    b = Tensor.randn(SIZE, SIZE)
-    return a @ b
-
-def pt_matmul():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    b = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    return a @ b
-
-bench(f"matmul {SIZE}×{SIZE}", rm_matmul, pt_matmul if HAS_TORCH else None)
-
-def rm_sigmoid():
-    a = Tensor.randn(SIZE, SIZE)
-    return a.sigmoid()
-
-def pt_sigmoid():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    return torch.sigmoid(a)
-
-bench(f"sigmoid {SIZE}×{SIZE}", rm_sigmoid, pt_sigmoid if HAS_TORCH else None)
-
-def rm_tanh():
-    a = Tensor.randn(SIZE, SIZE)
-    return a.tanh()
-
-def pt_tanh():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    return torch.tanh(a)
-
-bench(f"tanh {SIZE}×{SIZE}", rm_tanh, pt_tanh if HAS_TORCH else None)
-
-def rm_exp():
-    a = Tensor.randn(SIZE, SIZE)
-    return a.exp()
-
-def pt_exp():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    return torch.exp(a)
-
-bench(f"exp {SIZE}×{SIZE}", rm_exp, pt_exp if HAS_TORCH else None)
+row(f"add {SIZE}×{SIZE}", lambda: a + b, lambda: pa + pb)
+row(f"mul {SIZE}×{SIZE}", lambda: a * b, lambda: pa * pb)
+row(f"matmul {SIZE}×{SIZE}", lambda: a @ b, lambda: pa @ pb)
+row(f"sigmoid {SIZE}×{SIZE}", lambda: a.sigmoid(), lambda: torch.sigmoid(pa))
+row(f"tanh {SIZE}×{SIZE}", lambda: a.tanh(), lambda: torch.tanh(pa))
+row(f"exp {SIZE}×{SIZE}", lambda: a.exp(), lambda: torch.exp(pa))
 
 # ── Forward pass with grad ────────────────────────────────────────────────
 
 section("3. Forward Pass (with grad tracking)")
 
-def rm_add_grad():
-    a = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    b = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    return a + b
+(g, pg), (h, ph) = pair(SIZE, SIZE, grad=True), pair(SIZE, SIZE, grad=True)
 
-def pt_add_grad():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    b = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    return a + b
-
-bench(f"add (grad) {SIZE}×{SIZE}", rm_add_grad, pt_add_grad if HAS_TORCH else None)
-
-def rm_chain_grad():
-    a = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    b = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    c = (a * b).sigmoid()
-    return c.sum()
-
-def pt_chain_grad():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    b = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    c = (a * b).sigmoid()
-    return c.sum()
-
-bench(f"mul→sigmoid→sum (grad) {SIZE}×{SIZE}", rm_chain_grad, pt_chain_grad if HAS_TORCH else None)
+row(f"add (grad) {SIZE}×{SIZE}", lambda: g + h, lambda: pg + ph)
+row(f"mul→sigmoid→sum (grad) {SIZE}×{SIZE}",
+    lambda: (g * h).sigmoid().sum(), lambda: (pg * ph).sigmoid().sum())
 
 # ── Backward pass ─────────────────────────────────────────────────────────
 
 section("4. Backward Pass")
 
-def rm_backward_add():
-    a = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    b = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    c = (a + b).sum()
-    c.backward()
+def backward(label, rm_loss, pt_loss, leaves, pt_leaves):
+    def rm_fn():
+        zero(*leaves)
+        rm_loss().backward()
+    def pt_fn():
+        zero_pt(*pt_leaves)
+        pt_loss().backward()
+    row(label, rm_fn, pt_fn)
 
-def pt_backward_add():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    b = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    c = (a + b).sum()
-    c.backward()
-
-bench(f"add→sum→backward {SIZE}×{SIZE}", rm_backward_add, pt_backward_add if HAS_TORCH else None)
-
-def rm_backward_mul():
-    a = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    b = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    c = (a * b).sum()
-    c.backward()
-
-def pt_backward_mul():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    b = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    c = (a * b).sum()
-    c.backward()
-
-bench(f"mul→sum→backward {SIZE}×{SIZE}", rm_backward_mul, pt_backward_mul if HAS_TORCH else None)
-
-def rm_backward_sigmoid():
-    a = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    c = a.sigmoid().sum()
-    c.backward()
-
-def pt_backward_sigmoid():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    c = torch.sigmoid(a).sum()
-    c.backward()
-
-bench(f"sigmoid→sum→backward {SIZE}×{SIZE}", rm_backward_sigmoid, pt_backward_sigmoid if HAS_TORCH else None)
-
-def rm_backward_tanh():
-    a = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    c = a.tanh().sum()
-    c.backward()
-
-def pt_backward_tanh():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    c = torch.tanh(a).sum()
-    c.backward()
-
-bench(f"tanh→sum→backward {SIZE}×{SIZE}", rm_backward_tanh, pt_backward_tanh if HAS_TORCH else None)
-
-def rm_backward_matmul():
-    a = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    b = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    c = (a @ b).sum()
-    c.backward()
-
-def pt_backward_matmul():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    b = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    c = (a @ b).sum()
-    c.backward()
-
-bench(f"matmul→sum→backward {SIZE}×{SIZE}", rm_backward_matmul, pt_backward_matmul if HAS_TORCH else None)
-
-def rm_backward_div():
-    a = Tensor.randn(SIZE, SIZE, requires_grad=True)
-    b = Tensor.ones(SIZE, SIZE, requires_grad=True) * 2.0
-    c = (a / b).sum()
-    c.backward()
-
-def pt_backward_div():
-    a = torch.randn(SIZE, SIZE, dtype=torch.float64, requires_grad=True)
-    b = torch.full((SIZE, SIZE), 2.0, dtype=torch.float64, requires_grad=True)
-    c = (a / b).sum()
-    c.backward()
-
-bench(f"div→sum→backward {SIZE}×{SIZE}", rm_backward_div, pt_backward_div if HAS_TORCH else None)
+two, two_pt = [g, h], [pg, ph]
+backward(f"add→sum→backward {SIZE}×{SIZE}", lambda: (g + h).sum(), lambda: (pg + ph).sum(), two, two_pt)
+backward(f"mul→sum→backward {SIZE}×{SIZE}", lambda: (g * h).sum(), lambda: (pg * ph).sum(), two, two_pt)
+backward(f"sigmoid→sum→backward {SIZE}×{SIZE}", lambda: g.sigmoid().sum(), lambda: torch.sigmoid(pg).sum(), [g], [pg])
+backward(f"tanh→sum→backward {SIZE}×{SIZE}", lambda: g.tanh().sum(), lambda: torch.tanh(pg).sum(), [g], [pg])
+backward(f"matmul→sum→backward {SIZE}×{SIZE}", lambda: (g @ h).sum(), lambda: (pg @ ph).sum(), two, two_pt)
+q, pq = pair(grad=True, data=np.full((SIZE, SIZE), 2.0))
+backward(f"div→sum→backward {SIZE}×{SIZE}", lambda: (g / q).sum(), lambda: (pg / pq).sum(), [g, q], [pg, pq])
 
 # ── Correctness checks ───────────────────────────────────────────────────
 
@@ -396,72 +278,18 @@ check("chain rule: sigmoid(x²)", check_chain)
 
 section("6. Training Loop Simulation")
 
-def rm_training_step():
-    # Simple: y = Wx, loss = (y - target)², backward, update
-    W = Tensor.randn(50, 50, requires_grad=True)
-    x = Tensor.randn(50, 1)
-    target = Tensor.randn(50, 1)
-    
-    y = W @ x
-    diff = y - target
-    loss = (diff * diff).sum()
-    loss.backward()
-
-def pt_training_step():
-    W = torch.randn(50, 50, dtype=torch.float64, requires_grad=True)
-    x = torch.randn(50, 1, dtype=torch.float64)
-    target = torch.randn(50, 1, dtype=torch.float64)
-    
-    y = W @ x
-    diff = y - target
-    loss = (diff * diff).sum()
-    loss.backward()
-
-bench("training step 50×50", rm_training_step, pt_training_step if HAS_TORCH else None)
-
-def rm_training_100():
-    W = Tensor.randn(100, 100, requires_grad=True)
-    x = Tensor.randn(100, 1)
-    target = Tensor.randn(100, 1)
-    y = W @ x
-    diff = y - target
-    loss = (diff * diff).sum()
-    loss.backward()
-
-def pt_training_100():
-    W = torch.randn(100, 100, dtype=torch.float64, requires_grad=True)
-    x = torch.randn(100, 1, dtype=torch.float64)
-    target = torch.randn(100, 1, dtype=torch.float64)
-    y = W @ x
-    diff = y - target
-    loss = (diff * diff).sum()
-    loss.backward()
-
-bench("training step 100×100", rm_training_100, pt_training_100 if HAS_TORCH else None)
+for n in (50, 100):
+    (W, pW), (x, px), (y, py) = pair(n, n, grad=True), pair(n, 1), pair(n, 1)
+    backward(f"training step {n}×{n}",
+             lambda: ((W @ x - y) * (W @ x - y)).sum(), lambda: ((pW @ px - py) * (pW @ px - py)).sum(),
+             [W], [pW])
 
 # ── Shape ops ─────────────────────────────────────────────────────────────
 
 section("7. Shape Operations")
 
-def rm_reshape():
-    t = Tensor.randn(SIZE, SIZE)
-    return t.reshape([SIZE * SIZE])
-
-def pt_reshape():
-    t = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    return t.reshape(SIZE * SIZE)
-
-bench(f"reshape {SIZE}×{SIZE}→flat", rm_reshape, pt_reshape if HAS_TORCH else None)
-
-def rm_transpose():
-    t = Tensor.randn(SIZE, SIZE)
-    return t.transpose()
-
-def pt_transpose():
-    t = torch.randn(SIZE, SIZE, dtype=torch.float64)
-    return t.T.contiguous()
-
-bench(f"transpose {SIZE}×{SIZE}", rm_transpose, pt_transpose if HAS_TORCH else None)
+row(f"reshape {SIZE}×{SIZE}→flat", lambda: a.reshape([SIZE * SIZE]), lambda: pa.reshape(SIZE * SIZE))
+row(f"transpose {SIZE}×{SIZE}", lambda: a.transpose(), lambda: pa.T)  # both are views
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Summary
