@@ -3334,6 +3334,19 @@ impl Array {
     pub fn __len__(&self) -> usize {
         self.nrows()
     }
+
+    /// The truth of a one-element array. Any other size, empty included,
+    /// raises, as it does for a mask.
+    pub fn __bool__(&self) -> PyResult<bool> {
+        if self.len() == 1 {
+            Ok(self.get(&vec![0; self.shape.len()]) != 0.0)
+        } else {
+            Err(pyo3::exceptions::PyValueError::new_err(format!(
+                "The truth value of an Array with {} element(s) is ambiguous; use len() or .size to test for emptiness, or (a != 0).all() / .any()",
+                self.len()
+            )))
+        }
+    }
 }
 
 /// Recursively nest a flat buffer into Python lists following `shape`.
