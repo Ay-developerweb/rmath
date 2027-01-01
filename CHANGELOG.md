@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Behaviour changes
 - `arange`, `range` and `linspace` on `Array` return a 1-D array of shape `(n,)`, as their docs and NumPy say, not `(1, n)`. If you need the row matrix, add `.reshape([1, -1])`.
+- On a single-column matrix, a 1-D boolean mask keeps rows and returns `(k, 1)`, not a flat array.
 
 ### Added
 - `ra.column_stack` puts 1-D and 2-D arrays side by side
@@ -23,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `svd`, `rank` and `pseudo_inv` raise `ValueError`, instead of crashing, for input that is not 2-D or holds NaN or infinity
 
 ### Changed
+- `copy()` of a column or transposed view copies the data once instead of twice
 - Column views such as `a[:, 0]` are faster to compare and copy; `isnan`, `isfinite` and `isinf` use all threads
 - `Vector(VectorInt)` and `Vector(VectorBool)` are much faster, as are `synth` missing values and outliers
 - `choice` without repeats is faster when it takes a large share of the values

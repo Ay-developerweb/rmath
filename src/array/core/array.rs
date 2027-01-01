@@ -3065,6 +3065,10 @@ impl Array {
 
     /// Create a deep copy of the array.
     pub fn copy(&self) -> Self {
+        // Gathering a view already makes a new buffer; do not copy that again.
+        if !self.is_contiguous() {
+            return self.to_contiguous();
+        }
         if self.is_f32() {
             let data = self.to_vec_f32();
             Self::from_flat_f32(data, self.shape.clone())
