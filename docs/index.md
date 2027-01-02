@@ -35,13 +35,13 @@ features:
 
 ## Performance
 
-| Operation (2-core cloud VM) | Size | vs NumPy |
+| Operation (8-thread laptop, rmath 0.2.5) | Size | vs NumPy |
 |-----------|------|---------|
-| Standard deviation | 10M floats | 7x faster |
-| Sum, mean | 10M floats | 1.9x faster |
-| `sin` | 10M floats | 2.8x faster |
-| Matrix multiply | 1024², 2048² | 1.7x faster here; on par with NumPy on a 4-core laptop |
-| FFT, transpose, point-cloud multiply | large | slower today |
+| Standard deviation | 10M floats | 9x faster |
+| `sin` | 10M floats | 5.8x faster |
+| Sum | 10M floats | 3.8x faster |
+| Matrix multiply | 1024², 2048² | on par |
+| `eigh`, `topk`, `inv` | large | slower |
 
 Measured, with the losses listed: [Vector and element-wise benchmarks](/benchmarks) · [Matrix, N-D and Tensor benchmarks](/benchmarks-matrix).
 

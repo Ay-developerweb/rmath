@@ -6,21 +6,21 @@ title: Element-wise and reduction benchmarks
 
 45 element-wise and reduction operations on `Vector` and `Array`, from 10 thousand to 10 million elements, against NumPy and plain Python lists. Each number is one call, the median of a few repeats, and the result stays an rmath or NumPy object (nothing is exported). Produced by [`benchmarks/scaling/run_scaling.py`](https://github.com/Ay-developerweb/rmath/blob/main/benchmarks/scaling/run_scaling.py). Matrix, N-D and Tensor workloads are on the [Matrix benchmarks](/benchmarks-matrix) page.
 
-**Machine:** 8-thread Windows laptop (Windows-11-10.0.26300-SP0), Python 3.13.5, NumPy 2.5.2, release wheel of rmath 0.2.0. rmath used **8 threads**. NumPy's element-wise functions run on **one** thread, so a large part of rmath's lead at big sizes is parallelism: on a machine with fewer cores the lead is smaller (run with `--threads 2` to see it). One run on a laptop, so individual timings move by tens of percent between runs; treat anything within ±10 % as a tie.
+**Machine:** 8 logical CPUs (Windows-11-10.0.26300-SP0), Python 3.13.5, NumPy 2.6.0, release wheel of rmath 0.2.5. rmath used **8 threads**. NumPy's element-wise functions run on **one** thread, so a large part of rmath's lead at big sizes is parallelism: on a machine with fewer cores the lead is smaller (run with `--threads 2` to see it). One run on a laptop, so individual timings move by tens of percent between runs; treat anything within ±10 % as a tie.
 
 ## Summary: `Array` against NumPy
 
 | Size | rmath faster | tie | rmath slower | Geometric-mean speed-up |
 |---|---:|---:|---:|---:|
-| 10K | 21 | 11 | 13 | 1.37× |
-| 100K | 34 | 2 | 9 | 2.05× |
-| 1M | 42 | 3 | 0 | 3.39× |
-| 10M | 44 | 0 | 1 | 4.22× |
+| 10K | 17 | 12 | 16 | 1.18× |
+| 100K | 34 | 1 | 10 | 2.25× |
+| 1M | 44 | 0 | 1 | 3.68× |
+| 10M | 44 | 0 | 1 | 3.62× |
 
-- **At 10 million elements** rmath is faster on 44 of 45 operations (geometric mean 4.2×). Biggest gains: `pow(3)` 60×, `exp2()` 21×, `cos()` 16×, `sin()` 13×, `exp()` 11×. Slower than NumPy: `norm()` (0.81×).
-- **At 10 thousand elements** it is a different picture: 21 faster, 11 ties, 13 slower (slowest: `ceil()`, `floor()`, `sub`, `add`). A Python call into Rust costs a few microseconds, which dominates when the work itself takes about ten. From about 100 thousand elements up, rmath is ahead on most operations.
-- **Against plain Python lists** at 1 million elements, `Array` is 68× faster (geometric mean).
-- **`Vector` and `Array` behave alike**: at 10 million elements `Vector` is faster than NumPy on 43 of 45 operations (geometric mean 4.2×).
+- **At 10 million elements** rmath is faster on 44 of 45 operations (geometric mean 3.6×). Biggest gains: `pow(3)` 24×, `exp2()` 17×, `var()` 11×, `tanh()` 10×, `std()` 10×. Slower than NumPy: `round()` (0.75×).
+- **At 10 thousand elements** it is a different picture: 17 faster, 12 ties, 16 slower (slowest: `round()`, `floor()`, `ceil()`, `argmin()`). A Python call into Rust costs a few microseconds, which dominates when the work itself takes about ten. From about 100 thousand elements up, rmath is ahead on most operations.
+- **Against plain Python lists** at 1 million elements, `Array` is 62× faster (geometric mean).
+- **`Vector` and `Array` behave alike**: at 10 million elements `Vector` is faster than NumPy on 40 of 41 operations (geometric mean 3.8×).
 - **Numerics:** every operation agrees with NumPy within 1e-5 on the sampled checks.
 
 ## Speed-up against NumPy, by operation
@@ -31,56 +31,56 @@ title: Element-wise and reduction benchmarks
 
 | Operation | 10K | 100K | 1M | 10M | rmath at 10M | NumPy at 10M |
 |---|---:|---:|---:|---:|---:|---:|
-| `abs()` | **0.84×** | 1.38× | 2.37× | 2.69× | 15.4 ms | 41.3 ms |
-| `neg()` | 1.03× | **0.59×** | 2.40× | 3.47× | 12.4 ms | 42.9 ms |
-| `sqrt()` | **0.64×** | 1.24× | 1.87× | 2.74× | 17.0 ms | 46.6 ms |
-| `exp()` | 4.11× | 10.1× | 7.67× | 11.4× | 20.8 ms | 236.5 ms |
-| `log()` | 1.61× | 4.98× | 7.78× | 8.49× | 26.6 ms | 225.6 ms |
-| `sin()` | 3.18× | 8.86× | 10.1× | 12.6× | 15.9 ms | 200.6 ms |
-| `cos()` | 4.15× | 9.63× | 8.07× | 15.6× | 16.3 ms | 254.4 ms |
-| `tan()` | 1.00× | 2.15× | 3.58× | 5.77× | 58.2 ms | 335.5 ms |
-| `tanh()` | 2.77× | 10.8× | 8.80× | 8.97× | 39.8 ms | 357.4 ms |
-| `sigmoid()` | 4.81× | 4.87× | 3.77× | 2.97× | 113.3 ms | 336.4 ms |
-| `floor()` | **0.25×** | **0.70×** | 1.53× | 2.49× | 16.7 ms | 41.7 ms |
-| `ceil()` | **0.19×** | **0.36×** | 1.46× | 1.92× | 21.4 ms | 41.2 ms |
-| `round()` | **0.54×** | **0.45×** | 1.91× | 1.98× | 21.0 ms | 41.5 ms |
-| `signum()` | 1.25× | 1.22× | 3.09× | 4.11× | 12.8 ms | 52.4 ms |
-| `recip()` | 1.09× | 1.24× | 1.98× | 2.55× | 11.5 ms | 29.3 ms |
-| `exp2()` | 4.77× | 8.54× | 8.52× | 21.5× | 37.7 ms | 811.2 ms |
-| `log2()` | 1.84× | 3.55× | 4.19× | 7.04× | 75.0 ms | 527.9 ms |
-| `log10()` | 0.98× | 2.56× | 4.44× | 4.40× | 53.0 ms | 233.3 ms |
-| `log1p()` | 1.02× | 2.44× | 3.00× | 3.52× | 63.2 ms | 222.4 ms |
-| `expm1()` | 1.09× | 3.08× | 4.06× | 6.64× | 56.7 ms | 376.8 ms |
-| `cbrt()` | **0.81×** | 1.64× | 4.09× | 4.96× | 155.5 ms | 771.6 ms |
-| `sinh()` | 1.88× | 1.95× | 4.00× | 5.58× | 67.3 ms | 375.6 ms |
-| `cosh()` | 1.02× | 3.40× | 3.66× | 4.12× | 77.0 ms | 317.8 ms |
-| `asin()` | 1.03× | 2.26× | 4.17× | 5.27× | 62.3 ms | 328.5 ms |
-| `acos()` | 1.33× | 2.74× | 2.98× | 5.69× | 63.8 ms | 362.9 ms |
-| `atan()` | 1.05× | 2.43× | 4.97× | 5.14× | 63.4 ms | 325.7 ms |
-| `sort()` | **0.61×** | 1.26× | 1.31× | 1.65× | 339.3 ms | 561.2 ms |
-| `pow(2)` | 4.51× | 6.09× | 6.51× | 4.89× | 10.4 ms | 51.0 ms |
-| `pow(3)` | 40.7× | 25.3× | 35.4× | 59.5× | 12.6 ms | 749.1 ms |
-| `pow(0.5)` | **0.65×** | 1.05× | 2.10× | 3.00× | 15.5 ms | 46.4 ms |
-| `add` | **0.52×** | 1.20× | 2.12× | 3.22× | 13.8 ms | 44.3 ms |
-| `sub` | **0.38×** | 1.04× | 2.52× | 2.99× | 12.0 ms | 35.8 ms |
-| `mul` | **0.53×** | **0.64×** | 2.57× | 2.58× | 15.5 ms | 40.1 ms |
-| `div` | 0.98× | 1.35× | 2.18× | 2.80× | 12.9 ms | 36.1 ms |
+| `abs()` | **0.79×** | 1.21× | 2.88× | 2.43× | 12.0 ms | 29.2 ms |
+| `neg()` | **0.72×** | **0.67×** | 2.51× | 2.41× | 10.9 ms | 26.4 ms |
+| `sqrt()` | 1.03× | 1.42× | 2.19× | 2.51× | 10.6 ms | 26.6 ms |
+| `exp()` | 2.09× | 5.66× | 8.67× | 6.97× | 11.2 ms | 78.1 ms |
+| `log()` | 1.64× | 4.68× | 7.94× | 6.41× | 16.1 ms | 103.4 ms |
+| `sin()` | 2.45× | 4.44× | 7.78× | 8.30× | 12.0 ms | 99.5 ms |
+| `cos()` | 2.90× | 8.02× | 12.6× | 7.19× | 11.8 ms | 84.7 ms |
+| `tan()` | 1.02× | 4.76× | 2.50× | 3.78× | 33.3 ms | 126.0 ms |
+| `tanh()` | 3.06× | 12.7× | 13.1× | 10.1× | 13.7 ms | 138.1 ms |
+| `sigmoid()` | 2.68× | 2.79× | 4.33× | 3.51× | 81.1 ms | 284.7 ms |
+| `floor()` | **0.20×** | **0.75×** | 1.70× | 2.20× | 10.1 ms | 22.1 ms |
+| `ceil()` | **0.21×** | **0.59×** | 1.94× | 2.13× | 10.1 ms | 21.5 ms |
+| `round()` | **0.07×** | **0.17×** | **0.89×** | **0.75×** | 49.5 ms | 36.9 ms |
+| `signum()` | 1.49× | 1.96× | 2.22× | 3.74× | 11.6 ms | 43.2 ms |
+| `recip()` | 1.07× | 1.65× | 2.23× | 3.32× | 11.9 ms | 39.5 ms |
+| `exp2()` | 4.40× | 17.5× | 12.4× | 16.7× | 33.7 ms | 562.3 ms |
+| `log2()` | 1.04× | 3.74× | 4.31× | 3.92× | 73.1 ms | 286.3 ms |
+| `log10()` | 1.01× | 4.70× | 3.45× | 3.90× | 47.7 ms | 186.4 ms |
+| `log1p()` | 1.04× | 2.18× | 4.12× | 4.39× | 51.3 ms | 225.1 ms |
+| `expm1()` | 1.01× | 4.05× | 4.31× | 4.79× | 53.9 ms | 258.3 ms |
+| `cbrt()` | **0.53×** | 2.99× | 4.20× | 4.84× | 131.7 ms | 637.8 ms |
+| `sinh()` | 1.03× | 1.90× | 3.95× | 3.66× | 35.3 ms | 129.3 ms |
+| `cosh()` | 0.96× | 3.70× | 3.83× | 3.42× | 39.8 ms | 136.2 ms |
+| `asin()` | 1.05× | 2.51× | 5.02× | 3.83× | 37.8 ms | 144.9 ms |
+| `acos()` | 1.07× | 6.32× | 5.88× | 4.11× | 34.1 ms | 140.5 ms |
+| `atan()` | 1.04× | 4.06× | 5.34× | 3.69× | 38.0 ms | 140.3 ms |
+| `sort()` | **0.52×** | 1.16× | 1.26× | 1.21× | 190.7 ms | 230.9 ms |
+| `pow(2)` | 4.42× | 10.00× | 3.79× | 5.26× | 10.9 ms | 57.6 ms |
+| `pow(3)` | 38.5× | 65.6× | 23.5× | 24.0× | 11.6 ms | 277.3 ms |
+| `pow(0.5)` | **0.52×** | 1.37× | 2.97× | 2.64× | 10.8 ms | 28.5 ms |
+| `add` | **0.57×** | **0.87×** | 2.43× | 2.29× | 13.6 ms | 31.1 ms |
+| `sub` | **0.64×** | **0.81×** | 2.19× | 1.86× | 15.6 ms | 29.0 ms |
+| `mul` | **0.59×** | 1.00× | 1.95× | 2.05× | 14.6 ms | 30.0 ms |
+| `div` | **0.86×** | 1.20× | 2.22× | 2.11× | 14.4 ms | 30.5 ms |
 
 ### Reductions
 
 | Operation | 10K | 100K | 1M | 10M | rmath at 10M | NumPy at 10M |
 |---|---:|---:|---:|---:|---:|---:|
-| `sum()` | 2.83× | 1.85× | 3.70× | 2.73× | 8.8 ms | 23.9 ms |
-| `mean()` | 2.70× | 2.13× | 4.01× | 4.26× | 4.8 ms | 20.3 ms |
-| `min()` | 1.19× | **0.56×** | 1.26× | 1.91× | 4.2 ms | 7.9 ms |
-| `max()` | 1.05× | **0.54×** | 1.64× | 1.48× | 7.0 ms | 10.5 ms |
-| `std()` | 6.10× | 3.74× | 10.7× | 9.45× | 11.1 ms | 104.6 ms |
-| `var()` | 5.62× | 2.22× | 10.5× | 11.0× | 8.9 ms | 97.5 ms |
-| `argmin()` | **0.55×** | **0.33×** | 0.93× | 1.89× | 7.7 ms | 14.4 ms |
-| `argmax()` | **0.54×** | **0.33×** | 0.97× | 1.67× | 8.2 ms | 13.7 ms |
-| `norm()` | 1.16× | 3.53× | 1.05× | **0.81×** | 6.7 ms | 5.5 ms |
-| `prod()` | 1.26× | 3.97× | 3.42× | 2.90× | 9.5 ms | 27.5 ms |
-| `median()` | 2.72× | 3.70× | 2.85× | 2.68× | 73.6 ms | 197.0 ms |
+| `sum()` | 1.82× | 1.72× | 3.97× | 4.97× | 3.1 ms | 15.7 ms |
+| `mean()` | 3.67× | 2.12× | 3.50× | 4.89× | 3.2 ms | 15.7 ms |
+| `min()` | **0.67×** | **0.60×** | 2.51× | 2.78× | 3.1 ms | 8.7 ms |
+| `max()` | **0.79×** | **0.60×** | 2.08× | 2.11× | 3.1 ms | 6.6 ms |
+| `std()` | 6.03× | 3.00× | 16.1× | 10.1× | 6.8 ms | 68.5 ms |
+| `var()` | 5.75× | 2.85× | 15.9× | 10.8× | 6.5 ms | 70.3 ms |
+| `argmin()` | **0.38×** | **0.34×** | 1.25× | 2.03× | 3.7 ms | 7.4 ms |
+| `argmax()` | **0.42×** | **0.34×** | 2.06× | 2.20× | 3.6 ms | 7.9 ms |
+| `norm()` | 2.21× | 3.75× | 1.43× | 1.25× | 4.0 ms | 5.0 ms |
+| `prod()` | 1.12× | 3.66× | 3.95× | 2.51× | 8.7 ms | 21.9 ms |
+| `median()` | 3.00× | 2.91× | 1.99× | 1.99× | 76.4 ms | 152.4 ms |
 
 ## Reproduce
 

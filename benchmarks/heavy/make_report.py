@@ -122,7 +122,7 @@ w("")
 ref_rows = sorted((r for r in good if r["reference"] != "python"), key=lambda r: r["speedup"])
 w("**Biggest wins over NumPy/SciPy:** " + "; ".join(f"{r['case']} ({x(r['speedup'])})" for r in reversed(ref_rows[-5:])) + ".")
 w("")
-w("**Biggest gaps:** " + "; ".join(f"{r['case']} ({x(r['speedup'])})" for r in ref_rows[:5]) + ". These are real performance gaps, not noise, and are listed again below.")
+w("**Biggest gaps:** " + "; ".join(f"{r['case']} ({x(r['speedup'])})" for r in ref_rows[:5]) + ". They are listed again below.")
 w("")
 w("::: info How to read the numbers")
 w("**Speed-up = reference time ÷ rmath time.** 3× means rmath finished in a third of the time; 0.5× means it took twice as long. "
@@ -136,7 +136,8 @@ w("|---|---|")
 w(f"| CPU | {m['cpu']} |")
 w(f"| Threads | {m['logical_cpus']} logical CPUs, "
   f"{'default thread pools for every library' if m['threads_pinned']=='default' else str(m['threads_pinned'])+' thread(s) pinned for every library'} |")
-w(f"| Memory | {m['memory_gb']} GB |")
+if m.get("memory_gb"):
+    w(f"| Memory | {m['memory_gb']} GB |")
 w(f"| OS / Python | {m['os']}, Python {m['python']} |")
 w(f"| NumPy / SciPy | {m['numpy']} / {m['scipy']} (BLAS: {m['numpy_blas']}) |")
 w(f"| rmath | {m['rmath']}, **release profile built exactly as the published wheels are** (no `target-cpu=native`; AVX2/FMA are picked at run time) |")
@@ -144,7 +145,7 @@ w("")
 w("- Inputs are created, and converted into rmath types, **outside** the timed region. Conversion cost is measured separately in the interop table.")
 w("- Each case runs once to warm up, then repeatedly (about 1.2 s of timing per library, 3 to 15 repetitions). The table shows the **median**; the garbage collector is off while timing.")
 w("- Both libraries return a new object each call, so allocation is part of the measurement for both.")
-w("- This is a small 2-core virtual machine. NumPy's BLAS and rmath's Rayon pool both see only 2 cores here, so parallel speed-ups are modest compared with a many-core workstation.")
+w("- This is one run on one machine. Timings move between runs, so treat close results as ties; parallel speed-ups depend on the number of cores.")
 w("")
 
 # ---- overview chart
