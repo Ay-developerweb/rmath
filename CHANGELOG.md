@@ -7,17 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Behaviour changes
-- `nonzero()` on `Array`, `ArrayBool` and `Tensor` returns a `VectorInt`, as `Vector.nonzero()` does, not a list. Indexing, `len` and iteration work as before. Where you need a list (to compare with `==`, concatenate, append in place or write JSON), use `.nonzero().to_list()`.
-
-### Fixed
-- `lazy().sum()` no longer panics on a transposed view or a float32 array, and `lazy().load_rows()` works on float32
-
-### Performance
-- Lazy pipelines run the same SIMD kernels as the eager methods, a block at a time, instead of one element at a time
-- `lazy().pow()` takes the same shortcuts as eager `pow` for 2, 3, 0.5 and -1
-
-
 ## [0.2.5] - 2027-01-04
 
 ### Behaviour changes
@@ -29,6 +18,7 @@ Check these when upgrading from 0.2.4.
 - `len()` and iteration on a 2-D or higher `ArrayBool` go by rows, like `Array` and NumPy: `len(m)` is the row count and `for row in m` yields 1-D masks. Use `m.size` for the number of values. 1-D masks are unchanged.
 - `ArrayBool.shape` is a tuple, like `Array.shape`, not a list.
 - On a single-column matrix, a 1-D boolean mask keeps rows and returns `(k, 1)`, not a flat array.
+- `nonzero()` on `Array`, `ArrayBool` and `Tensor` returns a `VectorInt`, as `Vector.nonzero()` does, not a list. Indexing, `len` and iteration work as before. Where you need a list (to compare with `==`, concatenate, append in place or write JSON), use `.nonzero().to_list()`.
 
 ### Added
 - `ra.column_stack` puts 1-D and 2-D arrays side by side
@@ -43,6 +33,7 @@ Check these when upgrading from 0.2.4.
 - `Vector(array)` no longer crashes on a float32 array or a column view such as `a[:, 0]`
 - `to_flat_py` and `validate_sklearn` work on float32 arrays
 - `svd`, `rank` and `pseudo_inv` raise `ValueError`, instead of crashing, for input that is not 2-D or holds NaN or infinity
+- `lazy().sum()` no longer panics on a transposed view or a float32 array, and `lazy().load_rows()` works on float32
 
 ### Changed
 - Taking a column or block such as `a[:, 0]` no longer allocates a list of row positions
@@ -53,6 +44,9 @@ Check these when upgrading from 0.2.4.
 - `choice` without repeats is faster when it takes a large share of the values
 - `synth.Table.to_csv` writes in Rust using all threads
 - `Generator.poisson` is faster and uses more of the available threads; its seeded values differ from 0.2.4
+- Lazy pipelines run the same SIMD kernels as the eager methods, a block at a time, instead of one element at a time
+- `norm()` on `Array` and `Vector` adds the squares with SIMD
+- `lazy().pow()` takes the same shortcuts as eager `pow` for 2, 3, 0.5 and -1
 
 ## [0.2.4] - 2026-12-31
 
