@@ -57,3 +57,9 @@ def test_file_chunks(tmp_path):
     path.write_text("1,2\n3,4\n5,6\n")
     chunks = [np.asarray(c).tolist() for c in ra.LazyArray.open(str(path)).mul(2.0).chunks(2)]
     assert chunks == [[[2.0, 4.0], [6.0, 8.0]], [[10.0, 12.0]]]
+
+
+@pytest.mark.parametrize("p", [2.0, 3.0, 0.5, -1.0, 1.0, 2.5])
+def test_pow_matches_eager(p):
+    a = ra.Array([-2.0, -0.0, 0.0, 4.0, float("inf"), float("-inf"), float("nan")])
+    np.testing.assert_array_equal(np.asarray(a.lazy().pow(p).execute()), np.asarray(a.pow(p)))

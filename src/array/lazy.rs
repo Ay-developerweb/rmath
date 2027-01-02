@@ -78,6 +78,11 @@ impl LazyArray {
                 FusedOp::Abs => block.iter_mut().for_each(|v| *v = v.abs()),
                 FusedOp::AddScalar(s) => block.iter_mut().for_each(|v| *v += s),
                 FusedOp::MulScalar(s) => block.iter_mut().for_each(|v| *v *= s),
+                // The same shortcuts as eager `pow`: `powf` is far slower.
+                FusedOp::PowScalar(s) if s == 2.0 => block.iter_mut().for_each(|v| *v *= *v),
+                FusedOp::PowScalar(s) if s == 3.0 => block.iter_mut().for_each(|v| *v = *v * *v * *v),
+                FusedOp::PowScalar(s) if s == 0.5 => block.iter_mut().for_each(|v| *v = v.sqrt()),
+                FusedOp::PowScalar(s) if s == -1.0 => block.iter_mut().for_each(|v| *v = v.recip()),
                 FusedOp::PowScalar(s) => block.iter_mut().for_each(|v| *v = v.powf(s)),
             }
         }
