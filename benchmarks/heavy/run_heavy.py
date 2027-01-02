@@ -488,6 +488,7 @@ print(base, rss())
                 res[which] = {"before_mb": round(base), "peak_mb": round(peak), "extra_mb": round(peak - base)}
             except Exception:
                 res[which] = {"error": (o.stderr or o.stdout)[-200:]}
+        print(f"  {which}: {res[which]}", flush=True)
     return res
 
 
