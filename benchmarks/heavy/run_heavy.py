@@ -429,14 +429,33 @@ def memory():
     n = sz(5_000_000)
     x = np.cumsum(RNG.standard_normal(n)) * 0.01 + RNG.standard_normal(n)
     code = r"""
-import sys, resource, numpy as np
+import sys, numpy as np
 x = np.load(sys.argv[2])
 which = sys.argv[1]
 if which == "rmath":
     import rmath as rm
     V = rm.Vector.from_numpy(x)
     del x
-rss = lambda: resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
+def rss():
+    # peak resident memory of this process so far, in MB
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+                (f, ctypes.c_size_t) for f in (
+                    "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                    "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+        pmc = PMC()
+        pmc.cb = ctypes.sizeof(PMC)
+        k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb)
+        return pmc.PeakWorkingSetSize / 2**20
+    import resource
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return peak / 2**20 if sys.platform == "darwin" else peak / 1024
 base = rss()
 if which == "rmath":
     m, sd = V.mean(), V.std_dev()
@@ -458,7 +477,7 @@ print(base, rss())
         path = os.path.join(td, "x.npy")
         np.save(path, x)
         for which in ("rmath", "numpy"):
-            o = subprocess.run([sys.executable, "-c", code, which, path], capture_output=True, text=True)
+            o = subprocess.run([sys.executable, "-c", code, which, path], capture_output=True, text=True, cwd=td)
             try:
                 base, peak = (float(v) for v in o.stdout.split())
                 res[which] = {"before_mb": round(base), "peak_mb": round(peak), "extra_mb": round(peak - base)}
