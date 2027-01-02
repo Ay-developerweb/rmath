@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 - Lazy pipelines run the same SIMD kernels as the eager methods, a block at a time, instead of one element at a time
+- `norm()` on `Array` and `Vector` adds the squares with SIMD
 - `lazy().pow()` takes the same shortcuts as eager `pow` for 2, 3, 0.5 and -1
 
 

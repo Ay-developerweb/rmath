@@ -878,3 +878,37 @@ where
         i += 1;
     }
 }
+
+/// Independent running totals in `sum_sq`.
+const SQ_LANES: usize = 16;
+
+/// Float addition cannot be reordered by the compiler, so a single running
+/// total is one long chain. Separate totals let it use SIMD.
+#[inline(always)]
+fn sum_sq_lanes(data: &[f64]) -> f64 {
+    let mut totals = [0.0f64; SQ_LANES];
+    let chunks = data.chunks_exact(SQ_LANES);
+    let rest = chunks.remainder();
+    for chunk in chunks {
+        for (total, &x) in totals.iter_mut().zip(chunk) {
+            *total += x * x;
+        }
+    }
+    rest.iter().fold(totals.iter().sum(), |sum, &x| sum + x * x)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn sum_sq_avx2(data: &[f64]) -> f64 {
+    sum_sq_lanes(data)
+}
+
+/// Sum of the squares of `data`, on the calling thread.
+pub(crate) fn sum_sq(data: &[f64]) -> f64 {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: the CPU has AVX2.
+        return unsafe { sum_sq_avx2(data) };
+    }
+    sum_sq_lanes(data)
+}

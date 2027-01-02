@@ -5696,58 +5696,19 @@ fn argmax_col_f32(d: &[f32], c: usize, j: usize, r: usize) -> usize {
 }
 
 #[inline(always)]
-/// Fused sum-of-squares over a flat f64 slice: 8x unrolled serial
-/// below 65536 elements, rayon chunked reduction above. Shared by
-/// `Array::norm` and `Array::norm_frobenius` (both are
-/// sqrt(sum of squares); Frobenius == L2 of the flattened array).
+/// Fused sum-of-squares over a flat f64 slice: serial below 65536 elements,
+/// rayon chunked reduction above. Shared by `Array::norm` and
+/// `Array::norm_frobenius` (both are sqrt(sum of squares); Frobenius == L2 of
+/// the flattened array).
 pub(crate) fn sum_sq_f64(data: &[f64]) -> f64 {
+    use crate::vector::kernels::sum_sq;
     let n = data.len();
-    if n == 0 { return 0.0; }
     if n >= 65536 {
         let num_threads = rayon::current_num_threads();
         let chunk_size = (n + num_threads - 1) / num_threads;
-        data.par_chunks(chunk_size)
-            .map(|chunk| {
-                let mut s = 0.0_f64;
-                let len = chunk.len();
-                let p = chunk.as_ptr();
-                let mut i = 0;
-                while i + 8 <= len {
-                    unsafe {
-                        let a = p.add(i).read(); let b = p.add(i+1).read();
-                        let c = p.add(i+2).read(); let d = p.add(i+3).read();
-                        let e = p.add(i+4).read(); let f = p.add(i+5).read();
-                        let g = p.add(i+6).read(); let h = p.add(i+7).read();
-                        s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
-                    }
-                    i += 8;
-                }
-                while i < len {
-                    unsafe { let v = p.add(i).read(); s += v * v; }
-                    i += 1;
-                }
-                s
-            })
-            .sum()
+        data.par_chunks(chunk_size).map(sum_sq).sum()
     } else {
-        let mut s = 0.0_f64;
-        let p = data.as_ptr();
-        let mut i = 0;
-        while i + 8 <= n {
-            unsafe {
-                let a = p.add(i).read(); let b = p.add(i+1).read();
-                let c = p.add(i+2).read(); let d = p.add(i+3).read();
-                let e = p.add(i+4).read(); let f = p.add(i+5).read();
-                let g = p.add(i+6).read(); let h = p.add(i+7).read();
-                s += a*a + b*b + c*c + d*d + e*e + f*f + g*g + h*h;
-            }
-            i += 8;
-        }
-        while i < n {
-            unsafe { let v = p.add(i).read(); s += v * v; }
-            i += 1;
-        }
-        s
+        sum_sq(data)
     }
 }
 

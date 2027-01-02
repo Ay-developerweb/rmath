@@ -700,38 +700,12 @@ impl Vector {
                 if n == 0 {
                     return 0.0;
                 }
-                let sqsum = |c: &[f64]| -> f64 {
-                    let cn = c.len();
-                    let mut sum = 0.0_f64;
-                    let mut i = 0;
-                    let p = c.as_ptr();
-                    while i + 8 <= cn {
-                        unsafe {
-                            sum += p.add(i).read() * p.add(i).read()
-                                + p.add(i + 1).read() * p.add(i + 1).read()
-                                + p.add(i + 2).read() * p.add(i + 2).read()
-                                + p.add(i + 3).read() * p.add(i + 3).read()
-                                + p.add(i + 4).read() * p.add(i + 4).read()
-                                + p.add(i + 5).read() * p.add(i + 5).read()
-                                + p.add(i + 6).read() * p.add(i + 6).read()
-                                + p.add(i + 7).read() * p.add(i + 7).read();
-                        }
-                        i += 8;
-                    }
-                    while i < cn {
-                        unsafe {
-                            sum += p.add(i).read() * p.add(i).read();
-                        }
-                        i += 1;
-                    }
-                    sum
-                };
                 let sum = if n >= PAR_THRESHOLD {
                     let chunk =
                         (n + rayon::current_num_threads() - 1) / rayon::current_num_threads();
-                    s.par_chunks(chunk.max(1)).map(sqsum).sum::<f64>()
+                    s.par_chunks(chunk.max(1)).map(crate::vector::kernels::sum_sq).sum::<f64>()
                 } else {
-                    sqsum(s)
+                    crate::vector::kernels::sum_sq(s)
                 };
                 sum.sqrt()
             }),
