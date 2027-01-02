@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `lazy().sum()` no longer panics on a transposed view or a float32 array, and `lazy().load_rows()` works on float32
+
+### Performance
+- Lazy pipelines run the same SIMD kernels as the eager methods, a block at a time, instead of one element at a time
+
+
 ## [0.2.5] - 2027-01-04
 
 ### Behaviour changes

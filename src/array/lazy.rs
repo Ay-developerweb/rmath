@@ -3,8 +3,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use super::core::Array;
 use rayon::prelude::*;
-use crate::vector::simd_trig::{fast_sin_scalar, fast_cos_scalar, fast_exp_scalar};
-use crate::vector::kernels::fast_tanh;
+use crate::vector::simd_trig::{cos_batch, exp_batch, sigmoid_batch, sin_batch, tanh_batch};
 use crate::array::conversion::npy::NpyKind;
 
 // ─── Ops for Fusion ──────────────────────────────────────────────────────────
@@ -16,6 +15,10 @@ pub enum FusedOp {
     MulScalar(f64),
     PowScalar(f64),
 }
+
+/// Values a fused pipeline handles at a time: small enough to stay in cache, and
+/// below the size where the batch kernels start threads of their own.
+const FUSE_BLOCK: usize = 2048;
 
 // ─── LazyArray ───────────────────────────────────────────────────────────────
 
@@ -59,22 +62,36 @@ impl LazyArray {
         }
     }
 
-    pub fn apply_recipe(&self, x: f64) -> f64 {
-        let mut val = x;
+    /// Run every step over one block of at most `FUSE_BLOCK` values.
+    /// One pass per step over the block, so each step can use the same SIMD
+    /// kernel as the eager method.
+    fn apply_block(&self, block: &mut [f64]) {
+        let mut scratch = [0.0f64; FUSE_BLOCK];
+        let input = &mut scratch[..block.len()];
         for op in &self.recipe {
-            match op {
-                FusedOp::Sin => val = fast_sin_scalar(val),
-                FusedOp::Cos => val = fast_cos_scalar(val),
-                FusedOp::Exp => val = fast_exp_scalar(val),
-                FusedOp::Tanh => val = val.tanh(),
-                FusedOp::Abs => val = val.abs(),
-                FusedOp::Sigmoid => val = 1.0 / (1.0 + fast_exp_scalar(-val)),
-                FusedOp::AddScalar(s) => val += s,
-                FusedOp::MulScalar(s) => val *= s,
-                FusedOp::PowScalar(s) => val = val.powf(*s),
+            match *op {
+                FusedOp::Sin => { input.copy_from_slice(block); sin_batch(input, block); }
+                FusedOp::Cos => { input.copy_from_slice(block); cos_batch(input, block); }
+                FusedOp::Exp => { input.copy_from_slice(block); exp_batch(input, block); }
+                FusedOp::Tanh => { input.copy_from_slice(block); tanh_batch(input, block); }
+                FusedOp::Sigmoid => { input.copy_from_slice(block); sigmoid_batch(input, block); }
+                FusedOp::Abs => block.iter_mut().for_each(|v| *v = v.abs()),
+                FusedOp::AddScalar(s) => block.iter_mut().for_each(|v| *v += s),
+                FusedOp::MulScalar(s) => block.iter_mut().for_each(|v| *v *= s),
+                FusedOp::PowScalar(s) => block.iter_mut().for_each(|v| *v = v.powf(s)),
             }
         }
-        val
+    }
+
+    fn apply_in_place(&self, data: &mut [f64]) {
+        if self.recipe.is_empty() {
+            return;
+        }
+        if data.len() >= crate::array::core::PAR_THRESHOLD {
+            data.par_chunks_mut(FUSE_BLOCK).for_each(|block| self.apply_block(block));
+        } else {
+            data.chunks_mut(FUSE_BLOCK).for_each(|block| self.apply_block(block));
+        }
     }
 }
 
@@ -202,25 +219,14 @@ impl LazyArray {
             return Ok(base_arr);
         }
 
-        // Apply fusion — preserve dtype
+        // Apply fusion — preserve dtype. The steps run in f64 for both.
+        let mut data = base_arr.to_vec_f64();
+        self.apply_in_place(&mut data);
         if base_arr.is_f32() {
-            let data = base_arr.to_vec_f32();
-            let n = data.len();
-            let out_data: Vec<f32> = if n >= crate::array::core::PAR_THRESHOLD {
-                data.par_iter().map(|&x| self.apply_recipe(x as f64) as f32).collect()
-            } else {
-                data.iter().map(|&x| self.apply_recipe(x as f64) as f32).collect()
-            };
-            Ok(Array::from_flat_f32(out_data, base_arr.shape.clone()))
+            let out: Vec<f32> = data.into_iter().map(|x| x as f32).collect();
+            Ok(Array::from_flat_f32(out, base_arr.shape.clone()))
         } else {
-            let data = base_arr.to_vec_f64();
-            let n = data.len();
-            let out_data: Vec<f64> = if n >= crate::array::core::PAR_THRESHOLD {
-                data.par_iter().map(|&x| self.apply_recipe(x)).collect()
-            } else {
-                data.iter().map(|&x| self.apply_recipe(x)).collect()
-            };
-            Ok(Array::from_flat(out_data, base_arr.shape.clone()))
+            Ok(Array::from_flat(data, base_arr.shape.clone()))
         }
     }
 
@@ -243,9 +249,9 @@ impl LazyArray {
                     }
                 };
                 if !self.recipe.is_empty() {
-                    let data = arr.data();
-                    let out: Vec<f64> = data.iter().map(|&x| self.apply_recipe(x)).collect();
-                    arr = Array::from_flat(out, arr.shape.clone());
+                    let mut data = arr.to_vec_f64();
+                    self.apply_in_place(&mut data);
+                    arr = Array::from_flat(data, arr.shape.clone());
                 }
                 Ok(arr)
             }
@@ -255,12 +261,15 @@ impl LazyArray {
                 if start >= end { return Err(PyErr::new::<pyo3::exceptions::PyValueError, _>("Bounds error")); }
                 
                 let contig = arr.to_contiguous();
-                let d = contig.data();
                 let c = arr.ncols();
-                let mut out_data = d[start*c..end*c].to_vec();
-                if !self.recipe.is_empty() {
-                    for x in out_data.iter_mut() { *x = self.apply_recipe(*x); }
+                if contig.is_f32() {
+                    let mut data: Vec<f64> = contig.data_f32()[start*c..end*c].iter().map(|&x| x as f64).collect();
+                    self.apply_in_place(&mut data);
+                    let out: Vec<f32> = data.into_iter().map(|x| x as f32).collect();
+                    return Ok(Array::from_flat_f32(out, vec![end-start, c]));
                 }
+                let mut out_data = contig.data()[start*c..end*c].to_vec();
+                self.apply_in_place(&mut out_data);
                 Ok(Array::from_flat(out_data, vec![end-start, c]))
             }
         }
@@ -289,13 +298,24 @@ impl LazyArray {
             LazySource::File { .. } => self.load()?, // For files, we still load for now
         };
 
-        let data = base_arr.data();
-        let n = data.len();
-        
-        let total: f64 = if n >= crate::array::core::PAR_THRESHOLD {
-            data.par_iter().map(|&x| self.apply_recipe(x)).sum()
+        // Borrow a contiguous f64 array; copy a strided view or a float32 one.
+        let data: std::borrow::Cow<'_, [f64]> = if !base_arr.is_f32() && base_arr.is_contiguous() {
+            std::borrow::Cow::Borrowed(base_arr.data())
         } else {
-            data.iter().map(|&x| self.apply_recipe(x)).sum()
+            std::borrow::Cow::Owned(base_arr.to_vec_f64())
+        };
+        let block_sum = |chunk: &[f64]| -> f64 {
+            let mut buf = [0.0f64; FUSE_BLOCK];
+            let block = &mut buf[..chunk.len()];
+            block.copy_from_slice(chunk);
+            self.apply_block(block);
+            block.iter().sum()
+        };
+
+        let total: f64 = if data.len() >= crate::array::core::PAR_THRESHOLD {
+            data.par_chunks(FUSE_BLOCK).map(block_sum).sum()
+        } else {
+            data.chunks(FUSE_BLOCK).map(block_sum).sum()
         };
         Ok(total)
     }
