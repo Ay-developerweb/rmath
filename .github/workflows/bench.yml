@@ -1,0 +1,25 @@
+name: bench
+on:
+  push:
+    branches: [bench/rows]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the latest wheel built on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh run list --workflow wheel.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          gh run download "$id" -n rmath-wheel-linux-x64 -D dist
+          pip install numpy scipy psutil colorama "jax[cpu]"
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-index --find-links dist --only-binary=:all: rmath-py
+      - run: python -u .github/bench/audit.py
