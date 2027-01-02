@@ -23,16 +23,7 @@ export default defineConfig({
       { text: 'Install', link: '/install' },
       { text: 'Quickstart', link: '/quickstart' },
       { text: 'Training examples', link: '/examples' },
-      {
-        text: 'Benchmarks',
-        items: [
-          { text: 'Overview (64 cases)', link: '/benchmarks' },
-          { text: 'Element-wise and reductions', link: '/benchmarks-scaling' },
-          { text: 'Matrix, N-D and Tensor', link: '/benchmarks-matrix' },
-          { text: '2D vs NumPy and PyTorch', link: '/benchmarks-2d' },
-          { text: '3D vs NumPy and PyTorch', link: '/benchmarks-3d' },
-        ],
-      },
+      { text: 'Benchmarks', link: '/benchmarks' },
       {
         text: 'API',
         items: [
@@ -84,11 +75,7 @@ export default defineConfig({
       {
         text: 'Benchmarks',
         items: [
-          { text: 'Overview (64 cases)', link: '/benchmarks' },
-          { text: 'Element-wise and reductions', link: '/benchmarks-scaling' },
-          { text: 'Matrix, N-D and Tensor', link: '/benchmarks-matrix' },
-          { text: '2D vs NumPy and PyTorch', link: '/benchmarks-2d' },
-          { text: '3D vs NumPy and PyTorch', link: '/benchmarks-3d' },
+          { text: 'Running the benchmarks', link: '/benchmarks' },
         ],
       },
       {

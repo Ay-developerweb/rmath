@@ -24,7 +24,7 @@ hero:
 features:
   - title: Fast
     details: Rust + rayon parallelism + SIMD kernels. GIL released for true multi-threaded execution.
-    badge: See benchmarks
+    badge: Rust and SIMD
   - title: Safe
     details: No undefined behavior. Panics become Python exceptions. Memory-safe by default.
     badge: Panics become exceptions
@@ -35,15 +35,7 @@ features:
 
 ## Performance
 
-| Operation (2-core cloud VM) | Size | vs NumPy |
-|-----------|------|---------|
-| Standard deviation | 10M floats | 7x faster |
-| Sum, mean | 10M floats | 1.9x faster |
-| `sin` | 10M floats | 2.8x faster |
-| Matrix multiply | 1024², 2048² | 1.7x faster here; on par with NumPy on a 4-core laptop |
-| FFT, transpose, point-cloud multiply | large | slower today |
-
-Measured, with the losses listed: [Vector and element-wise benchmarks](/benchmarks) · [Matrix, N-D and Tensor benchmarks](/benchmarks-matrix).
+rmath runs on all cores, so it helps most with large arrays. Small inputs can be slower than NumPy. [Run the benchmarks](/benchmarks) on your own hardware.
 
 ## Quick Example
 
