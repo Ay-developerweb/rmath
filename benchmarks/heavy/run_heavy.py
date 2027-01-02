@@ -453,6 +453,11 @@ def rss():
         pmc.cb = ctypes.sizeof(PMC)
         k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(pmc), pmc.cb)
         return pmc.PeakWorkingSetSize / 2**20
+    if sys.platform.startswith("linux"):
+        # VmHWM starts afresh in this process; ru_maxrss would carry over the parent's peak
+        for line in open("/proc/self/status"):
+            if line.startswith("VmHWM"):
+                return int(line.split()[1]) / 1024
     import resource
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return peak / 2**20 if sys.platform == "darwin" else peak / 1024
