@@ -363,24 +363,12 @@ impl ChunkIterator {
             LazyFormat::Bin => bin_load_rows(&self.path, self.shape.as_ref().unwrap(), start, end)?,
         };
         if !self.recipe.is_empty() {
-            let out: Vec<f64> = chunk.data().iter().map(|&x| {
-                let mut val = x;
-                for op in &self.recipe {
-                    match op {
-                        FusedOp::Sin => val = val.sin(),
-                        FusedOp::Cos => val = val.cos(),
-                        FusedOp::Exp => val = val.exp(),
-                FusedOp::Tanh => val = fast_tanh(val),
-                        FusedOp::Abs => val = val.abs(),
-                        FusedOp::Sigmoid => val = 1.0 / (1.0 + (-val).exp()),
-                        FusedOp::AddScalar(s) => val += s,
-                        FusedOp::MulScalar(s) => val *= s,
-                        FusedOp::PowScalar(s) => val = val.powf(*s),
-                    }
-                }
-                val
-            }).collect();
-            chunk = Array::from_flat(out, chunk.shape.clone());
+            let pipeline = LazyArray {
+                source: LazySource::Memory(chunk),
+                recipe: self.recipe.clone(),
+                shape: None,
+            };
+            chunk = pipeline.load()?;
         }
         Ok(Some(chunk))
     }

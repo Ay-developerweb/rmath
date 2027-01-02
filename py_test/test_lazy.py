@@ -50,3 +50,10 @@ def test_nan_and_infinity():
         lazy = np.asarray(getattr(a.lazy(), name)().execute())
         eager = np.asarray(getattr(a, name)())
         np.testing.assert_array_equal(lazy, eager)
+
+
+def test_file_chunks(tmp_path):
+    path = tmp_path / "x.csv"
+    path.write_text("1,2\n3,4\n5,6\n")
+    chunks = [np.asarray(c).tolist() for c in ra.LazyArray.open(str(path)).mul(2.0).chunks(2)]
+    assert chunks == [[[2.0, 4.0], [6.0, 8.0]], [[10.0, 12.0]]]
