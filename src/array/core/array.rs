@@ -1911,7 +1911,7 @@ impl Array {
         // A 1-D mask with one entry per row keeps those rows of a matrix.
         if self.ndim() == 2 {
             let rows = if let Ok(m) = key.extract::<PyRef<ArrayBool>>() {
-                (m.shape.len() == 1 && m.len() == self.shape[0]).then(|| m.nonzero())
+                (m.shape.len() == 1 && m.len() == self.shape[0]).then(|| m.true_indices())
             } else if let Ok(m) = key.extract::<PyRef<VectorBool>>() {
                 let mask = ArrayBool::from_words(m.words().to_vec(), vec![m.__len__()]);
                 if mask.len() != self.shape[0] {
@@ -1921,7 +1921,7 @@ impl Array {
                         self.shape[0]
                     )));
                 }
-                Some(mask.nonzero())
+                Some(mask.true_indices())
             } else {
                 None
             };
