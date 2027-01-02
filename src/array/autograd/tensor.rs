@@ -1741,8 +1741,8 @@ impl Tensor {
         result
     }
 
-    /// Indices of nonzero elements.
-    pub fn nonzero(&self) -> Vec<usize> {
+    /// Flat indices of the non-zero elements, as a `VectorInt`.
+    pub fn nonzero(&self) -> crate::vector::core::VectorInt {
         let d = self.data_ptr.read().unwrap();
         let result = d.nonzero();
         drop(d);

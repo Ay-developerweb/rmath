@@ -2442,9 +2442,9 @@ class Array:
         indices, one per row.
         """
         ...
-    def nonzero(self) -> list:
+    def nonzero(self) -> "VectorInt":
         """
-        Indices of non-zero elements. Returns flat indices.
+        Flat indices of the non-zero elements, as a `VectorInt`.
         """
         ...
     def norm(self) -> float:
@@ -3337,9 +3337,9 @@ class Tensor:
         `labels` are integer class indices, one per row.
         """
         ...
-    def nonzero(self) -> list:
+    def nonzero(self) -> "VectorInt":
         """
-        Indices of nonzero elements.
+        Flat indices of the non-zero elements, as a `VectorInt`.
         """
         ...
     def norm(self) -> float | "Tensor":
@@ -3724,7 +3724,7 @@ class ArrayBool:
     def count(self, value: Any = None) -> Any: ...
     dtype: str
     ndim: int
-    def nonzero(self, *args: Any, **kwargs: Any) -> list: ...
+    def nonzero(self, *args: Any, **kwargs: Any) -> "VectorInt": ...
     shape: tuple
     size: int
     def sum(self, *args: Any, **kwargs: Any) -> int: ...

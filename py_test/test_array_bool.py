@@ -112,7 +112,7 @@ def test_arraybool_tolist_to_numpy_astype():
 
 def test_arraybool_nonzero():
     m = ArrayBool([False, True, False, True])
-    assert m.nonzero() == [1, 3]
+    assert m.nonzero().to_list() == [1, 3]
 
 
 def test_array_bool_indexing_1d():
