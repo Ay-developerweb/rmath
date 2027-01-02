@@ -71,8 +71,8 @@ def main():
       "and the result stays an rmath or NumPy object (nothing is exported). Produced by "
       "[`benchmarks/scaling/run_scaling.py`](https://github.com/Ay-developerweb/rmath/blob/main/benchmarks/scaling/run_scaling.py). "
       "Matrix, N-D and Tensor workloads are on the [Matrix benchmarks](/benchmarks-matrix) page.\n")
-    w(f"**Machine:** {m['cpus']}-thread Windows laptop ({m['platform']}), Python {m['python']}, NumPy {m['numpy']}, "
-      f"release wheel of rmath 0.2.0. rmath used **{m['rmath_threads']} threads**. NumPy's element-wise functions run "
+    w(f"**Machine:** {m['cpus']} logical CPUs ({m['platform']}), Python {m['python']}, NumPy {m['numpy']}, "
+      f"release wheel of rmath {m['rmath']}. rmath used **{m['rmath_threads']} threads**. NumPy's element-wise functions run "
       "on **one** thread, so a large part of rmath's lead at big sizes is parallelism: on a machine with fewer cores "
       "the lead is smaller (run with `--threads 2` to see it). One run on a laptop, so individual timings "
       "move by tens of percent between runs; treat anything within ±10 % as a tie.\n")

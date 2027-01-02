@@ -41,28 +41,29 @@ print(returns.tanh().sum())                  # element-wise math, then reduce
 
 ## Why you might want it
 
-Measured on a 2-core cloud VM with the exact wheel configuration that ships, checked against NumPy and SciPy for correctness on every case ([full results](https://rmath-nine.vercel.app/benchmarks.html)):
+Measured on an 8-thread Windows 11 laptop with rmath 0.2.5, and checked against NumPy and SciPy for correctness on every case ([full results](https://rmath-nine.vercel.app/benchmarks.html)):
 
 | Workload | Size | RMath vs |  |
 |---|---|---|---:|
-| `Vector` mean + std vs `statistics` | 1M floats | Python lists | **≈690×** |
-| `Vector` dot product vs `sum(a*b)` | 1M floats | Python lists | **≈66×** |
-| `Vector.sin()` vs a list comprehension | 1M floats | Python lists | **≈69×** |
-| Skewness | 5M floats | SciPy | **≈41×** |
-| Standard deviation / variance | 10M floats | NumPy | **≈7× / 4.5×** |
-| Boolean filter `x[x > 0.5]` | 10M floats | NumPy | **≈7×** |
-| Welch t-test, kurtosis | 5M floats | SciPy | **≈6×** |
-| Pearson correlation | 5M floats | NumPy | **≈3.4×** |
-| `sin`, `gelu`, `randn` | 10M floats | NumPy | **≈2.8×, 5×, 2.1×** |
-| Matrix multiply | 1024², 2048² | NumPy + OpenBLAS | **≈1.7× on the 2-core VM, parity (0.9–1.0×) on a 4-core laptop** |
-| `sum`, `mean` | 10M floats | NumPy | **≈1.9×** |
-| `solve`, `QR`, `Cholesky`, `inv` | 1000² | NumPy + LAPACK | **parity to 1.5×** |
+| `Vector` mean + std vs `statistics` | 1M floats | Python lists | **≈1,190×** |
+| `Vector` dot product vs `sum(a*b)` | 1M floats | Python lists | **≈157×** |
+| `Vector.sin()` vs a list comprehension | 1M floats | Python lists | **≈23×** |
+| Skewness, kurtosis | 5M floats | SciPy | **≈17×, 14×** |
+| Pearson correlation | 5M floats | NumPy | **≈14×** |
+| `gelu`, `sin` | 10M floats | NumPy | **≈12×, 5.8×** |
+| Standard deviation / variance | 10M floats | NumPy | **≈9×** |
+| Boolean filter `x[x > 0.5]` | 10M floats | NumPy | **≈5.7×** |
+| `sum`, `mean` | 10M floats | NumPy | **≈3.8×, 3.3×** |
+| Welch t-test | 5M floats | SciPy | **≈2.1×** |
+| `randn` | 10M floats | NumPy | **≈1.5×** |
+| Matrix multiply | 1024², 2048² | NumPy + OpenBLAS | **parity (0.9–1.0×)** |
+| `solve`, `Cholesky`, `inv` | 1000² | NumPy + LAPACK | **≈1.0×, 1.5×, 0.6×** |
 
 On matrices ([Matrix, N-D and Tensor benchmarks](https://rmath-nine.vercel.app/benchmarks-matrix.html)), measured on an Intel Core i5-8365U laptop (4 cores, 8 threads, Linux) against NumPy, SciPy and JAX over 40 finance, engineering, data and ML cases (two full runs, averaged), rmath is faster on 26, ties on 2 and slower on 12, for a geometric-mean speed-up of 1.47× over NumPy/SciPy. It leads on axis reductions, column statistics, softmax cross-entropy, GELU, layer normalisation, attention and large `eigh`/`inv` workloads. It trails NumPy on dense `solve`, Cholesky and the OLS normal equations at these sizes, on pairwise distances and cosine similarity, and on ReLU over a 4-D tensor; Tensor autodiff is about 2.6× slower than JAX's compiled gradients. Twelve of the 40 cases varied by more than 30% between the two runs, so treat exact ratios as approximate; the page lists them.
 
-On element-wise and reduction operations, measured on an 8-thread laptop ([Element-wise benchmarks](https://rmath-nine.vercel.app/benchmarks-scaling.html)), `Array` is faster than NumPy on 44 of 45 operations at 10 million elements (geometric mean 4.2×) and on 42 of 45 at 1 million, but only on about half at 10 thousand, where the fixed cost of a Python call into Rust dominates. NumPy's element-wise functions use one thread and rmath uses all of them, so the lead shrinks on machines with fewer cores.
+On element-wise and reduction operations, on the same laptop ([Element-wise benchmarks](https://rmath-nine.vercel.app/benchmarks-scaling.html)), `Array` is faster than NumPy on 44 of 45 operations at 10 million and at 1 million elements (geometric mean 3.6×), but only on 17 of 45 at 10 thousand, where the fixed cost of a Python call into Rust dominates. NumPy's element-wise functions use one thread and rmath uses all of them, so the lead shrinks on machines with fewer cores.
 
-Over the 64-case Vector/Array suite on the 2-core VM (measured before the 0.2.0 performance work) RMath is faster on 34 cases, ties on 6 and **slower on 24**, for a geometric-mean speed-up of 1.25× over NumPy/SciPy. The slower ones are listed in the open: on that machine, simple memory-bound element-wise ops (`exp`, `sqrt`, `a * 2 + 1`), `sort`, row-wise `softmax` and `SVD` / `eigh` were behind NumPy. `nonzero` and the lazy fused chains were behind too; 0.2.5 made both much faster. RMath's plain `sum` was also slightly less accurate than NumPy's pairwise sum in our accuracy tests (relative error around 1e-14). Use RMath where it wins and keep NumPy where it does; the two exchange data directly (`Array.to_numpy()` makes a writable copy by default; `Array.to_numpy(copy=False)` shares memory read-only; `Vector.to_numpy()` always copies).
+Over the 64-case Vector/Array suite, RMath is faster on 54 cases, ties on 4 and **slower on 6**, for a geometric-mean speed-up of 2.3× over NumPy/SciPy. The slower ones are listed in the open: `eigh`, `topk`, `inv`, linear regression, `slogdet` and 2048² matrix multiply. RMath's plain `sum` is also slightly less accurate than NumPy's pairwise sum in our accuracy tests (relative error around 1e-15). Use RMath where it wins and keep NumPy where it does; the two exchange data directly (`Array.to_numpy()` makes a writable copy by default; `Array.to_numpy(copy=False)` shares memory read-only; `Vector.to_numpy()` always copies).
 
 ## What is inside
 
