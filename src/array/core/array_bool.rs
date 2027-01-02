@@ -958,23 +958,26 @@ impl ArrayBool {
         }
     }
 
-    /// Indices of all true elements (like numpy.nonzero()[0]).
-    pub fn nonzero(&self) -> Vec<usize> {
+    /// Flat indices of the true elements (like `numpy.flatnonzero`), as a `VectorInt`.
+    pub fn nonzero(&self) -> VectorInt {
+        VectorInt::new(self.true_indices().into_iter().map(|i| i as i64).collect())
+    }
+}
+
+impl ArrayBool {
+    /// Flat indices of the true elements, for use inside the crate.
+    pub(crate) fn true_indices(&self) -> Vec<usize> {
         let n = self.len();
-        let mut out = Vec::new();
-        for (wi, &w) in self.words.iter().enumerate() {
-            if w == 0 {
-                continue;
-            }
-            let base = wi << 6;
-            for b in 0..64usize {
-                let p = base + b;
+        let mut out = Vec::with_capacity(self.words.iter().map(|w| w.count_ones() as usize).sum());
+        for (wi, &word) in self.words.iter().enumerate() {
+            let mut bits = word;
+            while bits != 0 {
+                let p = (wi << 6) + bits.trailing_zeros() as usize;
                 if p >= n {
                     break;
                 }
-                if (w >> b) & 1 == 1 {
-                    out.push(p);
-                }
+                out.push(p);
+                bits &= bits - 1;
             }
         }
         out

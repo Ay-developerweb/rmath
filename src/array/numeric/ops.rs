@@ -3596,14 +3596,14 @@ impl Array {
         Ok(hi - lo)
     }
 
-    /// Indices of non-zero elements. Returns flat indices.
-    pub fn nonzero(&self) -> Vec<usize> {
+    /// Flat indices of the non-zero elements, as a `VectorInt`.
+    pub fn nonzero(&self) -> VectorInt {
         let flat = self.to_contiguous();
         let data = flat.flat_f64();
         let n = data.len();
-        if n == 0 { return vec![]; }
+        if n == 0 { return VectorInt::new(Vec::new()); }
 
-        nonzero_scalar(&data)
+        VectorInt::new(nonzero_scalar(&data).into_iter().map(|i| i as i64).collect())
     }
 
     /// Binary search in sorted array. Adaptive: per-query binary search for small q,

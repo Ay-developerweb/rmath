@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+- `nonzero()` on `Array`, `ArrayBool` and `Tensor` returns a `VectorInt`, as `Vector.nonzero()` does, not a list. Indexing, `len` and iteration work as before. Where you need a list (to compare with `==`, concatenate, append in place or write JSON), use `.nonzero().to_list()`.
+
 ### Fixed
 - `lazy().sum()` no longer panics on a transposed view or a float32 array, and `lazy().load_rows()` works on float32
 
